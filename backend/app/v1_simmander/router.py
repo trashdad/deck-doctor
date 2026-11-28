@@ -254,22 +254,27 @@ def _serve_export(request: Request, name: str, media_type: str) -> Response:
             fh.close()
 
     headers["Content-Length"] = str(max(0, end - start + 1))
+    if request.method == "HEAD":  # same headers as the GET (a snapshot job may probe ETag with HEAD)
+        fh.close()
+        if rng is not None:
+            headers["Content-Range"] = f"bytes {start}-{end}/{st.st_size}"
+        return Response(status_code=200 if rng is None else 206, headers=headers, media_type=media_type)
     if rng is None:
         return StreamingResponse(chunks(), media_type=media_type, headers=headers)
     headers["Content-Range"] = f"bytes {start}-{end}/{st.st_size}"
     return StreamingResponse(chunks(), status_code=206, media_type=media_type, headers=headers)
 
 
-@router.get("/export/commander-cards.jsonl")
+@router.api_route("/export/commander-cards.jsonl", methods=["GET", "HEAD"])
 def export_commander_cards(request: Request) -> Response:
     return _serve_export(request, export_mod.COMMANDER_CARDS, "application/x-ndjson")
 
 
-@router.get("/export/commander-cards.jsonl.gz")
+@router.api_route("/export/commander-cards.jsonl.gz", methods=["GET", "HEAD"])
 def export_commander_cards_gz(request: Request) -> Response:
     return _serve_export(request, export_mod.COMMANDER_CARDS_GZ, "application/gzip")
 
 
-@router.get("/export/decklists.jsonl.gz")
+@router.api_route("/export/decklists.jsonl.gz", methods=["GET", "HEAD"])
 def export_decklists_gz(request: Request) -> Response:
     return _serve_export(request, export_mod.DECKLISTS_GZ, "application/gzip")

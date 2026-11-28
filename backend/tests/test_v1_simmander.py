@@ -931,3 +931,15 @@ def test_pair_matches_any_card_list_spelling(client):
     assert b["deck_count"] == 2
     d = get(client, "/decklists", params={"commander": f"{fx.oid(7)}+{fx.oid(8)}"}).json()
     assert [x["id"] for x in d["decklists"]] == ["t1", "t2"]
+
+
+def test_export_head_matches_get_headers_without_body(client, ctx, tmp_path):
+    _build(ctx, tmp_path / "exports")
+    path = P + "/export/decklists.jsonl.gz"
+    g = client.get(path, headers=H)
+    h = client.head(path, headers=H)
+    assert h.status_code == 200 and h.content == b""
+    assert h.headers["etag"] == g.headers["etag"] and h.headers["last-modified"] == g.headers["last-modified"]
+    assert int(h.headers["content-length"]) == len(g.content)
+    assert client.head(path).status_code == 401  # auth still required
+    assert client.head(path, headers={**H, "If-None-Match": g.headers["etag"]}).status_code == 304
