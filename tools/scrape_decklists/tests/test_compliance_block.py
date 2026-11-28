@@ -57,10 +57,18 @@ def test_fetchers_for_disabled_sites_refuse():
         runner._archidekt_recent_page(1)
 
 
-def test_lookalike_hosts_not_blocked():
-    assert not runner._host_disabled("notedhrec.com")
-    assert not runner._host_disabled("tappedout.net")
-    assert runner._host_disabled("json.edhrec.com")
+def test_every_host_without_a_grant_is_blocked():
+    """B1 (2026-11-28): the gate is grant-based for EVERY host, not a block list."""
+    for host in ("notedhrec.com", "tappedout.net", "json.edhrec.com", "deckstats.net",
+                 "aetherhub.com", "manastack.com", "example.org", ""):
+        assert runner._host_disabled(host), host
+
+
+def test_lookalike_hosts_not_covered_by_a_grant(tmp_path, monkeypatch):
+    _grants(tmp_path, monkeypatch, GOOD)
+    assert not runner._host_disabled("json.edhrec.com")
+    assert runner._host_disabled("notedhrec.com")
+    assert runner._host_disabled("edhrec.com.evil.example")
 
 
 @pytest.mark.parametrize("argv", [
@@ -69,6 +77,10 @@ def test_lookalike_hosts_not_blocked():
     ["moxfield", "--id", "x"],
     ["seeds", "--top", "5"],
     ["recent", "--recent-source", "archidekt"],
+    ["recent", "--recent-source", "deckstats"],
+    ["recent", "--recent-source", "aetherhub"],
+    ["recent", "--recent-source", "manastack"],
+    ["recent", "--recent-source", "tappedout"],
 ])
 def test_cli_refuses_disabled_sources_without_writing(argv, tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "CORPUS_DIR", tmp_path / "decklists")
@@ -86,7 +98,7 @@ def test_recent_requires_explicit_source():
 import json  # noqa: E402
 
 GOOD = {"host": "edhrec.com", "granted_by": "EDHREC staff", "date": "2026-12-01",
-        "evidence": "docs/permissions/edhrec.md"}
+        "evidence": "docs/permissions/edhrec.md", "min_interval_s": 6}
 
 
 def _grants(tmp_path, monkeypatch, *grants):
@@ -100,7 +112,7 @@ def test_shipped_permissions_file_is_well_formed():
     loaded = runner._load_grants()
     assert len(loaded) == len(raw), "a shipped grant is missing a required field"
     for g in loaded.values():
-        assert float(g.get("min_interval_s", 1)) > 0
+        assert isinstance(g["min_interval_s"], (int, float)) and g["min_interval_s"] >= 6
         assert "<" not in json.dumps(g) and ">" not in json.dumps(g), "placeholder left in grant"
 
 
@@ -111,7 +123,8 @@ def test_missing_or_corrupt_file_fails_closed(tmp_path):
     assert runner._load_grants(bad) == {}
 
 
-@pytest.mark.parametrize("missing", ["host", "granted_by", "date", "evidence"])
+@pytest.mark.parametrize("missing", ["host", "granted_by", "date", "evidence",
+                                     "min_interval_s"])
 def test_incomplete_grant_ignored(tmp_path, monkeypatch, missing):
     g = {k: v for k, v in GOOD.items() if k != missing}
     _grants(tmp_path, monkeypatch, g)
@@ -143,17 +156,43 @@ def test_min_interval_slows_requests(tmp_path, monkeypatch):
 
 
 def test_blanket_floor_six_seconds_for_every_host(monkeypatch):
-    """No host (even ones with a faster per-host default) is hit more than once per 6 s."""
-    slept = []
-    monkeypatch.setattr(runner.time, "sleep", lambda s: slept.append(s))
+    """No granted host (even one whose grant or per-host default is faster) is hit more
+    than once per 6 s."""
+    assert runner.MIN_REQUEST_INTERVAL_S == 6.0
     for host in ("json.edhrec.com", "api2.moxfield.com", "tappedout.net", "aetherhub.com",
                  "somewhere-new.example"):
-        slept.clear()
-        monkeypatch.setattr(runner, "_host_last", {host: runner.time.monotonic()})
-        monkeypatch.setattr(runner, "_GRANTS", {})
-        try:
-            runner._throttle(host, "/x")
-        except runner.SourceDisabled:
-            continue  # blocked hosts never reach the sleep
-        assert slept and max(slept) > 5.0, host
-    assert runner.MIN_REQUEST_INTERVAL_S == 6.0
+        base = host.split(".", 1)[1] if host.count(".") > 1 else host
+        monkeypatch.setattr(runner, "_GRANTS", {base: {
+            "host": base, "granted_by": "x", "date": "2026-11-28", "evidence": "x",
+            "min_interval_s": 0.5}})
+        assert runner._host_interval(host) >= 6.0, host
+
+
+def test_ungranted_host_never_reaches_the_limiter(monkeypatch):
+    monkeypatch.setattr(runner.ratelimit, "acquire",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("limiter reached")))
+    with pytest.raises(runner.SourceDisabled):
+        runner._throttle("aetherhub.com", "/x")
+
+
+@pytest.mark.parametrize("bad", [
+    {"min_interval_s": "20 s"}, {"min_interval_s": float("nan")}, {"min_interval_s": -1},
+    {"min_interval_s": 0}, {"min_interval_s": float("inf")}, {"min_interval_s": True},
+    {"min_interval_s": 99999}, {"allowed_path_prefixes": "/pages/"},
+    {"allowed_path_prefixes": []}, {"allowed_path_prefixes": ["pages/"]},
+    {"allowed_path_prefixes": ["/pages/../api/"]}, {"user_agent": 5},
+    {"host": "edhrec.com/evil"}, {"host": 7},
+])
+def test_malformed_grant_is_rejected_fail_closed(tmp_path, monkeypatch, capsys, bad):
+    """H1: an unreadable rate or scope means NO access (and a loud error)."""
+    _grants(tmp_path, monkeypatch, {**GOOD, **bad})
+    assert runner._GRANTS == {}
+    assert runner._host_disabled("json.edhrec.com")
+    assert "ERROR rejecting grant" in capsys.readouterr().err
+
+
+def test_path_scope_normalises_dot_segments(tmp_path, monkeypatch):
+    _grants(tmp_path, monkeypatch, {**GOOD, "allowed_path_prefixes": ["/pages/"]})
+    with pytest.raises(runner.SourceDisabled):
+        runner._check_path("json.edhrec.com", "/pages/../api/deckpreview/x")
+    runner._check_path("json.edhrec.com", "/pages/./cards/x.json")

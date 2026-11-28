@@ -73,12 +73,27 @@ as_app mkdir -p "$RELEASES" || die "cannot create $RELEASES"
 # One deploy at a time, and never while the nightly refresh is rewriting data.
 exec 9>>"$RELEASES/.deploy.lock" || die "cannot open lock file"
 flock -n 9 || die "another deploy is running"
-if systemctl is-active --quiet deckdoctor-refresh.service; then
-    die "deckdoctor-refresh is running (it executes code from $APP_DIR); retry when it finishes"
-fi
-if systemctl is-active --quiet deckdoctor-cardupdate.service; then
-    die "deckdoctor-cardupdate is running (it executes code from $APP_DIR); retry when it finishes"
-fi
+# >>> unit-busy (tested by tools/scrape_decklists/tests/test_deploy_refusal.py)
+# A RUNNING Type=oneshot unit is in ActiveState "activating", for which
+# `systemctl is-active --quiet` exits non-zero — so is-active never saw these jobs run.
+# Read ActiveState and refuse on every non-idle state; if it cannot be read, refuse too.
+JOB_UNITS=(deckdoctor-refresh deckdoctor-cardupdate deckdoctor-edhrec-crawl deckdoctor-export)
+unit_state() { systemctl show -p ActiveState --value "$1.service" 2>/dev/null; }
+unit_busy() {   # exit 0 = busy, or state unreadable (fail closed)
+    local st
+    st=$(unit_state "$1") || return 0
+    case "$st" in
+        activating|active|deactivating|reloading|refreshing) return 0 ;;
+        inactive|failed|maintenance) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+for u in "${JOB_UNITS[@]}"; do
+    if unit_busy "$u"; then
+        die "$u is running or its state is unreadable (ActiveState='$(unit_state "$u")'; it executes code from $APP_DIR); retry when it finishes"
+    fi
+done
+# <<< unit-busy
 # Take the shared data lock (refresh_corpus.sh, tools/card_update, rebuild_and_reload.sh,
 # backup.sh) and HOLD it for the whole deploy, so no data job starts while code, venv and
 # services change; they wait for it (bounded) and fail loudly. Children inherit fd 8,

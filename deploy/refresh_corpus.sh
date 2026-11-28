@@ -50,13 +50,26 @@ SKIP_REBUILD="${SKIP_REBUILD:-0}"
 DATA_LOCK="${DATA_LOCK:-$APP_DIR/data/.pipeline.lock}"
 LOCK_WAIT="${LOCK_WAIT:-7200}"
 
-# Sources walked newest-first. archidekt, moxfield and edhrec (incl. the seeds pass) are
-# DISABLED since 2026-11-24: their robots/terms forbid automated access (see
-# docs/plans/2026-11-24-edhrec-compliance.md). The four below have UNKNOWN terms; they stay
-# until someone fetches and reads them.
-RECENT_SOURCES=(tappedout deckstats aetherhub manastack)
-# After a site grants written permission (tools/scrape_decklists/permissions.json), add it
-# here without editing this file, e.g. EXTRA_RECENT_SOURCES="archidekt". The runner still
+# TappedOut transport (nodriver + real Chrome). simtrack's datacenter IP gets the
+# interactive "Verify you are human" checkbox; runner.py clicks it automatically.
+# A persistent profile whose challenge a human has cleared once lets the stored
+# cf_clearance cookie skip the checkbox on later runs.
+#   TAPPEDOUT_PROFILE   Chrome user-data dir    (default /var/lib/deck-doctor/tappedout-profile)
+#   TAPPEDOUT_HEADLESS  "1" to run headless     (default 1 — no display on the VPS)
+TAPPEDOUT_PROFILE="${TAPPEDOUT_PROFILE:-/var/lib/deck-doctor/tappedout-profile}"
+TAPPEDOUT_HEADLESS="${TAPPEDOUT_HEADLESS:-1}"
+export DECKDOCTOR_TAPPEDOUT_USER_DATA_DIR="$TAPPEDOUT_PROFILE"
+export DECKDOCTOR_TAPPEDOUT_HEADLESS="$TAPPEDOUT_HEADLESS"
+# Courtesy rates hold ACROSS processes too (timer + manual run cannot overlap past the cap):
+# runner.py's per-site limiter (tools/scrape_decklists/ratelimit.py) is always on.
+
+# Sources walked newest-first. Policy (docs/robots-policy-2026-11-25.md): we work with each
+# site individually — a source is walked only when its permission grant is on file in
+# tools/scrape_decklists/permissions.json. TappedOut granted 2026-11-25 (email pending);
+# deckstats / aetherhub / manastack are NOT contacted yet and stay paused here.
+RECENT_SOURCES=(tappedout)
+# After a site grants permission (tools/scrape_decklists/permissions.json), add it
+# here without editing this file, e.g. EXTRA_RECENT_SOURCES="deckstats". The runner still
 # refuses any source whose host has no grant, so a typo here cannot bypass the block.
 # shellcheck disable=SC2206
 RECENT_SOURCES+=(${EXTRA_RECENT_SOURCES:-})

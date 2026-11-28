@@ -46,6 +46,7 @@ that engine so the advice keeps getting smarter on its own.
 11. [Does it actually work? (evaluation)](#11-does-it-actually-work)
 12. [Architecture, repo layout & running it](#12-architecture--running-it)
 13. [Feature history (SP1–SP11)](#13-feature-history)
+14. [Simmander data API (`/v1/simmander`)](#14-simmander-data-api)
 
 ---
 
@@ -610,3 +611,217 @@ spec → plan → build cycle under `docs/superpowers/`:
 | SP11 | Deploy | containerised backend + frontend + compose stack |
 
 The full design specs and implementation plans live in `docs/superpowers/`.
+
+---
+
+## 14. Simmander data API
+
+A read-only, versioned JSON API for the sister project **Simmander** (rules engine, deck
+optimizer, CPU/LLM players). Code: `backend/app/v1_simmander/` (routes `router.py`, payloads
+`service.py`, formulas `stats.py`, bulk files `export.py`). Tests:
+`backend/tests/test_v1_simmander*.py`.
+
+**Pure serving.** Every route is `GET`. Routes read Postgres inside `SET TRANSACTION READ ONLY`
+transactions (Postgres itself refuses any write), plus `cards.json`, `data/precons/precons.json`
+and the pre-built export files. No route collects data, opens a network connection or writes
+anything. The tests enforce this with an import scan and a socket guard. Data refresh is the
+nightly pipeline's job (§10).
+
+**Base URL.** `https://simmander.app/deck-doctor/api/v1/simmander/...` in production (nginx →
+uvicorn `127.0.0.1:8002`); `http://localhost:8001/v1/simmander/...` in dev.
+
+### Auth, limits, versioning
+
+- `Authorization: Bearer <token>` on every request. Valid tokens are listed, comma-separated, in
+  `DECKDOCTOR_API_TOKENS`, which lives in the root-only secrets env file and never in git.
+  Without a token, or with a wrong one, the API answers **401**. If `DECKDOCTOR_API_TOKENS` is
+  unset or empty, the whole surface answers **503 "disabled"** (fail closed). Mint a token with
+  `cd backend && python -m app.v1_simmander.gen_token`, which prints only the token. Never put a
+  token in a URL; access logs record URLs.
+- Rate limits, all answering 429 with `Retry-After`:
+  - `DECKDOCTOR_API_IP_RATE_PER_MIN` (default 1200) requests per client IP per minute, checked
+    before any token work;
+  - `DECKDOCTOR_API_AUTH_FAIL_PER_MIN` (default 30) failed authentications per IP per minute;
+  - `DECKDOCTOR_API_RATE_PER_MIN` (default 600) requests per token per minute.
+
+  The client IP is `request.client.host` as uvicorn sets it. Behind the prod nginx, uvicorn
+  trusts `X-Forwarded-For` only from 127.0.0.1 and takes the address nginx appended
+  (`$remote_addr`), so a client cannot spoof it. The API reads no forwarding header itself.
+- Size cap: no JSON response exceeds **5 MB**. The cap is checked while the body is serialized,
+  and above it you get 413, so paginate with `limit`/`offset`, or use the bulk exports. Each
+  list endpoint caps its `limit` (see the table), and `offset` is capped at 1,000,000.
+- At most 6 v1 requests do database or compute work at once. A request that waits more than
+  10 s gets 503 with `Retry-After: 5`. A database error (a reload in progress, a statement
+  timeout after `DECKDOCTOR_API_STATEMENT_TIMEOUT_MS`, an exhausted pool) gets 503 with
+  `Retry-After: 30`, never a 500.
+- Bad input returns 400 or 422. An unknown commander, card or deck returns 404, including as
+  the `/decklists?commander=` filter. A pair whose two cards are known but which has no decks
+  returns 200 with an empty list. A dataset that has not been built yet returns 503
+  (`/similar`) or 404 (the export files).
+- The v1 routes are left out of the app's public `/openapi.json`, `/docs` and `/redoc`
+  (`include_in_schema=False`), so nothing about this surface is visible without a token. This
+  section is the contract.
+- **Versioning:** within `/v1`, changes are **additive only**: new fields and new endpoints,
+  never a renamed, removed or re-typed field. Every body and every export header carries
+  `schema_version` (currently `1`). A breaking change gets a new version and a new prefix.
+- Every body carries `data_as_of` (an ISO date, or `null` when that dataset records no date;
+  never estimated) and a short `sources` note.
+
+### Conventions
+
+- Card names are exact Scryfall oracle names, with the full `A // B` form for split, DFC and
+  adventure cards. `oracle_id` is always present. When it is `null`, a sibling
+  `oracle_id_reason` says why: a stored name that is not in `cards.json` is served as given,
+  never dropped.
+- **Commander key** = the commander's `oracle_id`. A **partner pair key** = the two oracle_ids
+  sorted and joined by `+`. Names (any case, front face alone, or `a+b` names) are accepted for
+  convenience. URL-encode keys: a `/` in a name becomes `%2F`, and a `+` in a pair key is
+  literal in the path.
+- Percentages are 0–100 floats named `*_pct`. Synergy runs from −1 to +1. Lists sort count
+  descending, then name. `qty` is an integer or `null` (see the provenance notes below).
+
+### Provenance: corpus vs EDHREC
+
+Primary fields are computed from **our own corpus** (`corpus_decks` / `corpus_deck_cards`):
+
+| field | definition |
+|---|---|
+| `deck_count` | corpus decks for the key (single: decks whose stored commander is that card; pair: see below) |
+| `decks_with_card` | of those, decks whose list contains the card (each deck counts at most once) |
+| `corpus_inclusion_pct` | `decks_with_card / deck_count × 100` |
+| `corpus_baseline_pct` | decks in the whole corpus containing the card, as a share of all corpus decks × 100 |
+| `corpus_synergy` | `decks_with_card/deck_count − baseline fraction`, clamped to [−1, 1]; `null` with `corpus_synergy_reason` when `deck_count < DECKDOCTOR_SYNERGY_MIN_DECKS` (default 10) |
+
+The global baseline is computed once per process and recomputed after `POST /admin/reload`,
+never per request. Values derived from **EDHREC** appear **only** inside an `edhrec`
+sub-object, **only** when the request has `include=edhrec`, and **only** while
+`DECKDOCTOR_SERVE_EDHREC` is not `off`. The same switch gates the commanders known only from
+EDHREC and the salt endpoints, which answer 404 when it is off. Simmander does not request
+`include=edhrec`.
+
+**Partners: what the corpus can and cannot tell.** `corpus_decks` stores **one** commander name
+per deck: the first commander the source site listed. The second commander of a partner,
+background or friends-forever deck is in the card list, but its zone is not recorded. So:
+
+- a single key counts the decks whose *stored* commander is that card;
+- a pair key `a+b` counts the decks whose stored commander is one of the two and whose card list
+  contains the other (it can include a rare deck that runs the "partner" in the 99);
+- a decklist's `commanders` is the stored commander (or both, when you filtered by a pair).
+  `partner_candidates` lists the cards in the deck whose rules text lets them share the command
+  zone with it (partner, partner with, friends forever, background, doctor's companion). It is
+  an inference and is labelled as one;
+- companions are not recorded yet (`companion: null`, with `companion_reason`). An optional
+  `deck_companion` column is used automatically once it exists;
+- quantities are not recorded (the corpus stores presence). Singleton-rule cards get the exact
+  `qty: 1`. Basics and multi-copy cards ("any number of cards named" Relentless Rats, "up to
+  seven" Seven Dwarves, "up to nine" Nazgûl) get `qty: null` with `qty_reason`. A `qty` or
+  `quantity` column on `corpus_deck_cards` is used automatically once it exists;
+- a deck counts at most once per card even when its list holds two spellings of the card (a
+  DFC's front face and full name, a case variant), in the baseline, in per-commander counts and
+  in pair matching. Pair keys match the partner under any spelling the card lists use;
+- a `deck_id` that is NULL is never served, and a duplicated `deck_id` row is served once.
+
+### Endpoints (all under `/v1/simmander`)
+
+| endpoint | params (default / cap) | body (besides `schema_version`, `data_as_of`, `sources`) |
+|---|---|---|
+| `GET /freshness` | — | `datasets{decklists, corpus, edhrec_commanders, edhrec_salt, combos, cards, precons, commander_similarity}` (ISO date or null), `details{…}` |
+| `GET /commanders` | `min_decks` 0, `limit` 100/1000, `offset`, `include=edhrec` | `total, limit, offset, commanders[{key, name, oracle_id, color_identity, partner_kind, partner_with{name,oracle_id}\|null, partner_pair_key, deck_count, known_from[corpus\|edhrec], edhrec?{num_decks, rank, salt}}]` |
+| `GET /commanders/{key}/cards` | `min_inclusion` 0 (pct), `limit` 100/2000, `offset`, `include=edhrec` | `key, commanders[{name,oracle_id}], deck_count, corpus_synergy_min_decks, corpus_synergy_reason, summary{…}, similar[…]\|null, similar_reason, total_cards, limit, offset, cards[{name, oracle_id, decks_with_card, corpus_inclusion_pct, corpus_baseline_pct, corpus_synergy, edhrec?{inclusion_pct, synergy, category, lift, num_decks, potential_decks, trend_zscore, salt}}]` |
+| `GET /commanders/{key}/similar` | `limit` 10/25 | `key, commanders, formula, min_decks, similar[{key, name, oracle_id, score, deck_count}], similar_reason` |
+| `GET /cards/popularity` | `color_identity` (e.g. `BG`, `C`), `limit` 100/2000, `offset` | `all_decks, color_identity, total, cards[{name, oracle_id, color_identity, decks_with_card, pct_of_all_decks, rank, identity_rank}]`. Ranks are competition ranks ("1224": 1 + the number of cards with a strictly larger count); `identity_rank` is the same rank within the card's own colour identity |
+| `GET /salt` *(EDHREC)* | `limit` 50000/50000, `offset` | `total, limit, offset, count, salt{name: score}` (EDHREC's 0–4 scale, name order) |
+| `GET /cards/{name}/salt` *(EDHREC)* | — | `name, oracle_id, salt, salt_rank` |
+| `GET /decklists` | `commander` (key), `since` (YYYY-MM-DD, `deck_date >=`; undated decks never match), `limit` 20/100, `offset` | `total, limit, offset, decklists[deck]` |
+| `GET /decklists/{id}` | — | one `deck` |
+| `GET /precons` | `limit` 20/100, `offset` | `total, precons[{id, name, set_code, release_date, commanders[{name,oracle_id}], cards[{name, oracle_id, qty}]}]` (sorted by release date, then name) |
+| `GET /combos` | `card` (required), `limit` 20/100, `offset` | `card{name,oracle_id}, total, combos[{combo_id, identity, popularity, bracket_tag, description, mana_needed, produces[], cards[{name,oracle_id}]}]` (popularity desc, nulls last) |
+| `GET /export/commander-cards.jsonl` (`.jsonl.gz`) | `If-None-Match` / `If-Modified-Since`; `Range` + `If-Range` | pre-built file; `ETag`, `Last-Modified`, `X-Data-As-Of`, `Accept-Ranges: bytes`; 304 when unchanged; one byte range per request → 206 with `Content-Range` (416 if unsatisfiable; a multi-range or a stale `If-Range` gets the full 200), so downloads can resume |
+| `GET /export/decklists.jsonl.gz` | same | pre-built file (gzip only) |
+
+`deck` = `{id, source, commanders[{name,oracle_id}], partner_candidates[…], companion{name,oracle_id}|null, companion_reason?, size, size_kind (cards|distinct_names), qty_complete, date, date_kind (updated|created|estimated_id|estimated_card_release|null), fetched_at, cards[{name, oracle_id, qty, qty_reason?}]}`.
+
+`summary` (from our decks plus the card data) = `{land_count_mean, land_count_stdev,
+land_count_decks, land_count_excluded_decks, land_count_method, nonbasic_land_count_mean,
+nonland_mana_value_mean, nonland_mana_value_stdev, cmc_histogram{"0".."6","7+"}, curve_decks,
+curve_excluded_decks, reason}`. The shape is the same below the minimum deck count: the
+values are `null`/0 and `reason` says why.
+
+- **Land counts** are exact when quantities are recorded. Until then the basics are
+  **inferred** as 100 minus the non-basic cards (commanders included), but only for lists that
+  are plausibly a complete deck:
+  - with a basic present, the inferred basics must lie between the number of distinct basic
+    names and 40;
+  - with no basic, the list must hold exactly 100 cards;
+  - no multi-copy card may have an unknown quantity.
+
+  Every other deck (partial lists, previews) is excluded and counted in
+  `land_count_excluded_decks`. `land_count_method` is exact, inferred or mixed.
+- **Mana values** cover every *copy* of every nonland card (front face not a land): the
+  recorded qty, or 1 for a singleton-rule card. A deck with a multi-copy nonland card of
+  unknown quantity is left out of the curve and counted in `curve_excluded_decks`. The stdev is
+  the population stdev, and `cmc_histogram` is the mean number of nonland cards per deck at each
+  mana value.
+
+Per-commander results are cached per process (the 128 most recent keys, cleared by
+`/admin/reload`), so paging through a large commander does not rescan it.
+
+**Similarity** = the cosine between commanders' vectors, `v[card] = max(0, corpus_synergy)`
+over each commander's 200 highest-synergy cards (commander cards excluded). Only commanders
+with `deck_count ≥ DECKDOCTOR_SYNERGY_MIN_DECKS` take part; the top 25 neighbours are kept. The
+weekly export job pre-computes it into `commander-similar.json`.
+
+### Bulk exports
+
+`python -m app.v1_simmander.export [--out-dir DIR] [--only commander-cards|decklists]` (run from
+`backend/`; the unit is `deploy/systemd/deckdoctor-export.{service,timer}`, Sundays 06:45)
+writes into `DECKDOCTOR_EXPORT_DIR` (default `/var/lib/deck-doctor/exports/`, dir 0750, files
+0640). It reads Postgres only, and it publishes **one consistent generation**:
+
+1. It refuses to start if the card catalog has fewer than 10,000 names (a missing or
+   half-promoted `cards.json`). The unit also runs the api unit's `card_update recover
+   --files-only` precondition first.
+2. It writes every file into a private staging dir (temp file, fsync, rename).
+3. It re-reads each staged file to check that its header `count` matches its lines, that
+   `.jsonl` and `.jsonl.gz` match, and that the similarity index matches the commander file.
+4. It checks that no table it read (`corpus_*`, `edhrec_*`) was recreated by
+   `load_to_postgres` while it ran, using the tables' oids.
+5. Only then does it rename the files into place.
+
+A reload during the build triggers one full rebuild with a fresh context. Any failure leaves
+the previous generation untouched and exits non-zero, which fires the OnFailure alert.
+**Line 1** of each file is a header
+`{"schema_version":1, "kind":"commander-cards"|"decklists", "data_as_of", "count", "built_at",
+…}`, and `count` is the number of lines that follow. In `commander-cards`, each line is the
+`/commanders/{key}/cards` payload for **all** cards (`limit: null`), with `summary` and the top
+10 `similar`. Its `edhrec` objects appear only if the switch was on at build time
+(`edhrec_included` in the header); a file built with them is not served while the switch is
+off. In `decklists`, each line is one `deck` object, ordered by `id`.
+
+Measured on legion against a synthetic corpus of 118,000 decks, 3,000 commanders and 9.57M card
+rows: the global baseline takes 0.5 s, once per process. An uncached `/commanders/{key}/cards`
+request takes 5 ms (17 decks), 28 ms (301 decks) or 0.43 s (5,668 decks, the largest); a
+cached one takes under 1 ms. A decklists page takes about 10 ms. The full export build,
+including verification, takes 132 s: commander-cards 49 s, 553 MB raw / 76 MB gz; decklists
+75 s, 290 MB gz. The builder's peak working set is 310 MB.
+
+### Example
+
+```bash
+T=…   # your token (never commit it, never put it in a URL)
+B=https://simmander.app/deck-doctor/api/v1/simmander
+curl -s -H "Authorization: Bearer $T" "$B/freshness"
+curl -s -H "Authorization: Bearer $T" "$B/commanders?min_decks=10&limit=50"
+curl -s -H "Authorization: Bearer $T" "$B/commanders/<oracle_id>/cards?min_inclusion=5&limit=200"
+curl -s -H "Authorization: Bearer $T" "$B/commanders/<oracle_id_a>+<oracle_id_b>/cards"
+curl -s -H "Authorization: Bearer $T" "$B/decklists?commander=<oracle_id>&since=2026-11-01"
+curl -s -H "Authorization: Bearer $T" -H 'If-None-Match: "<etag from last pull>"' \
+     -o commander-cards.jsonl.gz -w '%{http_code}\n' "$B/export/commander-cards.jsonl.gz"
+```
+
+Environment: `DECKDOCTOR_API_TOKENS` (secret), `DECKDOCTOR_SERVE_EDHREC` (on|off),
+`DECKDOCTOR_API_RATE_PER_MIN`, `DECKDOCTOR_API_IP_RATE_PER_MIN`,
+`DECKDOCTOR_API_AUTH_FAIL_PER_MIN`, `DECKDOCTOR_SYNERGY_MIN_DECKS`,
+`DECKDOCTOR_API_STATEMENT_TIMEOUT_MS` (default 15000), `DECKDOCTOR_EXPORT_DIR`,
+`DECKDOCTOR_PRECONS_PATH`, `CARD_UPDATE_STATE` (path to `card-data/state.json`; it supplies
+`freshness.datasets.cards`, which is null while unset).

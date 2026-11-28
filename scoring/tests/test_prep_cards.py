@@ -63,3 +63,14 @@ def test_pinned_print_must_still_pass_the_filter():
     cards = [_print("old", "o1", "2020-01-01") | {"security_stamp": "acorn"},
              _print("new", "o1", "2026-06-26")]
     assert [c["id"] for c in select_prints(cards, keep_ids={"old"})] == ["new"]
+
+
+def test_first_released_at_is_earliest_print_even_when_newest_is_kept():
+    cards = [
+        {"id": "old", "oracle_id": "o", "name": "Sol", "released_at": "1993-08-05", "lang": "en", "legalities": {"commander": "legal"}},
+        {"id": "new", "oracle_id": "o", "name": "Sol", "released_at": "2026-11-01", "lang": "en", "legalities": {"commander": "legal"}},
+    ]
+    [kept] = select_prints(cards)
+    assert kept["id"] == "new" and kept["first_released_at"] == "1993-08-05"
+    from prep_cards import _slim  # noqa: E402
+    assert _slim(kept)["first_released_at"] == "1993-08-05" and _slim(kept)["released_at"] == "2026-11-01"

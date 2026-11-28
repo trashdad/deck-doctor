@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -54,6 +55,10 @@ INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_cooc_b ON card_cooccurrence(b)",
     "CREATE INDEX IF NOT EXISTS idx_edhrec_cmd ON edhrec_metrics(commander)",
     "CREATE INDEX IF NOT EXISTS idx_corpus_decks_cmd ON corpus_decks(commander)",
+    # /v1/simmander per-commander + decklist reads (and the export's ordered stream)
+    "CREATE INDEX IF NOT EXISTS idx_corpus_decks_id ON corpus_decks(deck_id)",
+    "CREATE INDEX IF NOT EXISTS idx_corpus_deck_cards_deck ON corpus_deck_cards(deck_id)",
+    "CREATE INDEX IF NOT EXISTS idx_corpus_decks_date ON corpus_decks(deck_date)",  # ?since=
     "CREATE INDEX IF NOT EXISTS idx_combo_cards_combo ON combo_cards(combo_id)",
     "CREATE INDEX IF NOT EXISTS idx_combo_cards_name ON combo_cards(card_name)",
     "CREATE INDEX IF NOT EXISTS idx_tag_inv_tag ON tag_inverted_index(tag)",
@@ -99,6 +104,52 @@ def load_table(scur, pcur, store: str, table: str) -> int:
     return total
 
 
+_INDEX_TARGET = re.compile(r"\bON\s+(\w+)\s*\((\w+)\)")
+
+
+def create_indexes(pconn, indexes=INDEXES) -> list[str]:
+    """Create each index in its own SAVEPOINT, so one failure never rolls back the
+    others. An index whose table or column does not exist (a store file was absent,
+    or an older schema) is skipped with a note; any other error is returned so the
+    caller exits non-zero."""
+    failed: list[str] = []
+    with pconn.cursor() as cur:
+        for stmt in indexes:
+            m = _INDEX_TARGET.search(stmt)
+            if m:
+                cur.execute("SELECT 1 FROM information_schema.columns WHERE "
+                            "table_schema = current_schema() AND table_name = %s "
+                            "AND column_name = %s", (m.group(1), m.group(2)))
+                if cur.fetchone() is None:
+                    print(f"[index] skip, {m.group(1)}.{m.group(2)} absent: {stmt}",
+                          file=sys.stderr)
+                    continue
+            cur.execute("SAVEPOINT idx")
+            try:
+                cur.execute(stmt)
+                cur.execute("RELEASE SAVEPOINT idx")
+            except psycopg2.Error as e:
+                cur.execute("ROLLBACK TO SAVEPOINT idx")
+                print(f"[index] FAILED {stmt}: {e}", file=sys.stderr)
+                failed.append(stmt)
+    pconn.commit()
+    return failed
+
+
+def analyze_tables(pconn, tables: list[str]) -> None:
+    """Fresh planner statistics for the reloaded tables (they are empty after a
+    DROP/CREATE until autovacuum gets to them)."""
+    pconn.commit()
+    old = pconn.autocommit
+    pconn.autocommit = True
+    try:
+        with pconn.cursor() as cur:
+            for t in tables:
+                cur.execute(f'ANALYZE "{t}"')
+    finally:
+        pconn.autocommit = old
+
+
 def _safe_target(conn) -> str:
     """host/dbname of an open connection — never the DSN (it may carry a password)."""
     params = conn.get_dsn_parameters()
@@ -119,6 +170,7 @@ def main() -> int:
     pcur = pconn.cursor()
 
     grand = 0
+    loaded: list[str] = []
     for store, default_path in STORES.items():
         path = data_dir / default_path.name
         if not path.exists():
@@ -132,21 +184,21 @@ def main() -> int:
             n = load_table(scur, pcur, store, t)
             pg_table = RENAME.get((store, t), t)
             grand += n
+            loaded.append(pg_table)
             print(f"  {store}.{t:<22} -> {pg_table:<22} {n:>9,} rows")
         sconn.close()
         pconn.commit()
 
-    for stmt in INDEXES:
-        try:
-            pcur.execute(stmt)
-        except psycopg2.Error as e:
-            print(f"[index] skip ({e})", file=sys.stderr)
-            pconn.rollback()
-    pconn.commit()
     pcur.close()
+    failed = create_indexes(pconn)
+    analyze_tables(pconn, loaded)
     target = _safe_target(pconn)
     pconn.close()
     print(f"loaded {grand:,} rows into Postgres ({target})")
+    if failed:
+        print(f"[index] {len(failed)} index(es) FAILED — queries that need them will be slow",
+              file=sys.stderr)
+        return 1
     return 0
 
 

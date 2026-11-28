@@ -123,6 +123,85 @@ are `deploy/rebuild_and_reload.sh`, shared with the card-update pipeline. Logs:
 `journalctl -u deckdoctor-refresh`. It runs code from `/opt/deck-doctor`, which is why deploys
 refuse to run while it is active; it waits (up to 2 h, then fails) for the shared data lock.
 
+### EDHREC stats crawl + deck-date backfill (`deckdoctor-edhrec-crawl`, 22:30 UTC)
+
+`deploy/systemd/deckdoctor-edhrec-crawl.{service,timer}` runs four bounded
+`tools/scrape_decklists/runner.py` steps in order (any failure stops the run and pages):
+`edhrec-salt` (Top-100 saltiest list, 1 request) → `edhrec-commanders --from-corpus 300
+--max-minutes 20` (commander pages: extended card fields + per-commander stats) →
+`edhrec-cards --max-minutes 140` (per-card num_decks / salt, most-played cards first, each
+card refreshed after 30 days) → `backfill-dates --max-requests 10` (Archidekt `createdAt`
+for undated decks we hold). It only **appends JSONL** to `data/decklists/`; the 04:30
+refresh's `load_corpus` folds it into SQLite (new tables `edhrec_card_stats`,
+`edhrec_commander_stats`, `edhrec_meta`, `corpus_meta`; new columns on `edhrec_metrics` and
+`decks`) and pushes it to Postgres. Install: copy both files to `/etc/systemd/system/`,
+`systemctl daemon-reload && systemctl enable --now deckdoctor-edhrec-crawl.timer`. Start one
+now: `sudo systemctl start deckdoctor-edhrec-crawl`; logs: `journalctl -u deckdoctor-edhrec-crawl`.
+
+- **Permission gate.** `runner.py` sends a request only to a host with a well-formed written
+  grant in `permissions.json` (host, granted_by, date, evidence, finite `min_interval_s`;
+  optional `allowed_path_prefixes` list, `user_agent`); a malformed grant is rejected with an
+  error, i.e. no access. Redirects are never followed automatically: each hop must stay https
+  on the same granted site and passes the same gate (grant, path scope, its own slot); at
+  most 3 hops. Bodies are capped at 16 MB / 120 s.
+- **Rate.** Written grants: EDHREC 1 request / 6 s, Archidekt 1 / 20 s. ONE per-site limiter,
+  always on, shared by all scraper processes on the box (`data/.ratelimit/<site>.{lock,last}`,
+  flock; override `DECKDOCTOR_RATELIMIT_DIR`; keyed by the granted site, so json.edhrec.com and
+  edhrec.com share one budget). A slot is claimed under the lock right before the request is
+  sent (a late-waking process re-checks), on the boot-id-tagged monotonic clock; a corrupt or
+  impossible state waits a full gap (fail closed). The card crawl and the backfill wait a
+  **random 6–60 s** between requests (owner rule 2026-11-28; Archidekt 20–60 s; never below the
+  grant), mean ~33 s ≈ 110 requests/hour ≈ 255 cards a night; the salt list and commander pages
+  use the plain 6 s. ~170 min in all, hard stop after 200 min (02:00 at the latest).
+- **Overlap.** The timer has no `Persistent=` (a missed night is skipped, never started late
+  beside the 02:30/03:30/04:30 jobs). Each step runs under `flock -w 900 data/.pipeline.lock`
+  (the lock refresh, card update, backup and `deploy.sh` use): it waits up to 15 min for a
+  running job, then fails and pages. `deploy.sh` refuses while any of deckdoctor-refresh /
+  -cardupdate / -edhrec-crawl / -export is `activating|active|deactivating|reloading` (read
+  from `systemctl show -p ActiveState`: `is-active` misses a running oneshot) or unreadable.
+- **State** (resumable, per item; one run per mode, lock `.crawl_<mode>.lock`):
+  `data/decklists/.edhrec_cards_state.json`, `.edhrec_commanders_state.json`,
+  `.backfill_dates_state.json`. A missing page (HTTP 404, or json.edhrec.com's exact S3
+  `AccessDenied` answer on a card/commander page) is remembered for the refresh window (also
+  for the backfill). Any other 403, any 429, a refused redirect, 25 "missing" in a row, or 5
+  consecutive errors (incl. a 200 answer without the expected data) stop the step, exit 1.
+- **Deck dates** (`decks.deck_date` / `deck_date_kind` / `deck_fetched_at`): real dates from
+  Archidekt (`updatedAt` → 'updated', `createdAt` → 'created') and EDHREC deckpreview
+  `savedate` ('updated'); for the rest `load_corpus` computes estimates on every load —
+  Archidekt by deck id ('estimated_id', only with ≥ 20 known `createdAt` anchors) and other
+  sources by the newest FIRST-printing date among their cards ('estimated_card_release', from
+  cards.json `first_released_at`, written by `scoring/prep_cards.py`): a LOWER bound, biased
+  early (a 2026 deck of old cards dates to its newest card's debut). A cards.json built before
+  that field falls back to the kept print's `released_at` (a staple's latest reprint), which
+  can land later than the real date. Estimates never replace a real date.
+- `load_corpus.py --cards` defaults to `$SIMMANDER_CARDS` (set to the live
+  `card-data/current/cards.json` in the refresh and crawl units) or `data/cards.json`; it exits
+  2 if that file is missing. EDHREC names are matched onto its oracle names, unmatched ones
+  kept and counted.
+
+### TappedOut scraping (nodriver + Chrome)
+
+The TappedOut source fetches through a real Chrome driven by `nodriver`
+(`tools/scrape_decklists/runner.py`). Its Cloudflare challenge is interactive on
+simtrack's datacenter IP — the "Verify you are human" checkbox — and the runner
+**clicks it automatically** (trusted CDP mouse events). The refresh unit needs:
+
+- Chrome installed (nodriver finds it), and the scraper requirements installed in the venv:
+  `pip install -r tools/scrape_decklists/requirements.txt` (pins `websockets>=14,<16`).
+- `DECKDOCTOR_TAPPEDOUT_USER_DATA_DIR=/var/lib/deck-doctor/tappedout-profile`
+  (simmander-owned; set by default in `refresh_corpus.sh`) — a persistent Chrome profile.
+  If the challenge ever escalates to an image puzzle, open the profile once by hand
+  (xvfb + VNC) and solve it: the `cf_clearance` cookie is then reused by every later run.
+- `DECKDOCTOR_TAPPEDOUT_HEADLESS=1` (default) — headless is fine for the checkbox challenge.
+
+One TappedOut request per 30 s (`permissions.json` grant) — the walk is slow on purpose.
+The courtesy rate holds even when a manual run overlaps the timer: the shared per-site
+limiter above is always on (the earlier `DECKDOCTOR_SCRAPE_CROSS_PROCESS_THROTTLE` switch and
+its `data/decklists/.throttle_*` files are gone). The cap is applied per page navigation;
+Chrome loads that page's own subresources (scripts, images, the Cloudflare challenge) as part
+of the one page view without separate gating — whether TappedOut's grant counts pages or
+individual HTTP requests is not settled in the evidence on file.
+
 ### Combo catalogs
 
 `build_relationships` only produces *asserted* combos (`engines.asserted_combo`, the

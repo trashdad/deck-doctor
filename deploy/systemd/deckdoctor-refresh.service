@@ -17,6 +17,9 @@ EnvironmentFile=/etc/deck-doctor/secrets.env
 Environment=COMBO_CATALOG=/var/lib/deck-doctor/combo-catalogs/combo_catalog.json
 Environment=KNOWN_COMBOS=/var/lib/deck-doctor/combo-catalogs/known_combos.json
 Environment=API=http://localhost:8002
+# Live card file (load_corpus matches EDHREC names + dates decks against it); must match
+# deckdoctor-api.service. load_corpus fails if it is missing rather than use the seed.
+Environment=SIMMANDER_CARDS=/opt/deck-doctor/card-data/current/cards.json
 # Bounded batch sizes — keep one cycle short so the daily timer never piles up.
 Environment=RECENT_MAX=150
 Environment=SEED_TOP=100

@@ -1,0 +1,32 @@
+[Unit]
+Description=Deck Doctor — weekly /v1/simmander bulk exports (commander-cards + decklists)
+# Reads Postgres only (read-only transactions) and writes pre-built files that the API
+# serves at /v1/simmander/export/*. Never touches the network, never writes the DB.
+After=postgresql.service deckdoctor-api.service deckdoctor-refresh.service deckdoctor-cardupdate.service
+OnFailure=simmander-alert@%n.service
+
+[Service]
+Type=oneshot
+User=simmander
+WorkingDirectory=/opt/deck-doctor/backend
+# DATABASE_URL comes from the root-only secrets file shared with the api/refresh units.
+EnvironmentFile=/etc/deck-doctor/secrets.env
+# Same card data the API serves (oracle names / oracle_id / cmc / type_line).
+Environment=SIMMANDER_CARDS=/opt/deck-doctor/card-data/current/cards.json
+Environment=DECKDOCTOR_EXPORT_DIR=/var/lib/deck-doctor/exports
+# Creates /var/lib/deck-doctor/exports (0750) owned by simmander; the API also runs as simmander.
+StateDirectory=deck-doctor/exports
+StateDirectoryMode=0750
+# Files 0640 (the builder also chmods them): only simmander (owner/group) reads exports.
+UMask=0027
+# Same precondition as the api unit: never export from a half-promoted card layer. If a
+# card update left an unfinished change and no data job holds the lock, restore the
+# previous release's files first. The builder itself refuses a missing/near-empty
+# cards.json (< 10,000 names) and exits non-zero.
+ExecStartPre=-/usr/bin/env PYTHONPATH=/opt/deck-doctor/tools /opt/deck-doctor/.venv/bin/python -m card_update recover --files-only
+ExecStart=/opt/deck-doctor/.venv/bin/python -m app.v1_simmander.export
+# A full build is minutes; if the nightly refresh reloads the corpus mid-build the
+# builder redoes it once, so allow a generous ceiling but never hang.
+TimeoutStartSec=7200
+Nice=10
+IOSchedulingClass=best-effort

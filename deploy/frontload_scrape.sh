@@ -24,6 +24,15 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 PY=.venv/bin/python
+
+# TappedOut transport (nodriver + real Chrome). On datacenter IPs the challenge is
+# the interactive "Verify you are human" checkbox; runner.py clicks it automatically.
+# Use the persistent profile so a human-cleared cf_clearance cookie is reused.
+export DECKDOCTOR_TAPPEDOUT_USER_DATA_DIR="${DECKDOCTOR_TAPPEDOUT_USER_DATA_DIR:-/var/lib/deck-doctor/tappedout-profile}"
+export DECKDOCTOR_TAPPEDOUT_HEADLESS="${DECKDOCTOR_TAPPEDOUT_HEADLESS:-1}"
+# Courtesy rates hold ACROSS processes too (a manual run cannot overlap the nightly timer).
+export DECKDOCTOR_SCRAPE_CROSS_PROCESS_THROTTLE=1
+
 log() { echo "[frontload $(date -u +%H:%M:%S)] $*"; }
 sqlite_decks() { "$PY" - <<'PY' 2>/dev/null || echo "?"
 import sqlite3
@@ -37,8 +46,9 @@ PY
 log "START — corpus(sqlite) before: $(sqlite_decks)"
 
 # 1. Deep recent walks (date-ordered; finite — they saturate and stop).
-#    archidekt removed 2026-11-24 (compliance; see header).
-for src in tappedout deckstats; do
+#    Only sites with a permission grant on file (docs/robots-policy-2026-11-25.md).
+#    Deckstats/AetherHub/ManaStack are not contacted yet — stay paused.
+for src in tappedout; do
   log "recent: $src (max 2000)"
   "$PY" tools/scrape_decklists/runner.py recent \
       --recent-source "$src" --max 2000 --saturate-pages 12 --batch frontload \

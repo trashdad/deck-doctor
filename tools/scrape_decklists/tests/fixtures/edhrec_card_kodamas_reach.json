@@ -1,0 +1,25 @@
+{
+ "header": "Kodama's Reach (Card)",
+ "similar": [
+  "Cultivate",
+  "Nissa's Pilgrimage"
+ ],
+ "container": {
+  "json_dict": {
+   "card": {
+    "num_decks": 1197656,
+    "potential_decks": 4878939,
+    "salt": 0.1216887417218543,
+    "layout": "normal",
+    "name": "Kodama's Reach",
+    "names": [
+     "Kodama's Reach"
+    ],
+    "sanitized": "kodamas-reach",
+    "slug": "kodamas-reach",
+    "primary_type": "Sorcery"
+   },
+   "cardlists": []
+  }
+ }
+}

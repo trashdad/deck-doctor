@@ -69,3 +69,7 @@ blob-report/
 /card-data/
 # Shared lock of the data jobs (refresh_corpus.sh, card_update, deploy.sh check)
 /data/.pipeline.lock
+
+# Collector scratch state (rate-limit locks, crawl state)
+/data/.ratelimit/
+/data/decklists/.*_state.json

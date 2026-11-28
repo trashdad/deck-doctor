@@ -42,7 +42,11 @@ def test_tappedout_throttle_enforces_30s(monkeypatch):
     monkeypatch.setattr(runner.time, "monotonic", lambda: clock["t"])
     monkeypatch.setattr(runner.time, "sleep", _fake_sleep)
     monkeypatch.setattr(runner, "_host_last", {"tappedout.net": 100.0})
-    monkeypatch.setattr(runner, "_GRANTS", {})
+    # a grant faster than the per-host 30 s default: the default still wins
+    monkeypatch.setattr(runner, "_GRANTS", {"tappedout.net": {
+        "host": "tappedout.net", "granted_by": "x", "date": "2026-11-25", "evidence": "x",
+        "min_interval_s": 6}})
+    monkeypatch.setattr(runner.ratelimit, "acquire", lambda *a, **k: 0.0)
     runner._throttle("tappedout.net", "/mtg-decks/search/")
     assert slept == [30.0]
 
@@ -66,7 +70,7 @@ def test_tappedout_get_falls_back_when_browser_unavailable(monkeypatch):
         text = "<html>real page</html>"
 
     class _Sess:
-        def get(self, url, timeout=30):
+        def get(self, url, timeout=30, **kw):
             calls.append(url)
             return _Resp()
 
@@ -87,7 +91,7 @@ def test_fallback_applies_throttle_exactly_once(monkeypatch):
         text = "ok"
 
     class _Sess:
-        def get(self, url, timeout=30):
+        def get(self, url, timeout=30, **kw):
             return _Resp()
 
     monkeypatch.setattr(runner, "_cloudscraper", lambda: _Sess())
@@ -103,7 +107,7 @@ def test_fallback_detects_cloudflare_challenge(capsys, monkeypatch):
         text = "<html><title>Just a moment...</title></html>"
 
     class _Sess:
-        def get(self, url, timeout=30):
+        def get(self, url, timeout=30, **kw):
             return _Resp()
 
     monkeypatch.setattr(runner, "_cloudscraper", lambda: _Sess())
@@ -136,3 +140,176 @@ def test_tappedout_fetchers_route_through_browser_transport(monkeypatch):
     assert ("https://tappedout.net/mtg-decks/some-slug/", "board-container") in captured
     assert ("https://tappedout.net/mtg-decks/search/?q=&format=edh&order=-date_updated&p=1",
             "/mtg-decks/") in captured
+
+
+# ── "Verify you are human" checkbox automation (datacenter IPs) ───────────────
+import asyncio  # noqa: E402
+
+
+class _FakeTab:
+    """Scripted tab: pages = HTML returned by get_content() on each poll (the last
+    page repeats forever so loops bounded by a real deadline can't exhaust it);
+    rects = {selector: rect-dict|None} served by evaluate(); records trusted
+    mouse events from mouse_move/mouse_click."""
+
+    def __init__(self, pages, rects=None):
+        self._pages = iter(pages)
+        self.rects = rects or {}
+        self.sleeps = 0
+        self.clicks = []
+        self.moves = 0
+        self.got = None
+
+    async def get(self, url):
+        self.got = url
+
+    async def get_content(self):
+        try:
+            self._last = next(self._pages)
+        except StopIteration:
+            pass
+        return self._last
+
+    async def sleep(self, t):
+        self.sleeps += 1
+
+    async def evaluate(self, script, await_promise=False, return_by_value=False):
+        for selector in self.rects:
+            if json.dumps(selector) in script:
+                return self.rects[selector]  # plain value, like return_by_value=True
+        return None
+
+    async def send(self, cdp_obj):
+        """Fake CDP send: pull the expression out of the runtime.evaluate generator
+        (it yields {method, params:{expression,...}}) and answer it from
+        self.rects, like a real round-trip."""
+        expression = None
+        try:
+            while True:
+                d = next(cdp_obj)
+                if isinstance(d, dict):
+                    if "expression" in d:
+                        expression = d["expression"]
+                    elif isinstance(d.get("params"), dict) and "expression" in d["params"]:
+                        expression = d["params"]["expression"]
+        except Exception:  # noqa: BLE001 — the generator raises once the result isn't sent back
+            pass
+        for selector in self.rects:
+            if expression and json.dumps(selector) in expression:
+                return type("_RO", (), {"value": self.rects[selector]})(), None
+        return type("_RO", (), {"value": None})(), None
+
+    async def mouse_move(self, x, y, steps=10):
+        self.moves += 1
+
+    async def mouse_click(self, x, y, button="left", buttons=1, modifiers=0):
+        self.clicks.append((x, y))
+
+
+import json  # noqa: E402
+
+
+CHALLENGE_HTML = ("<html><title>Just a moment...</title>"
+                  "<iframe src='https://challenges.cloudflare.com/cdn-cgi/challenge-platform/x'></iframe></html>")
+REAL_HTML = "<html><div class='board-container'></div></html>"
+IFRAME_SEL = 'iframe[src*="challenges.cloudflare.com"]'
+
+
+def test_click_checkbox_uses_first_matching_selector():
+    tab = _FakeTab([], {IFRAME_SEL: {"x": 100, "y": 200, "w": 300, "h": 65}})
+    assert asyncio.run(runner._click_cloudflare_checkbox(tab)) is True
+    assert tab.clicks == [(250.0, 232.5)], "click at the iframe centre"
+    assert tab.moves == 1
+
+
+def test_click_checkbox_falls_through_selectors():
+    tab = _FakeTab([], {"#challenge-stage": {"x": 10, "y": 10, "w": 400, "h": 80}})
+    assert asyncio.run(runner._click_cloudflare_checkbox(tab)) is True
+    assert tab.clicks == [(210.0, 50.0)]
+
+
+def test_click_checkbox_uses_turnstile_container():
+    tab = _FakeTab([], {'div:has(input[name="cf-turnstile-response"])':
+                        {"x": 60, "y": 40, "w": 300, "h": 65}})
+    assert asyncio.run(runner._click_cloudflare_checkbox(tab)) is True
+    assert tab.clicks == [(210.0, 72.5)]
+
+
+def test_click_checkbox_returns_false_when_nothing_matches():
+    tab = _FakeTab([], {})
+
+    async def _broken_send(cdp_obj):
+        raise RuntimeError("send failed")
+
+    tab.send = _broken_send
+    assert asyncio.run(runner._click_cloudflare_checkbox(tab)) is False
+
+
+def test_click_checkbox_skips_zero_size_rects():
+    tab = _FakeTab([], {IFRAME_SEL: {"x": 0, "y": 0, "w": 0, "h": 0}})
+    assert asyncio.run(runner._click_cloudflare_checkbox(tab)) is False
+    assert tab.clicks == []
+
+
+def test_navigate_clicks_when_challenged(monkeypatch):
+    monkeypatch.setattr(runner, "_TAPPEDOUT_FIRST_CLICK_DELAY", (0.0, 0.0))
+    monkeypatch.setattr(runner, "_TAPPEDOUT_RETRY_CLICK_DELAY", (0.0, 0.0))
+    tab = _FakeTab([CHALLENGE_HTML, CHALLENGE_HTML, REAL_HTML],
+                   {IFRAME_SEL: {"x": 100, "y": 200, "w": 300, "h": 65}})
+    html = asyncio.run(runner._navigate_tappedout(tab, "https://tappedout.net/x/",
+                                                  "board-container", 60))
+    assert html == REAL_HTML
+    assert tab.clicks, "the challenge page should trigger the checkbox click"
+
+
+def test_navigate_holds_off_before_first_click():
+    """Human pacing: the first click may not happen for 6-10 s after navigation —
+    a fast poll loop must NOT click immediately."""
+    tab = _FakeTab([CHALLENGE_HTML, CHALLENGE_HTML, CHALLENGE_HTML],
+                   {IFRAME_SEL: {"x": 100, "y": 200, "w": 300, "h": 65}})
+    with pytest.raises(TimeoutError):
+        asyncio.run(runner._navigate_tappedout(tab, "https://tappedout.net/x/",
+                                               "board-container", 0.2))
+    assert tab.clicks == [], "no click until the first-click delay has elapsed"
+
+
+def test_navigate_does_not_click_when_clear():
+    tab = _FakeTab([REAL_HTML], {})
+    html = asyncio.run(runner._navigate_tappedout(tab, "https://tappedout.net/x/",
+                                                  "board-container", 60))
+    assert html == REAL_HTML
+    assert tab.clicks == []
+    assert tab.sleeps == 0
+
+
+def test_navigate_times_out_after_challenge_with_hint():
+    tab = _FakeTab([CHALLENGE_HTML] * 5, {})
+    with pytest.raises(TimeoutError, match="image puzzle"):
+        asyncio.run(runner._navigate_tappedout(tab, "https://tappedout.net/x/",
+                                               "board-container", 0.1))
+
+
+# ── cross-process courtesy slot: ONE always-on limiter (ratelimit.py) ──────────
+
+def test_legacy_env_switched_throttle_is_gone():
+    """The env-flag mtime lock (data/decklists/.throttle_*) was folded into ratelimit.py
+    (review M10): there is one cross-process limiter and no switch to turn it off."""
+    assert not hasattr(runner, "_cross_process_wait")
+    assert not hasattr(runner, "_CROSS_PROCESS_THROTTLE")
+    src = Path(runner.__file__).read_text(encoding="utf-8")
+    assert "DECKDOCTOR_SCRAPE_CROSS_PROCESS_THROTTLE" not in src
+
+
+def test_tappedout_page_claims_the_shared_limiter(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(runner.ratelimit, "acquire",
+                        lambda key, interval, d, **kw: calls.append((key, interval)) or 0.0)
+    monkeypatch.setattr(runner, "_to_failed", False)
+    monkeypatch.setattr(runner, "_tappedout_browser_html", lambda url, marker, timeout=60: "x")
+    runner._tappedout_get("https://tappedout.net/mtg-decks/x/", "board-container")
+    assert calls == [("tappedout.net", 30.0)]
+
+
+def test_tappedout_non_https_refused(monkeypatch):
+    with pytest.raises(runner.SourceDisabled):
+        runner._tappedout_get("http://tappedout.net/mtg-decks/x/", "board-container")

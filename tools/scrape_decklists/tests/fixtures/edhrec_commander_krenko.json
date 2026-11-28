@@ -1,0 +1,158 @@
+{
+ "header": "Krenko, Mob Boss (Commander)",
+ "bracket_counts": {
+  "3": 3198,
+  "4": 3625,
+  "2": 3746,
+  "5": 304,
+  "1": 151
+ },
+ "budget_counts": {
+  "budget": 4535,
+  "middle": 36281,
+  "expensive": 4535
+ },
+ "tag_counts": [
+  {
+   "count": 3675,
+   "slug": "goblins",
+   "value": "Goblins"
+  },
+  {
+   "count": 2673,
+   "slug": "tokens",
+   "value": "Tokens"
+  },
+  {
+   "count": 1847,
+   "slug": "aggro",
+   "value": "Aggro"
+  }
+ ],
+ "savedate_counts": {
+  "2026-11-26": 150,
+  "2026-11-27": 129,
+  "2026-11-28": 72
+ },
+ "similar": [
+  "Krenko, Tin Street Kingpin",
+  "Krenko, Baron of Tin Street",
+  "Muxus, Goblin Grandee"
+ ],
+ "container": {
+  "json_dict": {
+   "card": {
+    "num_decks": 45351,
+    "rank": 5,
+    "salt": 1.5035605289928788,
+    "layout": "normal",
+    "name": "Krenko, Mob Boss",
+    "names": [
+     "Krenko, Mob Boss"
+    ],
+    "sanitized": "krenko-mob-boss",
+    "slug": "krenko-mob-boss",
+    "is_commander": true,
+    "legal_commander": true
+   },
+   "cardlists": [
+    {
+     "header": "New Cards",
+     "tag": "newcards",
+     "cardviews": [
+      {
+       "name": "Samut, Hazoret's Champion",
+       "sanitized": "samut-hazorets-champion",
+       "synergy": 0.011867632556836996,
+       "lift": 1.2316656602684413,
+       "num_decks": 391,
+       "potential_decks": 6197,
+       "trend_zscore": 8.09317243761184
+      },
+      {
+       "name": "Hall of Echoes",
+       "sanitized": "hall-of-echoes",
+       "synergy": 0.01647131943512764,
+       "lift": 1.4956739563980894,
+       "num_decks": 308,
+       "potential_decks": 6197,
+       "trend_zscore": 7.6530694872350375
+      }
+     ]
+    },
+    {
+     "header": "Top Cards",
+     "tag": "topcards",
+     "cardviews": [
+      {
+       "name": "Goblin Warchief",
+       "sanitized": "goblin-warchief",
+       "synergy": 0.7271081621460659,
+       "lift": 5.931282774956832,
+       "num_decks": 39662,
+       "potential_decks": 45351,
+       "trend_zscore": 0.041359465421387506
+      },
+      {
+       "name": "Skirk Prospector",
+       "sanitized": "skirk-prospector",
+       "synergy": 0.6885388695883936,
+       "lift": 4.951111600383138,
+       "num_decks": 39129,
+       "potential_decks": 45351,
+       "trend_zscore": -0.22591318697629148
+      }
+     ]
+    },
+    {
+     "header": "Creatures",
+     "tag": "creatures",
+     "cardviews": [
+      {
+       "name": "Krenko, Tin Street Kingpin",
+       "sanitized": "krenko-tin-street-kingpin",
+       "synergy": 0.48709147560962324,
+       "lift": 4.58029038287433,
+       "num_decks": 28260,
+       "potential_decks": 45351,
+       "trend_zscore": -0.28491374385475327
+      },
+      {
+       "name": "Hobgoblin Bandit Lord",
+       "sanitized": "hobgoblin-bandit-lord",
+       "synergy": 0.5297086267307208,
+       "lift": 6.8532501286979315,
+       "num_decks": 28127,
+       "potential_decks": 45351,
+       "trend_zscore": -0.3672868258402703
+      }
+     ]
+    },
+    {
+     "header": "Lands",
+     "tag": "lands",
+     "cardviews": [
+      {
+       "name": "Valakut Awakening",
+       "sanitized": "valakut-awakening",
+       "synergy": -0.10186175059078051,
+       "lift": 0.45681524689659164,
+       "num_decks": 3885,
+       "potential_decks": 45351,
+       "trend_zscore": 0.0
+      },
+      {
+       "name": "Mountain",
+       "sanitized": "mountain",
+       "synergy": 0.027907540329334846,
+       "lift": 1.0293852828367043,
+       "num_decks": 44336,
+       "potential_decks": 45351,
+       "trend_zscore": 0.0
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

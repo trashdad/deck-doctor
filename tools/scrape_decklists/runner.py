@@ -69,6 +69,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import json
+import math
 import os
 import queue
 import random
@@ -77,14 +78,26 @@ import ssl
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # sibling modules (ratelimit, deck_dates, ...)
+    sys.path.insert(0, str(_HERE))
+
+import deck_dates  # noqa: E402
+import ratelimit  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 CORPUS_DIR = ROOT / "data" / "decklists"
 SEEN_FILE = CORPUS_DIR / ".seen_deck_ids"
+# Cross-process per-host limiter state (see ratelimit.py). Shared by every scraper
+# process on the box, so two concurrent runs jointly keep each site's granted rate.
+_RATELIMIT_DIR = Path(os.environ.get("DECKDOCTOR_RATELIMIT_DIR")
+                      or (ROOT / "data" / ".ratelimit"))
 
 # Politeness: public APIs, identify ourselves, throttle PER HOST so independent
 # hosts proceed in parallel. Intervals reflect each host's tolerance: EDHREC's
@@ -109,46 +122,77 @@ _DEFAULT_INTERVAL = 1.0
 # can only make it slower, never faster.
 MIN_REQUEST_INTERVAL_S = 6.0
 
-# ── Permission gate (2026-11-25) ─────────────────────────────────────────────
-# EDHREC, Archidekt and Moxfield are REFUSED unless an individual permission is
-# on file for them. We do not rely on robots.txt: for testing and development
-# only, robots.txt is ignored and it WILL be respected in the future. Instead we
-# contact each website individually and work with them directly — see
-# docs/robots-policy-2026-11-25.md and docs/plans/2026-11-24-edhrec-compliance.md.
-# The parse helpers (_parse_archidekt, _parse_edhrec_deckpreview, …) are kept
-# for the tests and for history; every NETWORK request to these hosts is refused
-# in _throttle() below unless permissions.json grants them.
-# Enable a host only after talking to that site: add a grant to
-# tools/scrape_decklists/permissions.json (no code edit). A grant needs host, granted_by,
-# date and evidence (a path to the saved permission); it may narrow the scope with
-# allowed_path_prefixes and slow us down with min_interval_s. A grant missing a required
-# field is ignored (fail closed). Without a grant the host stays refused.
-_BLOCKED_HOSTS = ("edhrec.com", "archidekt.com", "moxfield.com")
+# ── Permission gate (2026-11-25; grant-based for EVERY host since 2026-11-28) ───
+# A request goes out ONLY to a host covered by an individual written permission on
+# file in tools/scrape_decklists/permissions.json. We do not rely on robots.txt: for
+# testing and development only, robots.txt is ignored and it WILL be respected in the
+# future. Instead we contact each website individually and work with them directly —
+# see docs/robots-policy-2026-11-25.md and docs/plans/2026-11-24-edhrec-compliance.md.
+# Sites we have not talked to (Deckstats, AetherHub, ManaStack, anything else) have no
+# grant and are refused; their parse helpers are kept for the tests and for history.
+# Enable a host only after talking to that site: add a grant (no code edit). A grant
+# needs host, granted_by, date, evidence (a path to the saved permission) and
+# min_interval_s (finite, > 0); it may narrow the scope with allowed_path_prefixes (a
+# list of "/..." strings) and set user_agent (a string). A grant with a missing or
+# malformed field is REJECTED with a loud error (fail closed): no grant, no access.
+_BLOCKED_HOSTS = ("edhrec.com", "archidekt.com", "moxfield.com")  # historical; all hosts need a grant
 _SOURCE_HOSTS = {"archidekt": "archidekt.com", "moxfield": "moxfield.com",
-                 "edhrec": "edhrec.com", "seeds": "edhrec.com"}  # seeds = EDHREC-driven
+                 "edhrec": "edhrec.com", "seeds": "edhrec.com",  # seeds = EDHREC-driven
+                 "tappedout": "tappedout.net", "deckstats": "deckstats.net",
+                 "aetherhub": "aetherhub.com", "manastack": "manastack.com"}
 _COMPLIANCE_DOC = "docs/plans/2026-11-24-edhrec-compliance.md"
 _PERMISSIONS_FILE = Path(os.environ.get("DECKDOCTOR_SCRAPE_PERMISSIONS")
                          or Path(__file__).with_name("permissions.json"))
-_GRANT_REQUIRED = ("host", "granted_by", "date", "evidence")
+_GRANT_REQUIRED = ("host", "granted_by", "date", "evidence", "min_interval_s")
+_MAX_GRANT_INTERVAL_S = 3600.0  # ratelimit.MAX_GAP_S
 
 
 class SourceDisabled(RuntimeError):
     """Raised instead of making a request to a host disabled for compliance."""
 
 
+def _grant_problem(g) -> str | None:
+    """Why this grant must be rejected, or None when it is well-formed."""
+    if not isinstance(g, dict):
+        return "not an object"
+    for k in _GRANT_REQUIRED:
+        v = g.get(k)
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return f"missing {k}"
+    for k in ("host", "granted_by", "date", "evidence"):
+        if not isinstance(g[k], str):
+            return f"{k} is not a string"
+    host = g["host"].lower().strip().rstrip(".")
+    if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", host):
+        return f"host {g['host']!r} is not a plain domain"
+    v = g["min_interval_s"]
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)             or not 0 < v <= _MAX_GRANT_INTERVAL_S:
+        return f"min_interval_s {v!r} is not a finite number in (0, {_MAX_GRANT_INTERVAL_S:g}]"
+    if "allowed_path_prefixes" in g:
+        pre = g["allowed_path_prefixes"]
+        if not isinstance(pre, list) or not pre or not all(
+                isinstance(x, str) and x.startswith("/") and ".." not in x for x in pre):
+            return "allowed_path_prefixes must be a non-empty list of '/...' strings"
+    if "user_agent" in g and (not isinstance(g["user_agent"], str) or not g["user_agent"].strip()):
+        return "user_agent must be a non-empty string"
+    return None
+
+
 def _load_grants(path: Path | None = None) -> dict[str, dict]:
-    """host -> grant, from the permissions file. Missing/corrupt file or a grant with a
-    missing required field yields no grant for it (fail closed)."""
+    """host -> grant, from the permissions file. A missing/corrupt file yields no grants;
+    a malformed grant is rejected loudly (fail closed)."""
     path = path or _PERMISSIONS_FILE
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8")).get("grants", [])
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError) as e:
+        print(f"[permissions] ERROR cannot read {path} ({e}) — NO host is permitted",
+              file=sys.stderr)
         return {}
     out: dict[str, dict] = {}
     for g in raw if isinstance(raw, list) else []:
-        if not isinstance(g, dict) or not all(str(g.get(k) or "").strip() for k in _GRANT_REQUIRED):
-            print(f"[permissions] ignoring grant missing one of {_GRANT_REQUIRED}: {g!r}",
-                  file=sys.stderr)
+        why = _grant_problem(g)
+        if why:
+            print(f"[permissions] ERROR rejecting grant ({why}): {g!r}", file=sys.stderr)
             continue
         out[str(g["host"]).lower().strip().rstrip(".")] = g
     return out
@@ -170,9 +214,7 @@ def _grant_for(host: str) -> dict | None:
 
 
 def _host_disabled(host: str) -> bool:
-    host = (host or "").lower().rstrip(".")
-    if not any(_matches(host, b) for b in _BLOCKED_HOSTS):
-        return False
+    """True unless a well-formed grant covers this host. Every host, no exceptions."""
     return _grant_for(host) is None
 
 
@@ -181,10 +223,21 @@ def _source_disabled(source: str | None) -> bool:
     return bool(base) and _host_disabled(base)
 
 
+def _norm_path(path: str) -> str:
+    """'/pages/../api/x/' -> '/api/x/' (dot segments resolved, trailing slash kept)."""
+    import posixpath
+    p = posixpath.normpath("/" + (path or "").lstrip("/"))
+    if p.startswith("//"):
+        p = "/" + p.lstrip("/")
+    if (path or "").endswith("/") and not p.endswith("/"):
+        p += "/"
+    return p
+
+
 def _check_path(host: str, path: str | None) -> None:
     g = _grant_for(host)
     prefixes = (g or {}).get("allowed_path_prefixes")
-    if g and prefixes and path is not None and not any(path.startswith(p) for p in prefixes):
+    if g and prefixes and path is not None and             not any(_norm_path(path).startswith(p) for p in prefixes):
         raise SourceDisabled(
             f"{host}{path} is outside the granted scope {prefixes}; see {_COMPLIANCE_DOC}")
 
@@ -213,19 +266,34 @@ def _cloudscraper() -> "cloudscraper.CloudScraper":  # noqa: F821
     return _cs_session
 
 
+def _cs_request(method: str, url: str, timeout: int = 30, **kwargs) -> "requests.Response":  # noqa: F821
+    """cloudscraper request through the same gate as _get_json: automatic redirects
+    off, every hop re-gated (grant, scope, slot), same site only, capped."""
+    kwargs["allow_redirects"] = False
+    u = _gate_url(url)
+    first_key = _limiter_key(u.hostname or "")
+    cur, hops = url, 0
+    while True:
+        r = getattr(_cloudscraper(), method)(cur, timeout=timeout, **kwargs)
+        if r.status_code not in _REDIRECT_CODES:
+            return r
+        hops += 1
+        cur = _redirect_target(cur, r.headers.get("Location"), first_key, hops)
+        _gate_url(cur)
+        if method == "post" and r.status_code in (301, 302, 303):
+            method = "get"
+            kwargs.pop("json", None)
+            kwargs.pop("data", None)
+
+
 def _cs_get(url: str, timeout: int = 30, **kwargs) -> "requests.Response":  # noqa: F821
-    """GET via cloudscraper with per-host throttle.  Returns the Response object
-    (not already-parsed JSON) so callers can check status and parse as needed."""
-    _u = urllib.parse.urlparse(url)
-    _throttle(_u.hostname or "", _u.path)
-    return _cloudscraper().get(url, timeout=timeout, **kwargs)
+    """GET via cloudscraper (gated, see _cs_request). Returns the Response object."""
+    return _cs_request("get", url, timeout=timeout, **kwargs)
 
 
 def _cs_post(url: str, timeout: int = 30, **kwargs) -> "requests.Response":  # noqa: F821
-    """POST via cloudscraper with per-host throttle."""
-    _u = urllib.parse.urlparse(url)
-    _throttle(_u.hostname or "", _u.path)
-    return _cloudscraper().post(url, timeout=timeout, **kwargs)
+    """POST via cloudscraper (gated, see _cs_request)."""
+    return _cs_request("post", url, timeout=timeout, **kwargs)
 
 
 # ── TappedOut transport (real Chrome via nodriver) ────────────────────────────
@@ -246,6 +314,12 @@ def _cs_post(url: str, timeout: int = 30, **kwargs) -> "requests.Response":  # n
 # listener tasks on one websocket → concurrent recv() → websockets 15+ assertion
 # storm) and its listener spins forever on any error; _patch_nodriver() fixes
 # both before Chrome starts.
+#
+# On datacenter IPs (simtrack) the challenge is INTERACTIVE: it shows the
+# "Verify you are human" checkbox and waits for a click. _navigate_tappedout()
+# clicks it automatically via trusted CDP mouse events (see
+# _click_cloudflare_checkbox); a persistent profile with a human-cleared
+# cf_clearance cookie skips the checkbox entirely between runs.
 #
 # Env: DECKDOCTOR_TAPPEDOUT_HEADLESS=1        → run Chrome headless (server runs)
 #      DECKDOCTOR_TAPPEDOUT_USER_DATA_DIR=…   → persist the browser profile so the
@@ -439,23 +513,121 @@ def _browser_worker() -> None:
             done.set()
 
 
+_TAPPEDOUT_CHALLENGE_MARKERS = ("Just a moment", "cf-browser-verification",
+                                "challenge-platform", "cf-turnstile")
+# Cloudflare challenge elements to click, most specific first. The managed
+# challenge ("Verify you are human") renders a Turnstile widget — an iframe from
+# challenges.cloudflare.com — into a hashed container div that holds a hidden
+# <input name="cf-turnstile-response">; clicking the widget's centre toggles its
+# checkbox. The later entries cover older inline challenge forms.
+_TAPPEDOUT_CLICK_SELECTORS = (
+    'iframe[src*="challenges.cloudflare.com"]',
+    'div:has(input[name="cf-turnstile-response"])',
+    "#challenge-stage",
+    "div.cf-turnstile",
+    'input[type="checkbox"]',
+)
+
+
+async def _challenge_element_rect(tab, selector: str) -> dict | None:
+    """Viewport rect of the first element matching `selector`, or None.
+
+    Uses CDP Runtime.evaluate directly (return_by_value=True): nodriver's
+    Tab.evaluate forces deep serialization, which ignores return_by_value and
+    would hand back a RemoteObject instead of the plain value."""
+    script = ("(() => { const el = document.querySelector(%s);"
+              " if (!el) return null;"
+              " const r = el.getBoundingClientRect();"
+              " if (!r.width || !r.height) return null;"
+              " return {x: r.x, y: r.y, w: r.width, h: r.height}; })()")
+    try:
+        from nodriver import cdp as _cdp
+
+        remote, errors = await tab.send(_cdp.runtime.evaluate(
+            expression=script % json.dumps(selector),
+            return_by_value=True,
+            user_gesture=True,
+        ))
+    except Exception:  # noqa: BLE001
+        return None
+    if errors or remote is None:
+        return None
+    value = remote.value
+    if isinstance(value, dict) and value.get("w") and value.get("h"):
+        return value
+    return None
+
+
+async def _click_cloudflare_checkbox(tab, started: float | None = None) -> bool:
+    """Click Cloudflare's "Verify you are human" checkbox.
+
+    On datacenter IPs (simtrack) the challenge is interactive: it shows the
+    checkbox and waits for a real click instead of self-solving. The click is
+    dispatched as trusted CDP mouse events (mouse move in steps, then press +
+    release) — the same browser input pipeline a human mouse uses. nodriver's
+    Element.click() would be a JS `el.click()` (isTrusted=false), which
+    Turnstile ignores, so we compute the widget's rect and use Tab.mouse_click
+    instead. Returns True when a click was dispatched."""
+    for selector in _TAPPEDOUT_CLICK_SELECTORS:
+        try:
+            rect = await _challenge_element_rect(tab, selector)
+            if rect is None:
+                continue
+            cx, cy = rect["x"] + rect["w"] / 2, rect["y"] + rect["h"] / 2
+            await tab.sleep(random.uniform(0.4, 1.2))  # human-ish pause before click
+            await tab.mouse_move(cx, cy, steps=random.randint(5, 12))
+            await tab.sleep(random.uniform(0.1, 0.3))
+            await tab.mouse_click(cx, cy)
+            since = "" if started is None else f", {time.monotonic() - started:.1f}s after load"
+            print(f"[tappedout] clicked Cloudflare challenge element {selector!r} "
+                  f"at ({cx:.0f}, {cy:.0f}){since}", file=sys.stderr)
+            return True
+        except Exception as e:  # noqa: BLE001 — one selector failing is not fatal
+            print(f"[tappedout] Cloudflare click on {selector!r} failed: {e}",
+                  file=sys.stderr)
+            continue
+    return False
+
+
+# Click pacing (human-like; rapid clicking makes Turnstile suspicious and it
+# then ignores further clicks for a while):
+#   first click:  6-10 s after the challenge page starts loading (let the
+#                 widget render first)
+#   retries:      12-18 s apart, at most a handful per fetch window
+_TAPPEDOUT_FIRST_CLICK_DELAY = (6.0, 10.0)
+_TAPPEDOUT_RETRY_CLICK_DELAY = (12.0, 18.0)
+_TAPPEDOUT_MAX_CLICKS = 6
+
+
 async def _navigate_tappedout(tab, url: str, marker: str, timeout: float) -> str:
     """Load `url` in the shared tab and wait until the Cloudflare challenge clears
     (the page HTML contains `marker` AND no challenge markers remain — the
     challenge page itself can contain deck links, so the marker alone is not
-    proof). Raises TimeoutError if it never clears."""
+    proof). While challenged, click the "Verify you are human" checkbox when it
+    appears (see _click_cloudflare_checkbox), paced like a human: first click
+    after a few seconds, then 12-18 s between retries. Raises TimeoutError if
+    it never clears."""
     deadline = time.monotonic() + timeout
     await tab.get(url)
+    started = time.monotonic()
+    next_click = started + random.uniform(*_TAPPEDOUT_FIRST_CLICK_DELAY)
+    clicks = 0
     while True:
         html = await tab.get_content()
-        challenged = ("Just a moment" in html or "cf-browser-verification" in html
-                      or "challenge-platform" in html)
+        challenged = any(m in html for m in _TAPPEDOUT_CHALLENGE_MARKERS)
         if marker in html and not challenged:
             return html
+        if challenged and clicks < _TAPPEDOUT_MAX_CLICKS and time.monotonic() >= next_click:
+            if await _click_cloudflare_checkbox(tab, started):
+                clicks += 1
+                next_click = time.monotonic() + random.uniform(*_TAPPEDOUT_RETRY_CLICK_DELAY)
         if time.monotonic() >= deadline:
             raise TimeoutError(
                 f"TappedOut page did not clear Cloudflare within {timeout:g}s "
-                f"(marker {marker!r} not found)")
+                f"(marker {marker!r} not found). If the challenge escalated to an "
+                f"image puzzle, the automated checkbox click cannot solve it — "
+                f"point DECKDOCTOR_TAPPEDOUT_USER_DATA_DIR at a profile a human "
+                f"has cleared once (its cf_clearance cookie then skips the puzzle)")
         await tab.sleep(2)
 
 
@@ -486,9 +658,16 @@ def _tappedout_get(url: str, marker: str, timeout: int = 60):
     """GET one TappedOut page. Browser transport first (clears Cloudflare); falls
     back to cloudscraper only when the browser transport is unavailable. The
     courtesy throttle is applied exactly once here (the fallback bypasses
-    _cs_get's own throttle so the interval is never double-counted)."""
-    _u = urllib.parse.urlparse(url)
-    _throttle(_u.hostname or "", _u.path)
+    _cs_get's own throttle so the interval is never double-counted).
+
+    Rate unit (review M13): the TappedOut cap is enforced PER PAGE — one gate claim
+    (grant, https, path scope, cross-process slot) per top-level navigation. The page's
+    own subresources (scripts, styles, images, the Cloudflare challenge assets) are
+    loaded by Chrome as part of that one page view and are NOT individually gated; we
+    do not intercept or alter them (that could interfere with the site's bot check).
+    Whether the grant means pages or individual HTTP requests is UNKNOWN — recorded in
+    the permission evidence follow-up. The cloudscraper fallback follows no redirects."""
+    _gate_url(url)
     _ensure_tappedout_browser()
     if _to_failed is False:
         try:
@@ -498,7 +677,7 @@ def _tappedout_get(url: str, marker: str, timeout: int = 60):
                   "for the next request", file=sys.stderr)
             _restart_tappedout_browser()
             raise
-    r = _cloudscraper().get(url, timeout=30)
+    r = _cloudscraper().get(url, timeout=30, allow_redirects=False)  # hop = new request
     if "Just a moment" in r.text or "cf-chl-" in r.text:
         print("[tappedout] fallback transport hit the Cloudflare challenge — "
               "cloudscraper cannot clear it (nodriver + Chrome required)",
@@ -525,46 +704,155 @@ except ImportError:  # pragma: no cover
     _SSL_CTX = ssl.create_default_context()
 
 
-def _throttle(host: str, path: str | None = None) -> None:
-    """Block until this host's min-interval has elapsed. Thread-safe: the slot is
-    reserved under the lock, so concurrent workers space out per host correctly.
+def _host_interval(host: str) -> float:
+    """Seconds between requests to `host`: the per-host default, the blanket 6 s floor
+    and the grant's min_interval_s (validated at load), whichever is largest."""
+    interval = max(_HOST_INTERVAL.get(host, _DEFAULT_INTERVAL), MIN_REQUEST_INTERVAL_S)
+    g = _grant_for(host)
+    if g is not None:
+        interval = max(interval, float(g["min_interval_s"]))
+    return interval
 
-    Every request in this module goes through here, so this is also where hosts
-    disabled for compliance are refused unless permissions.json grants them."""
+
+def _throttle(host: str, path: str | None = None,
+              jitter: tuple[float, float] | None = None) -> None:
+    """THE gate for one outbound request (one hop): refuse hosts without a grant and
+    paths outside the grant's scope, then wait for and CLAIM this host's next slot —
+    in-process (threads) and across processes (ratelimit.acquire, always on). The
+    caller must send right after this returns. `jitter=(lo, hi)` makes the gap after
+    this request uniformly random in [lo, hi], never below the host interval.
+
+    Every request in this package goes through here: _get_json (and each redirect hop
+    it follows), _cs_request (each hop), and the TappedOut browser transport (one claim
+    per page navigation — see _tappedout_get)."""
+    host = (host or "").lower().rstrip(".")
     if _host_disabled(host):
         raise SourceDisabled(
-            f"requests to {host} are disabled for compliance; see {_COMPLIANCE_DOC}")
+            f"requests to {host or '(no host)'} are refused: no permission grant on file; "
+            f"see {_COMPLIANCE_DOC}")
     _check_path(host, path)
-    interval = _HOST_INTERVAL.get(host, _DEFAULT_INTERVAL)
-    interval = max(interval, MIN_REQUEST_INTERVAL_S)
-    _g = _grant_for(host)
-    if _g and _g.get("min_interval_s") is not None:
-        try:
-            interval = max(interval, float(_g["min_interval_s"]))
-        except (TypeError, ValueError):
-            interval = max(interval, 5.0)  # unreadable value: be slow, not fast
+    interval = _host_interval(host)
     while True:
         with _host_lock:
             now = time.monotonic()
             wait = interval - (now - _host_last.get(host, 0.0))
             if wait <= 0:
                 _host_last[host] = now
-                return
+                break
         time.sleep(wait)
+    ratelimit.acquire(_limiter_key(host), interval, _RATELIMIT_DIR, jitter=jitter)
+    with _host_lock:
+        _host_last[host] = max(_host_last.get(host, 0.0), time.monotonic())
 
 
-def _get_json(url: str, timeout: int = 60, headers: dict | None = None) -> dict:
-    _u = urllib.parse.urlparse(url)
-    _throttle(_u.hostname or "", _u.path)
-    hdr = {"User-Agent": _UA}
-    _g = _grant_for(_u.hostname or "")
-    if _g and _g.get("user_agent"):
-        hdr["User-Agent"] = str(_g["user_agent"])
-    if headers:
-        hdr.update(headers)
-    req = urllib.request.Request(url, headers=hdr)
-    with urllib.request.urlopen(req, timeout=timeout, context=_SSL_CTX) as r:
-        return json.loads(r.read())
+def _limiter_key(host: str) -> str:
+    """Shared-limiter key: the grant's base host (one budget per granted site, so
+    json.edhrec.com and edhrec.com share EDHREC's 1 request / 6 s), else the host."""
+    host = (host or "").lower().rstrip(".")
+    g = _grant_for(host)
+    return str(g["host"]).lower().strip().rstrip(".") if g else host
+
+
+def _gate_url(url: str, jitter: tuple[float, float] | None = None) -> urllib.parse.ParseResult:
+    """Validate an absolute https URL and pass it through _throttle()."""
+    u = urllib.parse.urlparse(url)
+    if u.scheme != "https" or not u.hostname:
+        raise SourceDisabled(f"refusing non-https or host-less URL {url!r}")
+    if jitter:
+        _throttle(u.hostname, u.path, jitter=jitter)
+    else:  # plain call keeps test doubles with the old (host, path) signature working
+        _throttle(u.hostname, u.path)
+    return u
+
+
+_MAX_REDIRECTS = 3
+_REDIRECT_CODES = (301, 302, 303, 307, 308)
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024   # EDHREC commander pages are ~0.2 MB
+RESPONSE_DEADLINE_S = 120.0             # whole-body deadline on top of the socket timeout
+
+
+def _redirect_target(cur: str, location: str | None, first_key: str, hops: int) -> str:
+    """Next hop for a redirect, or SourceDisabled. A hop must stay https and on the SAME
+    granted site; its path scope and slot are checked when it is gated; capped chain."""
+    if not location:
+        raise SourceDisabled(f"redirect from {cur} without a Location header")
+    if hops > _MAX_REDIRECTS:
+        raise SourceDisabled(f"more than {_MAX_REDIRECTS} redirects from {cur}")
+    nxt = urllib.parse.urljoin(cur, location)
+    u = urllib.parse.urlparse(nxt)
+    if u.scheme != "https" or not u.hostname:
+        raise SourceDisabled(f"redirect from {cur} to non-https {nxt!r} refused")
+    if _host_disabled(u.hostname) or _limiter_key(u.hostname) != first_key:
+        raise SourceDisabled(f"cross-site redirect from {cur} to {nxt!r} refused")
+    return nxt
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect inside urllib: _get_json re-gates every hop itself."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect(),
+                                      urllib.request.HTTPSHandler(context=_SSL_CTX))
+
+
+def _http_open(req: urllib.request.Request, timeout: float):
+    """The only place a urllib request leaves this process (tests replace it)."""
+    return _OPENER.open(req, timeout=timeout)
+
+
+def _read_capped(r, limit: int = MAX_RESPONSE_BYTES,
+                 deadline_s: float = RESPONSE_DEADLINE_S) -> bytes:
+    hdrs = getattr(r, "headers", None)
+    length = hdrs.get("Content-Length") if hdrs is not None else None
+    if length and str(length).isdigit() and int(length) > limit:
+        raise ValueError(f"response of {int(length):,} bytes exceeds {limit:,}")
+    end = time.monotonic() + deadline_s
+    chunks, total = [], 0
+    while True:
+        chunk = r.read(65536)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise ValueError(f"response exceeds {limit:,} bytes")
+        if time.monotonic() > end:
+            raise TimeoutError(f"response body not complete within {deadline_s:g}s")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _get_json(url: str, timeout: int = 60, headers: dict | None = None,
+              jitter: tuple[float, float] | None = None) -> dict:
+    u = _gate_url(url, jitter)
+    first_key = _limiter_key(u.hostname or "")
+    cur, hops = url, 0
+    while True:
+        hdr = {"User-Agent": _UA}
+        _g = _grant_for(urllib.parse.urlparse(cur).hostname or "")
+        if _g and _g.get("user_agent"):
+            hdr["User-Agent"] = str(_g["user_agent"])
+        if headers:
+            hdr.update(headers)
+        req = urllib.request.Request(cur, headers=hdr)
+        try:
+            with _http_open(req, timeout) as r:
+                body = _read_capped(r)
+        except urllib.error.HTTPError as e:
+            if e.code not in _REDIRECT_CODES:
+                raise
+            location = e.headers.get("Location") if e.headers else None
+            e.close()
+            hops += 1
+            cur = _redirect_target(cur, location, first_key, hops)
+            _gate_url(cur, jitter)  # each hop: grant, path scope and its own slot
+            continue
+        try:
+            return json.loads(body)
+        except RecursionError:
+            raise ValueError(f"JSON from {cur} is nested too deeply") from None
 
 
 # ── EDHREC slug (mirrors simmander/sim/edhrec_fetcher.commander_to_slug) ───────
@@ -579,6 +867,10 @@ def commander_to_slug(name: str) -> str:
 
 # ── Corpus writer (append-only, deduped) ─────────────────────────────────────
 
+# Optional per-deck fields (deck_dates.py; companion when the source marks one).
+_DECK_META_KEYS = ("deck_date", "deck_date_kind", "deck_created", "deck_fetched_at",
+                   "deck_companion", "deck_commanders")
+
 class Corpus:
     def __init__(self, batch: str = "auto"):
         CORPUS_DIR.mkdir(parents=True, exist_ok=True)
@@ -592,7 +884,10 @@ class Corpus:
     def _path(self, source: str) -> Path:
         return CORPUS_DIR / f"{source}-{self.batch}.jsonl"
 
-    def add_deck(self, deck_id: str, source: str, commander: str | None, card_names: list[str]) -> bool:
+    def add_deck(self, deck_id: str, source: str, commander: str | None, card_names: list[str],
+                 meta: dict | None = None) -> bool:
+        """Append a deck. `meta` may carry deck_date / deck_date_kind / deck_created
+        (deck_dates.py); deck_fetched_at (UTC now) is always recorded."""
         if deck_id in self._seen:
             self._skipped += 1
             return False
@@ -601,23 +896,66 @@ class Corpus:
             return False
         rec = {"kind": "deck", "deck_id": deck_id, "source": source,
                "commander": commander, "card_names": card_names}
-        with self._path(source).open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        for k, v in (meta or {}).items():
+            if k in _DECK_META_KEYS and v is not None:
+                rec[k] = v
+        rec.setdefault("deck_fetched_at", deck_dates.utc_now_iso())
+        self._append(source, rec)
         self._mark(deck_id)
         self._written += 1
         return True
 
-    def add_edhrec(self, commander: str, cards: list[dict]) -> bool:
-        key = f"edhrec:{commander.lower()}"
-        if key in self._seen or not cards:
-            self._skipped += 1
+    def add_deck_date(self, deck_id: str, source: str, meta: dict,
+                      fetched_at: str | None = None) -> bool:
+        """Append a date-only record for a deck we already hold (backfill-dates, or a
+        listing row for an already-held deck). Card lists are never touched."""
+        meta = {k: v for k, v in (meta or {}).items() if k in _DECK_META_KEYS and v}
+        if not meta:
             return False
-        rec = {"kind": "edhrec", "commander": commander, "cards": cards}
-        with self._path("edhrec").open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        self._mark(key)
+        rec = {"kind": "deck_date", "deck_id": deck_id, "source": source, **meta,
+               "deck_fetched_at": fetched_at or deck_dates.utc_now_iso()}
+        self._append(f"{source}-dates", rec)
         self._written += 1
         return True
+
+    def add_edhrec(self, commander: str, cards: list[dict], stats: dict | None = None,
+                   fetched_at: str | None = None, force: bool = False) -> bool:
+        """Append an EDHREC commander aggregate. Deduped per commander unless `force`
+        (the edhrec-commanders refresh, which re-fetches on its own schedule)."""
+        key = f"edhrec:{commander.lower()}"
+        if (key in self._seen and not force) or not cards:
+            self._skipped += 1
+            return False
+        rec = {"kind": "edhrec", "commander": commander, "cards": cards,
+               "fetched_at": fetched_at or deck_dates.utc_now_iso()}
+        if stats:
+            rec["stats"] = stats
+        self._append("edhrec", rec)
+        if key not in self._seen:
+            self._mark(key)
+        self._written += 1
+        return True
+
+    def add_record(self, stream: str, rec: dict) -> None:
+        """Append any other record kind (edhrec_salt, edhrec_card, ...) to <stream>-<batch>."""
+        self._append(stream, rec)
+        self._written += 1
+
+    def _append(self, stream: str, rec: dict) -> None:
+        """Append one JSON line under a corpus-wide lock shared by every scraper process.
+        If an earlier writer was killed mid-line (no trailing newline), start a new line
+        first, so the partial record is the only casualty (the loader skips it) instead
+        of swallowing this record too (review M8)."""
+        line = (json.dumps(rec, ensure_ascii=False) + "\n").encode("utf-8")
+        path = self._path(stream)
+        with ratelimit.exclusive_lock(CORPUS_DIR / ".append.lock"):
+            with path.open("ab") as fh:
+                if fh.tell() > 0:
+                    with path.open("rb") as rd:
+                        rd.seek(-1, os.SEEK_END)
+                        if rd.read(1) != b"\n":
+                            fh.write(b"\n")
+                fh.write(line)
 
     def _mark(self, deck_id: str) -> None:
         self._seen.add(deck_id)
@@ -668,6 +1006,50 @@ def _parse_archidekt(data: dict) -> tuple[str | None, list[str]]:
 def _fetch_archidekt(native_id: str) -> tuple[str | None, list[str]]:
     data = _get_json(f"https://archidekt.com/api/decks/{native_id}/")
     return _parse_archidekt(data)
+
+
+def _archidekt_companion(data: dict) -> str | None:
+    """The card in a category named 'Companion' (any includedInDeck), if exactly one."""
+    found: list[str] = []
+    for c in data.get("cards", []) if isinstance(data.get("cards"), list) else []:
+        if not isinstance(c, dict):
+            continue
+        cats = {str(x).strip().lower() for x in (c.get("categories") or [])}
+        if "companion" in cats:
+            name = ((c.get("card", {}) or {}).get("oracleCard", {}) or {}).get("name", "")
+            if name and name not in found:
+                found.append(name)
+    return found[0] if len(found) == 1 else None
+
+
+def _archidekt_commanders(data: dict) -> list[str]:
+    """Every card in the 'Commander' category, in payload order (partners, backgrounds,
+    friends forever: verified 2026-11-28 that Archidekt puts both in 'Commander')."""
+    out: list[str] = []
+    for c in data.get("cards", []) if isinstance(data.get("cards"), list) else []:
+        if isinstance(c, dict) and "Commander" in (c.get("categories") or []):
+            name = ((c.get("card", {}) or {}).get("oracleCard", {}) or {}).get("name", "")
+            if name and name not in out:
+                out.append(name)
+    return out
+
+
+def _archidekt_meta(data: dict) -> dict:
+    meta = deck_dates.archidekt_meta(data)
+    comp = _archidekt_companion(data)
+    if comp:
+        meta["deck_companion"] = comp
+    cmdrs = _archidekt_commanders(data)
+    if len(cmdrs) > 1:  # raw JSONL only: `commander` keeps the first, as before
+        meta["deck_commanders"] = cmdrs
+    return meta
+
+
+def _fetch_archidekt_dated(native_id: str) -> tuple[str | None, list[str], dict]:
+    """Like _fetch_archidekt, plus the deck's dates (createdAt / updatedAt) and companion."""
+    data = _get_json(f"https://archidekt.com/api/decks/{native_id}/")
+    cmdr, names = _parse_archidekt(data)
+    return cmdr, names, _archidekt_meta(data)
 
 
 def _fetch_moxfield(native_id: str) -> tuple[str | None, list[str]]:
@@ -1237,6 +1619,12 @@ def _fetch_edhrec_deckpreview(urlhash: str) -> tuple[str, str, str | None, list[
     return _parse_edhrec_deckpreview(data)
 
 
+def _fetch_edhrec_deckpreview_dated(urlhash: str):
+    """(parsed deckpreview or None, date meta from its `savedate`)."""
+    data = _get_json(f"https://edhrec.com/api/deckpreview/{urlhash}")
+    return _parse_edhrec_deckpreview(data), deck_dates.deckpreview_meta(data)
+
+
 # ── Recency-driven discovery (newest-first; bias the corpus to the live meta) ─
 #
 # Archidekt's deck-search API supports recency ordering and is NOT Cloudflare-
@@ -1262,8 +1650,20 @@ def _archidekt_recent_page(page: int, pagesize: int = _RECENT_PAGESIZE) -> tuple
     url = (f"https://archidekt.com/api/decks/v3/?orderBy=-updatedAt"
            f"&formats={ARCHIDEKT_FORMAT_COMMANDER}&pageSize={pagesize}&page={page}")
     data = _get_json(url)
-    ids = [str(r["id"]) for r in (data.get("results") or []) if r.get("id")]
+    rows = [r for r in (data.get("results") or []) if isinstance(r, dict) and r.get("id")]
+    ids = [str(r["id"]) for r in rows]
+    # Listing rows carry createdAt/updatedAt (verified 2026-11-28): remember them so
+    # already-held decks on this page get a free creation-date anchor (_run_recent).
+    with _listing_dates_lock:
+        for r in rows:
+            meta = deck_dates.archidekt_meta(r)
+            if meta:
+                _ARCHIDEKT_LISTING_DATES[str(r["id"])] = meta
     return ids, bool(data.get("next"))
+
+
+_listing_dates_lock = threading.Lock()
+_ARCHIDEKT_LISTING_DATES: dict[str, dict] = {}
 
 
 def _moxfield_recent_page(page: int, pagesize: int = _RECENT_PAGESIZE) -> tuple[list[str], bool]:
@@ -1282,7 +1682,7 @@ def _moxfield_recent_page(page: int, pagesize: int = _RECENT_PAGESIZE) -> tuple[
 # indirectly via the EDHREC deckpreview path (_fetch_edhrec_deckpreview), which returns
 # fully attributed Moxfield deck content without hitting Moxfield's servers directly.
 _RECENT_SOURCES = {
-    "archidekt": (_archidekt_recent_page, _fetch_archidekt),
+    "archidekt": (_archidekt_recent_page, _fetch_archidekt_dated),  # + date meta
     "tappedout": (_tappedout_recent_page, _fetch_tappedout),
     "deckstats": (_deckstats_recent_page, _fetch_deckstats),
     "aetherhub": (_aetherhub_recent_page, _fetch_aetherhub),
@@ -1292,6 +1692,25 @@ _RECENT_SOURCES = {
 
 def _recent_cursor(source: str) -> Path:
     return CORPUS_DIR / f".recent_cursor_{source}"
+
+
+def _record_listing_creation_dates(corpus: "Corpus", held_ids: list[str]) -> int:
+    """Already-held Archidekt decks seen on a listing page: write their createdAt (no
+    extra request) as kind 'created' + an id->date anchor. Their updatedAt is NOT
+    used — the card list we hold may predate that update. Once per deck (seen key)."""
+    n = 0
+    for nid in held_ids:
+        meta = _ARCHIDEKT_LISTING_DATES.get(str(nid)) or {}
+        created = meta.get("deck_created")
+        key = f"date:archidekt:{nid}"
+        if not created or key in corpus._seen:
+            continue
+        if corpus.add_deck_date(f"archidekt:{nid}", "archidekt",
+                                {"deck_date": created, "deck_date_kind": deck_dates.KIND_CREATED,
+                                 "deck_created": created}):
+            corpus._mark(key)
+            n += 1
+    return n
 
 
 def _run_recent(corpus: "Corpus", source: str, max_decks: int, resume: bool,
@@ -1351,11 +1770,14 @@ def _run_recent(corpus: "Corpus", source: str, max_decks: int, resume: bool,
                         continue
                     if res is None:
                         continue
-                    cmdr, names = res
-                    if corpus.add_deck(f"{source}:{nid}", source, cmdr, names):
+                    cmdr, names, *rest = res  # 3rd item (dated fetchers) = date meta
+                    meta = rest[0] if rest else None
+                    if corpus.add_deck(f"{source}:{nid}", source, cmdr, names, meta=meta):
                         page_new += 1
                         fetched += 1
 
+        if source == "archidekt":
+            _record_listing_creation_dates(corpus, [n for n in ids if n not in todo])
         cursor.write_text(str(page + 1), encoding="utf-8")
         print(f"[recent] {source} page {page}: +{page_new} new "
               f"({fetched} total, {len(ids) - len(todo)} already held)", file=sys.stderr)
@@ -1409,7 +1831,7 @@ def _run_seeds(corpus: "Corpus", seeds: list[str], decks_per: int,
             data = _get_json(_edhrec_commander_url(commander))
             display = _edhrec_display_name(data, commander)
             _, cards = _fetch_edhrec_from_blob(data, display)
-            corpus.add_edhrec(display, cards)
+            corpus.add_edhrec(display, cards, stats=_edhrec_commander_stats(data))
             if expand_similar:
                 for s in data.get("similar", []) or []:
                     if isinstance(s, str) and s.lower() not in visited:
@@ -1428,18 +1850,18 @@ def _run_seeds(corpus: "Corpus", seeds: list[str], decks_per: int,
         # so corpus writes need no lock.
         def _grab(h: str):
             try:
-                return _fetch_edhrec_deckpreview(h)
+                return _fetch_edhrec_deckpreview_dated(h)
             except Exception as e:  # noqa: BLE001
                 print(f"[skip] deckpreview:{h}: {e}", file=sys.stderr)
                 return None
 
         if hashes:
             with ThreadPoolExecutor(max_workers=6) as ex:
-                for res in ex.map(_grab, hashes):
-                    if res is None:
+                for got in ex.map(_grab, hashes):
+                    if got is None or got[0] is None:
                         continue
-                    source, nid, cmdr, names = res
-                    corpus.add_deck(f"{source}:{nid}", source, cmdr, names)
+                    (source, nid, cmdr, names), meta = got
+                    corpus.add_deck(f"{source}:{nid}", source, cmdr, names, meta=meta)
         print(f"[seeds] {display}: {corpus._written} written so far "
               f"({len(visited)} commanders, {len(queue)} queued)",
               file=sys.stderr)
@@ -1452,29 +1874,152 @@ def _fetch_edhrec_from_blob(data: dict, display: str) -> tuple[str, list[dict]]:
         cardlists = data["container"]["json_dict"]["cardlists"]
     except (KeyError, TypeError):
         cardlists = data.get("cardlists", []) or []
-    seen: set[str] = set()
+    by_name: dict[str, dict] = {}
     cards: list[dict] = []
     for cl in cardlists:
         if not isinstance(cl, dict):
             continue
+        header = cl.get("header") if isinstance(cl.get("header"), str) else None
         for cv in cl.get("cardviews", cl.get("cards", []) or []):
             if not isinstance(cv, dict):
                 continue
             name = cv.get("name") or cv.get("sanitized") or ""
-            if not name or name in seen:
+            if not name:
+                continue
+            if name in by_name:
+                # A card listed in several sections (e.g. 'Instants' and 'Lands' for an
+                # MDFC): `category` keeps the FIRST section in EDHREC's page order, the
+                # full list is kept in `categories`.
+                if header and header not in by_name[name]["categories"]:
+                    by_name[name]["categories"].append(header)
                 continue
             num, pot = cv.get("num_decks"), cv.get("potential_decks")
             inclusion = round(num / pot, 6) if isinstance(num, (int, float)) and isinstance(pot, (int, float)) and pot else None
-            cards.append({"name": name, "synergy": cv.get("synergy"), "inclusion": inclusion})
-            seen.add(name)
+            entry = {"name": name, "synergy": cv.get("synergy"), "inclusion": inclusion,
+                     "category": header, "categories": [header] if header else [],
+                     "lift": _num(cv.get("lift")), "num_decks": _int(num),
+                     "potential_decks": _int(pot), "trend_zscore": _num(cv.get("trend_zscore"))}
+            by_name[name] = entry
+            cards.append(entry)
     return display, cards
+
+
+def _num(v) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _int(v) -> int | None:
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _edhrec_commander_stats(data: dict) -> dict:
+    """Per-commander stats from the SAME commander page fetch (no extra request):
+    container.json_dict.card {num_decks, rank, salt} + top-level bracket_counts,
+    budget_counts, tag_counts, savedate_counts, similar (kept as given)."""
+    try:
+        card = data["container"]["json_dict"].get("card") or {}
+    except (KeyError, TypeError, AttributeError):
+        card = {}
+    if not isinstance(card, dict):
+        card = {}
+    stats = {"num_decks": _int(card.get("num_decks")), "rank": _int(card.get("rank")),
+             "salt": _num(card.get("salt"))}
+    for k in ("bracket_counts", "budget_counts", "tag_counts", "savedate_counts", "similar"):
+        v = data.get(k)
+        stats[k] = v if isinstance(v, (dict, list)) else None
+    if card.get("name"):
+        stats["edhrec_name"] = card["name"]
+    return stats if any(v is not None for v in stats.values()) else {}
 
 
 # ── CLI ──────────────────────────────────────────────────────────────────────
 
+# Stats crawls + date backfill (crawl.py). Each maps to the granted site it reads.
+_CRAWL_MODES = ("edhrec-salt", "edhrec-cards", "edhrec-commanders", "backfill-dates")
+_SOURCE_HOSTS.update({"edhrec-salt": "edhrec.com", "edhrec-cards": "edhrec.com",
+                      "edhrec-commanders": "edhrec.com", "backfill-dates": "archidekt.com"})
+
+
+def _run_crawl_mode(args) -> int:
+    import logging
+
+    import crawl
+    import oracle_names
+
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        stream=sys.stderr, format="[%(name)s %(asctime)s] %(message)s",
+                        datefmt="%H:%M:%S")
+    jitter = (crawl.CRAWL_MIN_INTERVAL_S if args.min_delay is None else args.min_delay,
+              crawl.CRAWL_MAX_INTERVAL_S if args.max_delay is None else args.max_delay)
+    try:  # finite, 0 <= lo <= hi <= ratelimit.MAX_GAP_S (no NaN / inf ever reaches the limiter)
+        ratelimit.gap_bounds(MIN_REQUEST_INTERVAL_S, jitter)
+    except ValueError as e:
+        print(f"invalid --min-delay/--max-delay: {e}", file=sys.stderr)
+        return 2
+    for knob in ("max_minutes", "refresh_days"):
+        v = getattr(args, knob)
+        if not math.isfinite(v) or v < 0:
+            print(f"invalid --{knob.replace('_', '-')}: {v!r}", file=sys.stderr)
+            return 2
+    # One run per crawl mode at a time: they share a resumable state file (review M8).
+    try:
+        with ratelimit.exclusive_lock(CORPUS_DIR / f".crawl_{args.source}.lock", blocking=False):
+            return _run_crawl_mode_locked(args, crawl, oracle_names, jitter)
+    except TimeoutError:
+        print(f"[{args.source}] another {args.source} run holds its lock — not starting",
+              file=sys.stderr)
+        return 3
+
+
+def _run_crawl_mode_locked(args, crawl, oracle_names, jitter) -> int:
+    corpus = Corpus(batch=args.batch)
+    decks_db = Path(args.decks_db)
+    if args.source == "edhrec-salt":
+        rc = crawl.run_salt(corpus)
+    elif args.source == "backfill-dates":
+        ids = [int(x) for x in (args.ids or "").split(",") if x.strip()] or None
+        rc = crawl.run_backfill_dates(corpus, decks_db, args.max_requests,
+                                      jitter=jitter, ids=ids, refresh_days=args.refresh_days)
+    else:
+        cards_path = Path(args.cards) if args.cards else oracle_names.default_cards_path()
+        oracle = oracle_names.OracleNames.from_file(cards_path)  # fail loudly if unreadable
+        print(f"[names] {len(oracle):,} oracle names from {cards_path}", file=sys.stderr)
+        if args.source == "edhrec-cards":
+            rc = crawl.run_cards(corpus, oracle, decks_db, args.max_minutes,
+                                 refresh_days=args.refresh_days, only=args.name or None,
+                                 max_cards=args.max_cards, jitter=jitter)
+        else:
+            names = args.name or crawl.corpus_commanders(decks_db, args.from_corpus)
+            rc = crawl.run_commanders(corpus, oracle, names, args.max_minutes,
+                                      refresh_days=args.refresh_days)
+    print(corpus.report(), file=sys.stderr)
+    return rc
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Append raw decklists to the SP3 corpus.")
-    ap.add_argument("source", choices=["archidekt", "moxfield", "edhrec", "seeds", "recent"])
+    ap.add_argument("source", choices=["archidekt", "moxfield", "edhrec", "seeds", "recent",
+                                       *_CRAWL_MODES])
+    ap.add_argument("--max-minutes", type=float, default=60.0,
+                    help="[edhrec-cards/edhrec-commanders] stop starting requests after this")
+    ap.add_argument("--refresh-days", type=float, default=30.0,
+                    help="[edhrec-cards/edhrec-commanders] skip items fetched more recently")
+    ap.add_argument("--name", action="append", default=[],
+                    help="[edhrec-cards/edhrec-commanders] explicit card/commander (repeatable)")
+    ap.add_argument("--max-cards", type=int, default=None,
+                    help="[edhrec-cards] stop after this many cards (rehearsals)")
+    ap.add_argument("--from-corpus", type=int, default=300,
+                    help="[edhrec-commanders] the N most-played corpus commanders")
+    ap.add_argument("--max-requests", type=int, default=10,
+                    help="[backfill-dates] request budget for this run")
+    ap.add_argument("--min-delay", type=float, default=None,
+                    help="[edhrec-cards/backfill-dates] random gap lower bound, s (default 6)")
+    ap.add_argument("--max-delay", type=float, default=None,
+                    help="[edhrec-cards/backfill-dates] random gap upper bound, s (default 60)")
+    ap.add_argument("--cards", default=None,
+                    help="cards.json for oracle names (default $SIMMANDER_CARDS or data/cards.json)")
+    ap.add_argument("--decks-db", default=str(ROOT / "data" / "decks.sqlite"),
+                    help="[crawl modes] corpus decks.sqlite (read-only: priorities, undated decks)")
+    ap.add_argument("--verbose", action="store_true", help="DEBUG logging (chosen delays)")
     ap.add_argument("--id", help="single native deck id / commander name")
     ap.add_argument("--ids", help="comma-separated native ids / commander names")
     ap.add_argument("--batch", default="auto", help="batch label for the output filename")
@@ -1510,6 +2055,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.source == "recent" and not args.recent_source:
         ap.error("recent: pass --recent-source explicitly (and check that site's terms first)")
 
+    if args.source in _CRAWL_MODES:
+        return _run_crawl_mode(args)
+
     corpus = Corpus(batch=args.batch)
 
     if args.source == "recent":
@@ -1543,14 +2091,15 @@ def main(argv: list[str] | None = None) -> int:
     for nid in ids:
         try:
             if args.source == "archidekt":
-                cmdr, names = _fetch_archidekt(nid)
-                corpus.add_deck(f"archidekt:{nid}", "archidekt", cmdr, names)
+                cmdr, names, meta = _fetch_archidekt_dated(nid)
+                corpus.add_deck(f"archidekt:{nid}", "archidekt", cmdr, names, meta=meta)
             elif args.source == "moxfield":
                 cmdr, names = _fetch_moxfield(nid)
                 corpus.add_deck(f"moxfield:{nid}", "moxfield", cmdr, names)
             elif args.source == "edhrec":
-                display, cards = _fetch_edhrec(nid)
-                corpus.add_edhrec(display, cards)
+                data = _get_json(_edhrec_commander_url(nid))
+                display, cards = _fetch_edhrec_from_blob(data, _edhrec_display_name(data, nid))
+                corpus.add_edhrec(display, cards, stats=_edhrec_commander_stats(data))
         except Exception as e:  # noqa: BLE001 — keep going; report at end
             print(f"[skip] {args.source}:{nid}: {e}", file=sys.stderr)
     print(corpus.report(), file=sys.stderr)

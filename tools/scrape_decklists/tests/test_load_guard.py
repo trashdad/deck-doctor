@@ -122,7 +122,8 @@ def test_loader_rejects_shell_and_short_deck_and_replaces_cards(tmp_path, capsys
     load_corpus.load(corpus2, out2, scores_db=scores)
     # manually represent the pre-fix rows, then reload a good parse over them
     con = sqlite3.connect(out2 / "decks.sqlite")
-    con.execute("INSERT INTO decks VALUES ('archidekt:9', 'archidekt', 'Krenko, Mob Boss')")
+    con.execute("INSERT INTO decks (deck_id, source, commander) "
+                "VALUES ('archidekt:9', 'archidekt', 'Krenko, Mob Boss')")
     con.executemany(
         "INSERT INTO deck_cards VALUES ('archidekt:9', ?)",
         [("cards",), ("commander",), ("commander_v2",)],
@@ -142,7 +143,8 @@ def test_loader_rejects_shell_and_short_deck_and_replaces_cards(tmp_path, capsys
 def _seed_rows(db: Path, deck_id: str, commander: str, cards: list[str]) -> None:
     """Write rows the way the pre-fix loader did (INSERT OR IGNORE, no replace)."""
     con = sqlite3.connect(db)
-    con.execute("INSERT OR REPLACE INTO decks VALUES (?, 'archidekt', ?)", (deck_id, commander))
+    con.execute("INSERT OR REPLACE INTO decks (deck_id, source, commander) "
+                "VALUES (?, 'archidekt', ?)", (deck_id, commander))
     con.executemany("INSERT OR IGNORE INTO deck_cards VALUES (?, ?)",
                     [(deck_id, c) for c in cards])
     con.commit()

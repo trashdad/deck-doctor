@@ -1,0 +1,14 @@
+[Unit]
+Description=Weekly Deck Doctor /v1/simmander bulk exports
+
+[Timer]
+# Sundays 06:45 UTC: after the 02:30 card update, 03:30 backup and 04:30 corpus
+# refresh. A refresh that overruns is detected by the builder (table oids change)
+# and the build is redone once.
+OnCalendar=Sun *-*-* 06:45:00
+# run on next boot if the box was off at that time
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

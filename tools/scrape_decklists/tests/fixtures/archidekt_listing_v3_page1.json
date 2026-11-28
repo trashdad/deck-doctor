@@ -1,0 +1,30 @@
+{
+ "count": 1000,
+ "next": "http://archidekt.com/api/decks/v3/?formats=3&orderBy=-updatedAt&page=2&pageSize=5",
+ "results": [
+  {
+   "id": 28457923,
+   "size": 100,
+   "updatedAt": "2026-11-28T21:07:04.379037Z",
+   "createdAt": "2026-11-16T22:39:16.594641Z",
+   "deckFormat": 3,
+   "private": false
+  },
+  {
+   "id": 15972841,
+   "size": 6,
+   "updatedAt": "2026-11-28T21:07:04.373801Z",
+   "createdAt": "2025-09-13T01:47:45.835032Z",
+   "deckFormat": 3,
+   "private": false
+  },
+  {
+   "id": 28798933,
+   "size": 91,
+   "updatedAt": "2026-11-28T21:07:04.366541Z",
+   "createdAt": "2026-11-28T19:54:15.786817Z",
+   "deckFormat": 3,
+   "private": false
+  }
+ ]
+}

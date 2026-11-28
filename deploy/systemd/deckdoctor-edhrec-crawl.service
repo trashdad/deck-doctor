@@ -1,0 +1,32 @@
+[Unit]
+Description=Deck Doctor — nightly EDHREC stats crawl (salt list, commander stats, card stats) + Archidekt date backfill
+After=network-online.target
+Wants=network-online.target
+OnFailure=simmander-alert@%n.service
+
+[Service]
+Type=oneshot
+User=simmander
+WorkingDirectory=/opt/deck-doctor
+# Appends JSONL to data/decklists/ only; the 04:30 deckdoctor-refresh load_corpus folds it
+# into SQLite/Postgres. Needs no secrets (no EnvironmentFile).
+# Written permission on file (tools/scrape_decklists/permissions.json): EDHREC 1 req / 6 s,
+# Archidekt 1 req / 20 s. The runner refuses hosts without a grant and spaces requests
+# through a per-site limiter shared by every scraper process (data/.ratelimit/).
+# The card crawl and the date backfill wait a RANDOM 6-60 s between requests (Archidekt:
+# 20-60 s), mean ~33 s, ~110 requests/hour; the salt list and commander pages use 6 s.
+# Live card file (oracle names + crawl priority); must match deckdoctor-api.service.
+Environment=SIMMANDER_CARDS=/opt/deck-doctor/card-data/current/cards.json
+# Budget: salt 1 request; commanders <= 20 min (~200 pages at 6 s); cards <= 140 min
+# (~255 pages at ~33 s); backfill 10 requests (~7 min). ~170 min in all from 22:30 UTC,
+# so the run ends around 01:30, well before the 02:30 card update.
+# Each step holds the shared data lock (data/.pipeline.lock, as refresh / card update /
+# backup / deploy.sh do): it waits up to 15 min for a running job, then fails and pages;
+# deploy.sh cannot take the lock (and refuses) while a step runs.
+ExecStart=/usr/bin/flock -w 900 /opt/deck-doctor/data/.pipeline.lock /opt/deck-doctor/.venv/bin/python tools/scrape_decklists/runner.py edhrec-salt --batch nightly
+ExecStart=/usr/bin/flock -w 900 /opt/deck-doctor/data/.pipeline.lock /opt/deck-doctor/.venv/bin/python tools/scrape_decklists/runner.py edhrec-commanders --from-corpus 300 --max-minutes 20 --batch nightly
+ExecStart=/usr/bin/flock -w 900 /opt/deck-doctor/data/.pipeline.lock /opt/deck-doctor/.venv/bin/python tools/scrape_decklists/runner.py edhrec-cards --max-minutes 140 --batch nightly
+ExecStart=/usr/bin/flock -w 900 /opt/deck-doctor/data/.pipeline.lock /opt/deck-doctor/.venv/bin/python tools/scrape_decklists/runner.py backfill-dates --max-requests 10 --batch nightly
+# Hard stop 200 min after start (22:40 at the latest -> 02:00), 30 min past the budget.
+TimeoutStartSec=12000
+Nice=10

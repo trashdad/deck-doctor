@@ -1,0 +1,14 @@
+[Unit]
+Description=Nightly Deck Doctor EDHREC stats crawl + Archidekt date backfill
+
+[Timer]
+# 22:30 UTC (+ up to 10 min). The service bounds itself to ~170 min (hard stop 200 min),
+# so it finishes before the 02:30 card update, the 03:30 backup and the 04:30 refresh.
+OnCalendar=*-*-* 22:30:00 UTC
+RandomizedDelaySec=600
+# No Persistent=: a missed night is simply skipped, so a late boot can never start the
+# crawl alongside the 02:30 / 03:30 / 04:30 jobs. Each step also takes the shared data
+# lock (see the service), which serialises it with those jobs and with deploy.sh.
+
+[Install]
+WantedBy=timers.target

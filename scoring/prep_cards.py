@@ -68,6 +68,9 @@ def _slim(card: dict) -> dict:
         "rarity": card.get("rarity", ""),
         "set": card.get("set", ""),
         "released_at": card.get("released_at", ""),
+        # Earliest release date of ANY kept print of this oracle card (set by select_prints):
+        # `released_at` is the kept print's, which for a staple is its latest reprint.
+        "first_released_at": card.get("first_released_at") or card.get("released_at", ""),
     }
     img = _image(card)
     if img:
@@ -88,10 +91,14 @@ def select_prints(all_cards: list[dict], keep_ids: set[str] | None = None) -> li
     """
     keep_ids = keep_ids or set()
     by_oracle: dict[str, dict] = {}
+    first_release: dict[str, str] = {}
     for card in all_cards:
         if not _keep(card):
             continue
         oid = card.get("oracle_id", card["id"])
+        rel = card.get("released_at") or ""
+        if rel and (oid not in first_release or rel < first_release[oid]):
+            first_release[oid] = rel
         existing = by_oracle.get(oid)
         if existing is None:
             by_oracle[oid] = card
@@ -105,7 +112,12 @@ def select_prints(all_cards: list[dict], keep_ids: set[str] | None = None) -> li
         elif card.get("released_at", "") == existing.get("released_at", ""):
             if _image(card) and not _image(existing):
                 by_oracle[oid] = card
-    return list(by_oracle.values())
+    out = []
+    for oid, card in by_oracle.items():
+        if oid in first_release:
+            card = {**card, "first_released_at": first_release[oid]}
+        out.append(card)
+    return out
 
 
 def main() -> None:

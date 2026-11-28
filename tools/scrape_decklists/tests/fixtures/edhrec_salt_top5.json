@@ -1,0 +1,54 @@
+{
+ "header": "Top 100 Saltiest Cards",
+ "container": {
+  "json_dict": {
+   "cardlists": [
+    {
+     "header": "",
+     "cardviews": [
+      {
+       "name": "Stasis",
+       "sanitized": "stasis",
+       "slug": "stasis",
+       "num_decks": 18704,
+       "potential_decks": 0,
+       "salt": 3.0530035335689045
+      },
+      {
+       "name": "Armageddon",
+       "sanitized": "armageddon",
+       "slug": "armageddon",
+       "num_decks": 41829,
+       "potential_decks": 0,
+       "salt": 2.981967213114754
+      },
+      {
+       "name": "Winter Orb",
+       "sanitized": "winter-orb",
+       "slug": "winter-orb",
+       "num_decks": 49447,
+       "potential_decks": 0,
+       "salt": 2.927487352445194
+      },
+      {
+       "name": "The Tabernacle at Pendrell Vale",
+       "sanitized": "the-tabernacle-at-pendrell-vale",
+       "slug": "the-tabernacle-at-pendrell-vale",
+       "num_decks": 15934,
+       "potential_decks": 0,
+       "salt": 2.830357142857143
+      },
+      {
+       "name": "Rhystic Study",
+       "sanitized": "rhystic-study",
+       "slug": "rhystic-study",
+       "num_decks": 1147793,
+       "potential_decks": 0,
+       "salt": 2.816666666666667
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

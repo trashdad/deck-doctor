@@ -38,6 +38,7 @@ from .templates import TEMPLATES, THEMES, theme_suggest
 from .export import ExportRow, to_archidekt_csv, to_manapool, to_moxfield_csv, to_text
 from .ier import ier_breakdown
 from .pivot import PivotResponse, find_pivots
+from .v1_simmander.router import router as simmander_v1_router
 
 
 def _deck_detail(deck: dict) -> dict:
@@ -68,6 +69,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(simmander_v1_router)
 
 
 @app.get("/health")
