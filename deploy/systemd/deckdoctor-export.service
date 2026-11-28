@@ -13,6 +13,7 @@ WorkingDirectory=/opt/deck-doctor/backend
 EnvironmentFile=/etc/deck-doctor/secrets.env
 # Same card data the API serves (oracle names / oracle_id / cmc / type_line).
 Environment=SIMMANDER_CARDS=/opt/deck-doctor/card-data/current/cards.json
+Environment=CARD_UPDATE_STATE=/opt/deck-doctor/card-data/state.json
 Environment=DECKDOCTOR_EXPORT_DIR=/var/lib/deck-doctor/exports
 # Creates /var/lib/deck-doctor/exports (0750) owned by simmander; the API also runs as simmander.
 StateDirectory=deck-doctor/exports

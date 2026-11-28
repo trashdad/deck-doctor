@@ -17,6 +17,7 @@ EnvironmentFile=/etc/deck-doctor/secrets.env
 # into (seed it once with `PYTHONPATH=tools .venv/bin/python -m card_update init`
 # BEFORE installing this unit — see deploy/DEPLOY.md).
 Environment=SIMMANDER_CARDS=/opt/deck-doctor/card-data/current/cards.json
+Environment=CARD_UPDATE_STATE=/opt/deck-doctor/card-data/state.json
 Environment=SIMMANDER_LAND_META=/opt/deck-doctor/card-data/current/land_meta.json
 # Never serve a half-promoted card layer after a crash/power loss: if a card update left
 # an unfinished change (state.json "transaction") and no data job holds the lock, restore
