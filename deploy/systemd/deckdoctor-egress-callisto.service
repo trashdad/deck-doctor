@@ -1,10 +1,12 @@
 [Unit]
-Description=SOCKS tunnel to callisto (scraper egress tier 2)
+Description=SOCKS egress via callisto's network (scraper tier 2)
 After=network-online.target
 
 [Service]
 User=simmander
-ExecStart=/usr/bin/ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=accept-new -L 127.0.0.1:1056:127.0.0.1:1055 root@callisto
+# ssh -D: dynamic SOCKS5 on simtrack that opens connections FROM callisto
+# (its home IP). tailscaled's localhost socks is tailnet-only, so -L is not usable.
+ExecStart=/usr/bin/ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=accept-new -D 127.0.0.1:1056 root@callisto
 Restart=always
 RestartSec=5
 

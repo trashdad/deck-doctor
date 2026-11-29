@@ -220,9 +220,9 @@ has a healthy, non-cooling entry — deeper tiers are fallbacks):
 
 | Tier | Priority | Egress | Status |
 |---|---|---|---|
-| primary | 1 | Mullvad via Tailscale exit node | **needs Mullvad enabled in the Tailscale admin console** (`tailscale exit-node list` shows no `mullvad-*` nodes yet) |
-| secondary | 2 | internal tailnet endpoints (chimera / legion / jupiter egress) | needs a SOCKS tunnel (`ssh -N -L 1056:127.0.0.1:1055 <tailnet-node>`) |
-| tertiary | 3 | IPRoyal Mobile | ✅ live |
+| primary | 1 | Mullvad via Tailscale exit node | **waiting on Mullvad enablement** — the tailnet shows no `mullvad-*` nodes yet (enable in the Tailscale admin console: Settings → Mullvad); endpoint ready at simtrack's own tailscaled socks `127.0.0.1:1055` |
+| secondary | 2 | internal tailnet endpoints — callisto (home IP) and tower | ✅ live via `deploy/systemd/deckdoctor-egress-{callisto,tower}.service` (`ssh -D` dynamic SOCKS on 127.0.0.1:1056/1057; tailscaled's own socks is tailnet-only, so `-L` doesn't work) |
+| tertiary | 3 | IPRoyal Mobile | ✅ live (fallback) |
 | quaternary | 4 | IPRoyal Residential | ✅ live (fallback) |
 | — | ∞ | direct (host's own IP) | built-in last resort when every tier is down |
 
