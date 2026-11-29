@@ -26,12 +26,19 @@ cd "$(dirname "$0")/.." || exit 1
 PY=.venv/bin/python
 
 # TappedOut transport (nodriver + real Chrome). On datacenter IPs the challenge is
-# the interactive "Verify you are human" checkbox; runner.py clicks it automatically.
+# the interactive "Verify you are human" checkbox; runner.py clicks the label inside
+# the Turnstile iframe automatically. Verified 2026-11-28: the click is accepted only
+# in a HEADED Chrome (headless Chrome's click is ignored), so run under xvfb-run.
 # Use the persistent profile so a human-cleared cf_clearance cookie is reused.
 export DECKDOCTOR_TAPPEDOUT_USER_DATA_DIR="${DECKDOCTOR_TAPPEDOUT_USER_DATA_DIR:-/var/lib/deck-doctor/tappedout-profile}"
-export DECKDOCTOR_TAPPEDOUT_HEADLESS="${DECKDOCTOR_TAPPEDOUT_HEADLESS:-1}"
-# Courtesy rates hold ACROSS processes too (a manual run cannot overlap the nightly timer).
-export DECKDOCTOR_SCRAPE_CROSS_PROCESS_THROTTLE=1
+export DECKDOCTOR_TAPPEDOUT_HEADLESS="${DECKDOCTOR_TAPPEDOUT_HEADLESS:-0}"
+if [ "$DECKDOCTOR_TAPPEDOUT_HEADLESS" = "1" ]; then
+    SCRAPE_XVFB=()
+else
+    SCRAPE_XVFB=(xvfb-run -a --auto-servernum)
+fi
+# Courtesy rates hold ACROSS processes too (a manual run cannot overlap the nightly timer):
+# runner.py's per-site limiter (tools/scrape_decklists/ratelimit.py) is always on.
 
 log() { echo "[frontload $(date -u +%H:%M:%S)] $*"; }
 sqlite_decks() { "$PY" - <<'PY' 2>/dev/null || echo "?"
@@ -50,7 +57,7 @@ log "START — corpus(sqlite) before: $(sqlite_decks)"
 #    Deckstats/AetherHub/ManaStack are not contacted yet — stay paused.
 for src in tappedout; do
   log "recent: $src (max 2000)"
-  "$PY" tools/scrape_decklists/runner.py recent \
+  "${SCRAPE_XVFB[@]}" "$PY" tools/scrape_decklists/runner.py recent \
       --recent-source "$src" --max 2000 --saturate-pages 12 --batch frontload \
     || log "recent $src failed (continuing)"
 done

@@ -51,15 +51,23 @@ DATA_LOCK="${DATA_LOCK:-$APP_DIR/data/.pipeline.lock}"
 LOCK_WAIT="${LOCK_WAIT:-7200}"
 
 # TappedOut transport (nodriver + real Chrome). simtrack's datacenter IP gets the
-# interactive "Verify you are human" checkbox; runner.py clicks it automatically.
-# A persistent profile whose challenge a human has cleared once lets the stored
-# cf_clearance cookie skip the checkbox on later runs.
+# interactive "Verify you are human" checkbox; runner.py clicks the label inside
+# the Turnstile iframe automatically. Verified 2026-11-28: the click is accepted
+# only in a HEADED Chrome (headless Chrome's click is ignored by Turnstile), so
+# the walk runs under xvfb-run. A persistent profile whose challenge a human has
+# cleared once lets the stored cf_clearance cookie skip the checkbox entirely.
 #   TAPPEDOUT_PROFILE   Chrome user-data dir    (default /var/lib/deck-doctor/tappedout-profile)
-#   TAPPEDOUT_HEADLESS  "1" to run headless     (default 1 — no display on the VPS)
+#   TAPPEDOUT_HEADLESS  "1" to run headless     (default 0 — xvfb + headed Chrome)
+#   TAPPEDOUT_XVFB      xvfb-run server args    (default: xvfb-run -a --auto-servernum)
 TAPPEDOUT_PROFILE="${TAPPEDOUT_PROFILE:-/var/lib/deck-doctor/tappedout-profile}"
-TAPPEDOUT_HEADLESS="${TAPPEDOUT_HEADLESS:-1}"
+TAPPEDOUT_HEADLESS="${TAPPEDOUT_HEADLESS:-0}"
 export DECKDOCTOR_TAPPEDOUT_USER_DATA_DIR="$TAPPEDOUT_PROFILE"
 export DECKDOCTOR_TAPPEDOUT_HEADLESS="$TAPPEDOUT_HEADLESS"
+if [ "$TAPPEDOUT_HEADLESS" = "1" ]; then
+    SCRAPE_XVFB=()
+else
+    SCRAPE_XVFB=(xvfb-run -a --auto-servernum)
+fi
 # Courtesy rates hold ACROSS processes too (timer + manual run cannot overlap past the cap):
 # runner.py's per-site limiter (tools/scrape_decklists/ratelimit.py) is always on.
 
@@ -106,7 +114,7 @@ log "corpus decks BEFORE: $BEFORE"
 # ── 1. SCRAPE — newest-first per source (best-effort) ─────────────────────────
 for src in "${RECENT_SOURCES[@]}"; do
   log "scrape recent: $src (max $RECENT_MAX)"
-  if "$PY" tools/scrape_decklists/runner.py recent \
+  if "${SCRAPE_XVFB[@]}" "$PY" tools/scrape_decklists/runner.py recent \
         --recent-source "$src" --max "$RECENT_MAX" \
         --saturate-pages 5 --batch refresh; then
     log "scrape recent: $src OK"

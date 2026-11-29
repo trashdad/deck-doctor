@@ -184,15 +184,21 @@ now: `sudo systemctl start deckdoctor-edhrec-crawl`; logs: `journalctl -u deckdo
 The TappedOut source fetches through a real Chrome driven by `nodriver`
 (`tools/scrape_decklists/runner.py`). Its Cloudflare challenge is interactive on
 simtrack's datacenter IP — the "Verify you are human" checkbox — and the runner
-**clicks it automatically** (trusted CDP mouse events). The refresh unit needs:
+**clicks the label inside the Turnstile iframe automatically** (trusted CDP mouse
+events via frame traversal). Verified 2026-11-28 on simtrack: the click is
+accepted **only in a headed Chrome** (headless Chrome's click is ignored by
+Turnstile), so `refresh_corpus.sh` runs the TappedOut walk under
+`xvfb-run -a --auto-servernum`. The refresh unit needs:
 
-- Chrome installed (nodriver finds it), and the scraper requirements installed in the venv:
-  `pip install -r tools/scrape_decklists/requirements.txt` (pins `websockets>=14,<16`).
+- Chrome installed (nodriver finds it), `xvfb` + `xvfb-run` installed, and the scraper
+  requirements installed in the venv: `pip install -r tools/scrape_decklists/requirements.txt`
+  (pins `websockets>=14,<16`).
 - `DECKDOCTOR_TAPPEDOUT_USER_DATA_DIR=/var/lib/deck-doctor/tappedout-profile`
   (simmander-owned; set by default in `refresh_corpus.sh`) — a persistent Chrome profile.
   If the challenge ever escalates to an image puzzle, open the profile once by hand
   (xvfb + VNC) and solve it: the `cf_clearance` cookie is then reused by every later run.
-- `DECKDOCTOR_TAPPEDOUT_HEADLESS=1` (default) — headless is fine for the checkbox challenge.
+- `DECKDOCTOR_TAPPEDOUT_HEADLESS=0` (default) — the headed-under-xvfb mode the click works in;
+  set it to `1` only if the challenge behaviour ever changes.
 
 One TappedOut request per 30 s (`permissions.json` grant) — the walk is slow on purpose.
 The courtesy rate holds even when a manual run overlaps the timer: the shared per-site

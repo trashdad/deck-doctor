@@ -563,11 +563,34 @@ async def _click_cloudflare_checkbox(tab, started: float | None = None) -> bool:
 
     On datacenter IPs (simtrack) the challenge is interactive: it shows the
     checkbox and waits for a real click instead of self-solving. The click is
-    dispatched as trusted CDP mouse events (mouse move in steps, then press +
-    release) — the same browser input pipeline a human mouse uses. nodriver's
-    Element.click() would be a JS `el.click()` (isTrusted=false), which
-    Turnstile ignores, so we compute the widget's rect and use Tab.mouse_click
-    instead. Returns True when a click was dispatched."""
+    dispatched as trusted CDP mouse events — the same browser input pipeline a
+    human mouse uses. nodriver's Element.click() would be a JS `el.click()`
+    (isTrusted=false), which Turnstile ignores.
+
+    Verified on simtrack (2026-11-28): the checkbox lives INSIDE the Turnstile
+    iframe and must be clicked at the label's own position (nodriver's find()
+    traverses frames); a click at the container div's centre lands on empty
+    page space and does nothing. This clears the challenge in a HEADED Chrome
+    under xvfb; headless Chrome's click is ignored, so the production scripts
+    run this transport under xvfb-run.
+
+    Returns True when a click was dispatched."""
+    # 1. The checkbox label inside the challenge iframe — the layout the managed
+    #    challenge actually uses.
+    for text in ("Verify you are human", "I am human"):
+        try:
+            el = await tab.find(text, best_match=False, timeout=4)
+            if el is not None:
+                await tab.sleep(random.uniform(0.4, 1.2))  # human-ish pause
+                await el.mouse_click()
+                since = "" if started is None else f", {time.monotonic() - started:.1f}s after load"
+                print(f"[tappedout] clicked Cloudflare checkbox label {text!r}{since}",
+                      file=sys.stderr)
+                return True
+        except Exception as e:  # noqa: BLE001
+            print(f"[tappedout] Cloudflare label find/click {text!r} failed: {e}",
+                  file=sys.stderr)
+    # 2. Fallback for older inline challenge layouts: click a known container.
     for selector in _TAPPEDOUT_CLICK_SELECTORS:
         try:
             rect = await _challenge_element_rect(tab, selector)

@@ -146,15 +146,29 @@ def test_tappedout_fetchers_route_through_browser_transport(monkeypatch):
 import asyncio  # noqa: E402
 
 
+class _FakeLabelEl:
+    def __init__(self, center=(100.1, 32.5)):
+        self.center = center
+        self.clicked = False
+
+    async def get_position(self):
+        return type("_Pos", (), {"center": self.center})()
+
+    async def mouse_click(self):
+        self.clicked = True
+
+
 class _FakeTab:
     """Scripted tab: pages = HTML returned by get_content() on each poll (the last
     page repeats forever so loops bounded by a real deadline can't exhaust it);
-    rects = {selector: rect-dict|None} served by evaluate(); records trusted
-    mouse events from mouse_move/mouse_click."""
+    rects = {selector: rect-dict|None} served by evaluate(); labels =
+    {text: element|None} served by find(). Records trusted mouse events from
+    mouse_move/mouse_click."""
 
-    def __init__(self, pages, rects=None):
+    def __init__(self, pages, rects=None, labels=None):
         self._pages = iter(pages)
         self.rects = rects or {}
+        self.labels = labels or {}
         self.sleeps = 0
         self.clicks = []
         self.moves = 0
@@ -172,6 +186,9 @@ class _FakeTab:
 
     async def sleep(self, t):
         self.sleeps += 1
+
+    async def find(self, text, best_match=True, return_enclosing_element=True, timeout=10):
+        return self.labels.get(text)
 
     async def evaluate(self, script, await_promise=False, return_by_value=False):
         for selector in self.rects:
@@ -220,6 +237,23 @@ def test_click_checkbox_uses_first_matching_selector():
     assert asyncio.run(runner._click_cloudflare_checkbox(tab)) is True
     assert tab.clicks == [(250.0, 232.5)], "click at the iframe centre"
     assert tab.moves == 1
+
+
+def test_click_checkbox_clicks_label_inside_frame():
+    """The verified simtrack path: the 'Verify you are human' label inside the
+    Turnstile iframe is found via frame traversal and clicked directly."""
+    label = _FakeLabelEl()
+    tab = _FakeTab([], {}, {"Verify you are human": label})
+    assert asyncio.run(runner._click_cloudflare_checkbox(tab)) is True
+    assert label.clicked
+    assert tab.clicks == [], "no fallback container click needed"
+
+
+def test_click_checkbox_tries_older_label_text():
+    label = _FakeLabelEl()
+    tab = _FakeTab([], {}, {"I am human": label})
+    assert asyncio.run(runner._click_cloudflare_checkbox(tab)) is True
+    assert label.clicked
 
 
 def test_click_checkbox_falls_through_selectors():
