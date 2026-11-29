@@ -885,8 +885,13 @@ def _http_open_proxied(req: urllib.request.Request, timeout: float, eg: "egress.
 
     parts = urllib.parse.urlsplit(eg.url or "")
     p_host, p_port = parts.hostname, parts.port or 1080
-    t_host = req.host or ""
-    t_port = req.port or (443 if req.type == "https" else 80)
+    t_hostport = req.host or ""
+    if ":" in t_hostport:  # req.host carries host:port
+        t_host, _, port_s = t_hostport.rpartition(":")
+        t_port = int(port_s)
+    else:
+        t_host = t_hostport
+        t_port = 443 if req.type == "https" else 80
     sock = _socks.create_connection(
         (t_host, t_port), timeout=timeout,
         proxy_type=_socks.SOCKS5, proxy_addr=p_host, proxy_port=p_port,

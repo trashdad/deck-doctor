@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,9 @@ sys.path.insert(0, str(SCRAPER))
 
 import egress  # noqa: E402
 import runner  # noqa: E402
+
+# captured at import, before the autouse no-network fixture swaps the attribute
+_REAL_HTTP_OPEN_PROXIED = runner._http_open_proxied
 
 
 @pytest.fixture(autouse=True)
@@ -260,3 +264,61 @@ def test_cs_request_direct_passes_no_proxies(monkeypatch):
     monkeypatch.setattr(runner, "_cloudscraper", lambda: _Sess())
     r = runner._cs_get("https://tappedout.net/mtg-decks/x/")
     assert seen["proxies"] is None
+
+
+def test_http_open_proxied_socks5_parses_host_port(monkeypatch):
+    """The socks5 branch must split host/port from req.host (Request has no .port)."""
+    import http.client as _hc
+    import types as _types
+
+    captured = {}
+
+    class _FakeSock:
+        pass
+
+    fake_socks = _types.ModuleType("socks")
+    fake_socks.SOCKS5 = 2
+
+    def _create_connection(addr, timeout=None, **kw):
+        captured.update(addr=addr, timeout=timeout, kw=kw)
+        return _FakeSock()
+
+    fake_socks.create_connection = _create_connection
+    monkeypatch.setitem(sys.modules, "socks", fake_socks)
+
+    class _FakeResp:
+        status = 200
+        reason = "OK"
+
+        def getheaders(self):
+            return [("Content-Length", "2")]
+
+        def read(self, n=-1):
+            return b"{}"
+
+    class _FakeConn:
+        def __init__(self, host, port, timeout=None):
+            captured.update(conn_host=host, conn_port=port)
+            self.sock = None
+
+        def request(self, method, selector, body=None, headers=None):
+            captured.update(method=method, selector=selector)
+
+        def getresponse(self):
+            return _FakeResp()
+
+    monkeypatch.setattr(_hc, "HTTPSConnection", _FakeConn)
+    monkeypatch.setattr(runner._SSL_CTX, "wrap_socket",
+                        lambda sock, server_hostname: sock)
+    monkeypatch.setattr(runner, "_http_open_proxied", _REAL_HTTP_OPEN_PROXIED)
+
+    eg = egress.Egress("legion", "socks5h://100.64.0.1:1055", "socks5")
+    req = urllib.request.Request("https://api.ipify.org/?format=json")
+    resp = runner._http_open_proxied(req, 30, eg)
+    assert captured["conn_host"] == "api.ipify.org"
+    assert captured["conn_port"] == 443
+    assert captured["addr"] == ("api.ipify.org", 443)
+    assert captured["kw"]["proxy_addr"] == "100.64.0.1"
+    assert captured["kw"]["proxy_port"] == 1055
+    assert captured["kw"]["rdns"] is True
+    assert resp.read() == b"{}"
