@@ -1499,6 +1499,7 @@ def _manastack_recent_page(page: int, pagesize: int = 20) -> tuple[list[str], bo
 
 def _edhrec_commander_url(commander: str) -> str:
     slug = commander if "-" in commander and " " not in commander else commander_to_slug(commander)
+    slug = slug.lower()  # json.edhrec.com is S3-backed and case-sensitive: mixed case 403s
     return f"https://json.edhrec.com/pages/commanders/{slug}.json"
 
 
@@ -1544,6 +1545,7 @@ def _edhrec_display_name(data: dict, fallback: str) -> str:
 
 def _edhrec_deck_hashes(commander: str, limit: int = 80) -> list[str]:
     slug = commander if "-" in commander and " " not in commander else commander_to_slug(commander)
+    slug = slug.lower()  # S3-backed: mixed case 403s
     data = _get_json(f"https://json.edhrec.com/pages/decks/{slug}.json")
     table = data.get("table") or []
     out = [r.get("urlhash") for r in table if isinstance(r, dict) and r.get("urlhash")]

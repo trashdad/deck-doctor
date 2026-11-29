@@ -458,7 +458,7 @@ def commander_slug_candidates(name: str, oracle: oracle_names.OracleNames | None
     if hit and " // " in hit:
         return list(dict.fromkeys([edhrec_slug(hit.split(" // ", 1)[0]), edhrec_slug(hit)]))
     if "-" in name and " " not in name:  # already a slug (runner._edhrec_commander_url)
-        return [name]
+        return [name.lower()]  # json.edhrec.com is S3-backed and case-sensitive
     return [edhrec_slug(name)]
 
 
@@ -469,7 +469,9 @@ def _commander_ok(requested: str, slug: str, card: dict,
     match the page's own slug."""
     got = card.get("name") if isinstance(card.get("name"), str) else ""
     if "-" in requested and " " not in requested:  # requested by slug
-        return slug == requested or card.get("slug") == requested or card.get("sanitized") == requested
+        return (slug == requested.lower()
+                or card.get("slug") == requested.lower()
+                or card.get("sanitized") == requested.lower())
     names = {requested}
     hit = oracle.match(requested) if oracle else None
     if hit:
