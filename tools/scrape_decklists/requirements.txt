@@ -25,5 +25,9 @@ requests>=2.28
 # HTML parsing (TappedOut board-container, Deckstats listing page)
 beautifulsoup4>=4.12
 
+# SOCKS5(h) egresses (Tailscale endpoints) for urllib/requests/cloudscraper
+# (egress.py IP rotation)
+PySocks>=1.7
+
 # TLS certificates (already in the main env but listed explicitly for isolation)
 certifi>=2024.1

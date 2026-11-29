@@ -15,11 +15,12 @@ import runner  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def _no_network(monkeypatch):
-    """runner._http_open is the only exit for urllib requests: a test that reaches it
-    without replacing it fails instead of touching a real site."""
+    """runner._http_open / _http_open_proxied are the only exits for urllib requests:
+    a test that reaches either without replacing it fails instead of touching a real site."""
     def _boom(*_a, **_k):
         raise AssertionError("network request attempted (runner._http_open)")
     monkeypatch.setattr(runner, "_http_open", _boom)
+    monkeypatch.setattr(runner, "_http_open_proxied", _boom)
 
 
 @pytest.fixture(autouse=True)

@@ -73,3 +73,9 @@ blob-report/
 # Collector scratch state (rate-limit locks, crawl state)
 /data/.ratelimit/
 /data/decklists/.*_state.json
+
+# IP-rotation secrets (egress.py): never commit credentials or the live roster
+/egress.json
+/data/egress.json
+*egress.env
+*iproyal*.env

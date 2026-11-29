@@ -208,6 +208,31 @@ Chrome loads that page's own subresources (scripts, images, the Cloudflare chall
 of the one page view without separate gating — whether TappedOut's grant counts pages or
 individual HTTP requests is not settled in the evidence on file.
 
+### Outbound IP rotation (IPRoyal + Tailscale)
+
+`tools/scrape_decklists/egress.py` rotates which outbound IP carries each scheduled
+scraper request, so an IP ban shows up in the logs as "this egress 403s / errors"
+instead of a mystery. **Rotation never adds requests or raises the granted rate** —
+the per-host limiter above still gates every request; rotation only picks the path.
+
+- Roster: `SCRAPE_EGRESS_CONFIG` JSON (see `tools/scrape_decklists/egress.example.json`)
+  or, without it, the `IPROYAL_EGRESS_*` / `IPROYAL_MOBILE_*` env credentials plus `direct`.
+  Neither → only `direct` (the pre-rotation behaviour).
+- IPRoyal: one gateway `geo.iproyal.com:12321`; the credentials pick the pool
+  (residential / mobile). Fresh IP per request by default; the TappedOut browser gets a
+  STICKY pick per Chrome session (`_session-…_lifetime-…m` suffix) so the Cloudflare
+  challenge sees one stable IP.
+- Tailscale endpoints: `{"type": "socks5", "url": "socks5h://<tailnet-ip>:1055"}` — run a
+  SOCKS server on the endpoint (`ssh -N -D 1055 <tailnet-node>` from a machine whose
+  tailscaled already reaches it, or tailscale's own socks5 server). `socks5h` resolves DNS
+  at the far end. Needs `PySocks` (in `tools/scrape_decklists/requirements.txt`).
+- Health: 3 consecutive transport errors bench an egress for 60 s; a 403/429 cools it for
+  that site for 600 s; if every egress is down, `direct` is the last resort. Each run ends
+  with a `[egress] rotation summary` tally on stderr.
+- Credentials on simtrack: `/etc/deck-doctor/egress.env` (root 0600) with the hub's
+  `IPROYAL_EGRESS_*` / `IPROYAL_MOBILE_*` values; `refresh_corpus.sh` /
+  `frontload_scrape.sh` source it if present. Never commit credentials.
+
 ### Combo catalogs
 
 `build_relationships` only produces *asserted* combos (`engines.asserted_combo`, the

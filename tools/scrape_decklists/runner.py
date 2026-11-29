@@ -89,6 +89,7 @@ if str(_HERE) not in sys.path:  # sibling modules (ratelimit, deck_dates, ...)
     sys.path.insert(0, str(_HERE))
 
 import deck_dates  # noqa: E402
+import egress  # noqa: E402
 import ratelimit  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -274,7 +275,22 @@ def _cs_request(method: str, url: str, timeout: int = 30, **kwargs) -> "requests
     first_key = _limiter_key(u.hostname or "")
     cur, hops = url, 0
     while True:
-        r = getattr(_cloudscraper(), method)(cur, timeout=timeout, **kwargs)
+        host = urllib.parse.urlparse(cur).hostname or ""
+        eg = egress.pick(host)
+        try:
+            r = getattr(_cloudscraper(), method)(
+                cur, timeout=timeout,
+                proxies={"http": eg.url, "https": eg.url} if eg.url else None,
+                **kwargs)
+        except Exception:
+            egress.report_failure(eg, host)
+            print(f"[egress] {host} via {eg.name}: transport error", file=sys.stderr)
+            raise
+        if r.status_code in egress.COOL_CODES:
+            egress.cool(eg, host, egress.COOL_SECONDS, f"HTTP {r.status_code}")
+            print(f"[egress] {host} via {eg.name}: HTTP {r.status_code}", file=sys.stderr)
+        else:
+            egress.report_success(eg, host)
         if r.status_code not in _REDIRECT_CODES:
             return r
         hops += 1
@@ -325,6 +341,10 @@ def _cs_post(url: str, timeout: int = 30, **kwargs) -> "requests.Response":  # n
 #      DECKDOCTOR_TAPPEDOUT_USER_DATA_DIR=…   → persist the browser profile so the
 #                                               Cloudflare clearance cookie survives
 #                                               between runs (default: fresh temp)
+#      Egress: one STICKY pick per browser session from the IP-rotation roster
+#              (egress.py); on transport failure the restart rotates the IP.
+#              A fresh-IP-per-connection proxy would break the challenge, so
+#              iproyal entries get a _session-…_lifetime-… sticky suffix.
 
 _TAPPEDOUT_HEADLESS = os.environ.get("DECKDOCTOR_TAPPEDOUT_HEADLESS") == "1"
 _TAPPEDOUT_USER_DATA_DIR = os.environ.get("DECKDOCTOR_TAPPEDOUT_USER_DATA_DIR") or None
@@ -334,6 +354,7 @@ _to_ready = threading.Event()
 _to_failed: bool | None = None   # None = untried, False = browser up, True = unavailable
 _to_queue: queue.Queue | None = None
 _to_thread: threading.Thread | None = None
+_to_egress: "egress.Egress | None" = None   # the browser session's sticky outbound path
 
 
 _nodriver_patched = False
@@ -424,8 +445,9 @@ def _patch_nodriver() -> None:
 
 
 def _restart_tappedout_browser() -> None:
-    """Tear down a dead/failed browser session so the next fetch starts a fresh one."""
-    global _to_failed, _to_queue, _to_thread
+    """Tear down a dead/failed browser session so the next fetch starts a fresh one
+    (and, with IP rotation on, a different outbound IP)."""
+    global _to_egress, _to_failed, _to_queue, _to_thread
     old_t, old_q = _to_thread, _to_queue
     if old_q is not None and old_t is not None and old_t.is_alive():
         try:
@@ -436,6 +458,7 @@ def _restart_tappedout_browser() -> None:
     _to_thread = None
     _to_queue = None
     _to_failed = None
+    _to_egress = None
     _to_ready.clear()
 
 
@@ -469,7 +492,7 @@ def _ensure_tappedout_browser() -> None:
 
 def _browser_worker() -> None:
     """Single-threaded consumer: owns the asyncio loop, the Chrome browser and the tab."""
-    global _to_failed
+    global _to_egress, _to_failed
     import asyncio
     import nodriver as uc
 
@@ -477,11 +500,22 @@ def _browser_worker() -> None:
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     try:
-        browser = loop.run_until_complete(
-            uc.start(headless=_TAPPEDOUT_HEADLESS, user_data_dir=_TAPPEDOUT_USER_DATA_DIR))
+        # One STICKY egress per browser session: a fresh-IP-per-connection proxy
+        # would break Cloudflare's challenge. On session failure the restart
+        # path rotates to the next healthy egress.
+        _to_egress = egress.pick("tappedout.net", sticky=True,
+                                 session=f"{int(time.time())}{random.randint(0, 9999):04d}")
+        kwargs = {"headless": _TAPPEDOUT_HEADLESS,
+                  "user_data_dir": _TAPPEDOUT_USER_DATA_DIR}
+        if _to_egress.url:
+            print(f"[tappedout] browser egress: {_to_egress.name}", file=sys.stderr)
+            kwargs["browser_args"] = [f"--proxy-server={_to_egress.url}"]
+        browser = loop.run_until_complete(uc.start(**kwargs))
         tab = loop.run_until_complete(browser.get("about:blank"))
     except Exception as e:  # noqa: BLE001
         print(f"[tappedout] nodriver could not start Chrome: {e}", file=sys.stderr)
+        if _to_egress is not None:
+            egress.report_failure(_to_egress, "tappedout.net")
         _to_failed = True
         _to_ready.set()
         return
@@ -694,10 +728,15 @@ def _tappedout_get(url: str, marker: str, timeout: int = 60):
     _ensure_tappedout_browser()
     if _to_failed is False:
         try:
-            return _TappedOutResponse(_tappedout_browser_html(url, marker, timeout))
+            html = _tappedout_browser_html(url, marker, timeout)
+            if _to_egress is not None:
+                egress.report_success(_to_egress, "tappedout.net")
+            return _TappedOutResponse(html)
         except Exception:  # noqa: BLE001 — transport died mid-fetch
             print("[tappedout] browser transport failed; the session will restart "
                   "for the next request", file=sys.stderr)
+            if _to_egress is not None:
+                egress.report_failure(_to_egress, "tappedout.net")
             _restart_tappedout_browser()
             raise
     r = _cloudscraper().get(url, timeout=30, allow_redirects=False)  # hop = new request
@@ -826,6 +865,47 @@ def _http_open(req: urllib.request.Request, timeout: float):
     return _OPENER.open(req, timeout=timeout)
 
 
+def _http_open_proxied(req: urllib.request.Request, timeout: float, eg: "egress.Egress"):
+    """The proxied exit for urllib requests: http(s) egresses (IPRoyal) go through
+    a ProxyHandler; socks5(h) egresses (Tailscale endpoints) get a per-request
+    PySocks connection with http.client on top, preserving urllib's HTTPError
+    semantics (4xx/5xx raise; 3xx return as-is — _NoRedirect applies)."""
+    import email.message
+    import http.client
+
+    if eg.kind != "socks5":
+        assert eg.url
+        opener = urllib.request.build_opener(
+            _NoRedirect(),
+            urllib.request.ProxyHandler({"http": eg.url, "https": eg.url}),
+            urllib.request.HTTPSHandler(context=_SSL_CTX))
+        return opener.open(req, timeout=timeout)
+
+    import socks as _socks
+
+    parts = urllib.parse.urlsplit(eg.url or "")
+    p_host, p_port = parts.hostname, parts.port or 1080
+    t_host = req.host or ""
+    t_port = req.port or (443 if req.type == "https" else 80)
+    sock = _socks.create_connection(
+        (t_host, t_port), timeout=timeout,
+        proxy_type=_socks.SOCKS5, proxy_addr=p_host, proxy_port=p_port,
+        rdns=(parts.scheme == "socks5h"))
+    conn_cls = http.client.HTTPSConnection if req.type == "https" else http.client.HTTPConnection
+    conn = conn_cls(t_host, t_port, timeout=timeout)
+    conn.sock = (_SSL_CTX.wrap_socket(sock, server_hostname=t_host)
+                 if req.type == "https" else sock)
+    conn.request(req.get_method(), req.selector, body=req.data,
+                 headers=dict(req.header_items()))
+    resp = conn.getresponse()
+    if resp.status >= 400:
+        hdrs = email.message.Message()
+        for k, v in resp.getheaders():
+            hdrs[k] = v
+        raise urllib.error.HTTPError(req.full_url, resp.status, resp.reason, hdrs, resp)
+    return resp
+
+
 def _read_capped(r, limit: int = MAX_RESPONSE_BYTES,
                  deadline_s: float = RESPONSE_DEADLINE_S) -> bytes:
     hdrs = getattr(r, "headers", None)
@@ -860,11 +940,23 @@ def _get_json(url: str, timeout: int = 60, headers: dict | None = None,
         if headers:
             hdr.update(headers)
         req = urllib.request.Request(cur, headers=hdr)
+        host = urllib.parse.urlparse(cur).hostname or ""
+        eg = egress.pick(host)
         try:
-            with _http_open(req, timeout) as r:
-                body = _read_capped(r)
+            if eg.url:
+                with _http_open_proxied(req, timeout, eg) as r:
+                    body = _read_capped(r)
+            else:
+                with _http_open(req, timeout) as r:
+                    body = _read_capped(r)
+            egress.report_success(eg, host)
         except urllib.error.HTTPError as e:
             if e.code not in _REDIRECT_CODES:
+                if e.code in egress.COOL_CODES:
+                    egress.cool(eg, host, egress.COOL_SECONDS, f"HTTP {e.code}")
+                else:
+                    egress.report_failure(eg, host)
+                print(f"[egress] {host} via {eg.name}: HTTP {e.code}", file=sys.stderr)
                 raise
             location = e.headers.get("Location") if e.headers else None
             e.close()
@@ -872,6 +964,10 @@ def _get_json(url: str, timeout: int = 60, headers: dict | None = None,
             cur = _redirect_target(cur, location, first_key, hops)
             _gate_url(cur, jitter)  # each hop: grant, path scope and its own slot
             continue
+        except Exception:
+            egress.report_failure(eg, host)
+            print(f"[egress] {host} via {eg.name}: transport error", file=sys.stderr)
+            raise
         try:
             return json.loads(body)
         except RecursionError:

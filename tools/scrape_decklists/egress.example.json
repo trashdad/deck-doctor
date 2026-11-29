@@ -1,0 +1,31 @@
+{
+  "_comment": "Outbound-IP rotation roster for the scraper (see egress.py). Copy to a private path and point SCRAPE_EGRESS_CONFIG at it. Pick order = rotation order; repeat an entry to weight it. Without this file, the roster is built from the IPROYAL_* env credentials (plus 'direct'); with neither, only 'direct' is used.",
+  "egresses": [
+    {
+      "name": "iproyal-residential",
+      "type": "iproyal",
+      "kind": "residential",
+      "country": "us",
+      "lifetime_min": 60,
+      "_creds": "env: IPROYAL_EGRESS_USERNAME / IPROYAL_EGRESS_PASSWORD / IPROYAL_EGRESS_SERVER"
+    },
+    {
+      "name": "iproyal-mobile",
+      "type": "iproyal",
+      "kind": "mobile",
+      "country": "us",
+      "lifetime_min": 60,
+      "_creds": "env: IPROYAL_MOBILE_USERNAME / IPROYAL_MOBILE_PASSWORD / IPROYAL_MOBILE_SERVER"
+    },
+    {
+      "name": "direct",
+      "type": "direct"
+    },
+    {
+      "name": "tailscale-legion-home",
+      "type": "socks5",
+      "url": "socks5h://100.64.0.1:1055",
+      "_how": "a tailnet endpoint's tailscaled SOCKS5 (run `ssh -N -D 1055 <tailnet-node>` or tailscale's socks server); socks5h resolves DNS remotely"
+    }
+  ]
+}
