@@ -229,7 +229,7 @@ the per-host limiter above still gates every request; rotation only picks the pa
 - Health: 3 consecutive transport errors bench an egress for 60 s; a 403/429 cools it for
   that site for 600 s; if every egress is down, `direct` is the last resort. Each run ends
   with a `[egress] rotation summary` tally on stderr.
-- Credentials on simtrack: `/etc/deck-doctor/egress.env` (root 0600) with the hub's
+- Credentials on simtrack: `/var/lib/deck-doctor/egress.env` (simmander:simmander 0600) with the hub's
   `IPROYAL_EGRESS_*` / `IPROYAL_MOBILE_*` values; `refresh_corpus.sh` /
   `frontload_scrape.sh` source it if present. Never commit credentials.
 
@@ -330,3 +330,4 @@ directory afterwards.
 
 `deploy/compose.yaml` + the Dockerfiles run the full stack (see `deploy/README.md`). Production
 does not use them.
+

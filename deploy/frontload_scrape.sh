@@ -37,8 +37,8 @@ if [ "$DECKDOCTOR_TAPPEDOUT_HEADLESS" = "1" ]; then
 else
     SCRAPE_XVFB=(xvfb-run -a --auto-servernum)
 fi
-# Outbound-IP rotation (egress.py): creds from /etc/deck-doctor/egress.env (root 0600).
-EGRESS_ENV=/etc/deck-doctor/egress.env
+# Outbound-IP rotation (egress.py): creds from /var/lib/deck-doctor/egress.env (simmander:simmander 0600).
+EGRESS_ENV=/var/lib/deck-doctor/egress.env
 if [ -f "$EGRESS_ENV" ]; then
     set -a; . "$EGRESS_ENV"; set +a
 fi
@@ -76,3 +76,5 @@ log "load_corpus"
 "$PY" tools/scrape_decklists/load_corpus.py || log "load_corpus FAILED"
 
 log "DONE — corpus(sqlite) after: $(sqlite_decks)  (run the nightly refresh, or trigger deckdoctor-refresh.service, to rebuild+push+reload)"
+
+
