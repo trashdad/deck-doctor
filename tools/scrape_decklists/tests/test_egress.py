@@ -134,11 +134,9 @@ def test_pick_falls_back_to_direct_when_all_down(monkeypatch):
 
 
 def test_sticky_pick_appends_session_suffix():
-    e = egress._iproyal_entry("res", {"country": "us"}, "IPROYAL_EGRESS")
-    # build entry manually with creds via env-free construction
     e = egress.Egress("res", egress.iproyal_url("u", "p"), "iproyal",
                       creds=("u", "p"), country="us")
-    r = _roster(e, egress.Egress("direct"))
+    r = _roster(e)  # single entry: always picked
     picked = r.pick("tappedout.net", sticky=True, session="tok123")
     assert "_session-tok123_lifetime-60m" in picked.url
 
