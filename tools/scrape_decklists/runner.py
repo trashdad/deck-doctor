@@ -895,7 +895,7 @@ def _http_open_proxied(req: urllib.request.Request, timeout: float, eg: "egress.
     sock = _socks.create_connection(
         (t_host, t_port), timeout=timeout,
         proxy_type=_socks.SOCKS5, proxy_addr=p_host, proxy_port=p_port,
-        rdns=(parts.scheme == "socks5h"))
+        proxy_rdns=(parts.scheme == "socks5h"))
     conn_cls = http.client.HTTPSConnection if req.type == "https" else http.client.HTTPConnection
     conn = conn_cls(t_host, t_port, timeout=timeout)
     conn.sock = (_SSL_CTX.wrap_socket(sock, server_hostname=t_host)

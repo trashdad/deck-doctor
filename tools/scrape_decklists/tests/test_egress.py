@@ -320,5 +320,5 @@ def test_http_open_proxied_socks5_parses_host_port(monkeypatch):
     assert captured["addr"] == ("api.ipify.org", 443)
     assert captured["kw"]["proxy_addr"] == "100.64.0.1"
     assert captured["kw"]["proxy_port"] == 1055
-    assert captured["kw"]["rdns"] is True
+    assert captured["kw"]["proxy_rdns"] is True
     assert resp.read() == b"{}"
