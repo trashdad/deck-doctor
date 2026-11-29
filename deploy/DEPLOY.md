@@ -208,29 +208,44 @@ Chrome loads that page's own subresources (scripts, images, the Cloudflare chall
 of the one page view without separate gating — whether TappedOut's grant counts pages or
 individual HTTP requests is not settled in the evidence on file.
 
-### Outbound IP rotation (IPRoyal + Tailscale)
+### Outbound IP rotation (Mullvad/Tailscale + IPRoyal — fallback ladder)
 
 `tools/scrape_decklists/egress.py` rotates which outbound IP carries each scheduled
 scraper request, so an IP ban shows up in the logs as "this egress 403s / errors"
 instead of a mystery. **Rotation never adds requests or raises the granted rate** —
 the per-host limiter above still gates every request; rotation only picks the path.
 
-- Roster: `SCRAPE_EGRESS_CONFIG` JSON (see `tools/scrape_decklists/egress.example.json`)
-  or, without it, the `IPROYAL_EGRESS_*` / `IPROYAL_MOBILE_*` env credentials plus `direct`.
-  Neither → only `direct` (the pre-rotation behaviour).
+Owner's priority ladder (lowest `priority` wins; a tier serves traffic only while it
+has a healthy, non-cooling entry — deeper tiers are fallbacks):
+
+| Tier | Priority | Egress | Status |
+|---|---|---|---|
+| primary | 1 | Mullvad via Tailscale exit node | **needs Mullvad enabled in the Tailscale admin console** (`tailscale exit-node list` shows no `mullvad-*` nodes yet) |
+| secondary | 2 | internal tailnet endpoints (chimera / legion / jupiter egress) | needs a SOCKS tunnel (`ssh -N -L 1056:127.0.0.1:1055 <tailnet-node>`) |
+| tertiary | 3 | IPRoyal Mobile | ✅ live |
+| quaternary | 4 | IPRoyal Residential | ✅ live (fallback) |
+| — | ∞ | direct (host's own IP) | built-in last resort when every tier is down |
+
+- Roster: `/var/lib/deck-doctor/egress.json` (simmander 0600; exported as
+  `SCRAPE_EGRESS_CONFIG` by the refresh scripts). Template with all four tiers:
+  `tools/scrape_decklists/egress.example.json`. Without the file, the env credentials
+  build tiers 3+4; with neither, only `direct`.
 - IPRoyal: one gateway `geo.iproyal.com:12321`; the credentials pick the pool
   (residential / mobile). Fresh IP per request by default; the TappedOut browser gets a
   STICKY pick per Chrome session (`_session-…_lifetime-…m` suffix) so the Cloudflare
   challenge sees one stable IP.
-- Tailscale endpoints: `{"type": "socks5", "url": "socks5h://<tailnet-ip>:1055"}` — run a
-  SOCKS server on the endpoint (`ssh -N -D 1055 <tailnet-node>` from a machine whose
-  tailscaled already reaches it, or tailscale's own socks5 server). `socks5h` resolves DNS
-  at the far end. Needs `PySocks` (in `tools/scrape_decklists/requirements.txt`).
-- Health: 3 consecutive transport errors bench an egress for 60 s; a 403/429 cools it for
-  that site for 600 s; if every egress is down, `direct` is the last resort. Each run ends
-  with a `[egress] rotation summary` tally on stderr.
-- Credentials on simtrack: `/var/lib/deck-doctor/egress.env` (simmander:simmander 0600) with the hub's
-  `IPROYAL_EGRESS_*` / `IPROYAL_MOBILE_*` values; `refresh_corpus.sh` /
+- Tailscale/Mullvad endpoints: `{"type": "socks5", "url": "socks5h://…"}`. To light up
+  tier 1: enable Mullvad in the Tailscale admin console, then on a tailnet box run
+  `tailscale set --exit-node=<mullvad node> --socks5-server=localhost:1055` and tunnel
+  that SOCKS here (a small systemd unit running
+  `ssh -N -L 1055:127.0.0.1:1055 <box>`). Tier 2 is the same shape against an internal
+  endpoint's own tailscaled SOCKS. `socks5h` resolves DNS at the far end. Needs `PySocks`
+  (in `tools/scrape_decklists/requirements.txt`).
+- Health: 3 consecutive transport errors bench an egress for 60 s (the ladder drops to
+  the next tier); a 403/429 cools it for that site for 600 s; if every egress is down,
+  `direct` is the last resort. Each run ends with a `[egress] rotation summary` tally.
+- Credentials on simtrack: `/var/lib/deck-doctor/egress.env` (simmander:simmander 0600)
+  with the hub's `IPROYAL_EGRESS_*` / `IPROYAL_MOBILE_*` values; `refresh_corpus.sh` /
   `frontload_scrape.sh` source it if present. Never commit credentials.
 
 ### Combo catalogs

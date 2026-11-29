@@ -37,10 +37,15 @@ if [ "$DECKDOCTOR_TAPPEDOUT_HEADLESS" = "1" ]; then
 else
     SCRAPE_XVFB=(xvfb-run -a --auto-servernum)
 fi
-# Outbound-IP rotation (egress.py): creds from /var/lib/deck-doctor/egress.env (simmander:simmander 0600).
+# Outbound-IP rotation fallback ladder (egress.py): ladder JSON + creds under
+# /var/lib/deck-doctor/ (simmander 0600), sourced if present.
 EGRESS_ENV=/var/lib/deck-doctor/egress.env
 if [ -f "$EGRESS_ENV" ]; then
     set -a; . "$EGRESS_ENV"; set +a
+fi
+EGRESS_CFG=/var/lib/deck-doctor/egress.json
+if [ -f "$EGRESS_CFG" ]; then
+    export SCRAPE_EGRESS_CONFIG="$EGRESS_CFG"
 fi
 # Courtesy rates hold ACROSS processes too (a manual run cannot overlap the nightly timer):
 # runner.py's per-site limiter (tools/scrape_decklists/ratelimit.py) is always on.

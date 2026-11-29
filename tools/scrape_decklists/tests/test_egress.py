@@ -56,13 +56,35 @@ def test_iproyal_entry_accepts_host_equals_server_form(monkeypatch):
 
 # ── roster build (env creds → config JSON → direct) ───────────────────────────
 
-def test_roster_from_env_has_res_mobile_direct(monkeypatch):
+def test_roster_from_env_is_mobile_then_residential_ladder(monkeypatch):
     monkeypatch.setenv("IPROYAL_EGRESS_USERNAME", "u1")
     monkeypatch.setenv("IPROYAL_EGRESS_PASSWORD", "p1")
     monkeypatch.setenv("IPROYAL_MOBILE_USERNAME", "u2")
     monkeypatch.setenv("IPROYAL_MOBILE_PASSWORD", "p2")
     entries = egress._roster_from_env()
-    assert [e.name for e in entries] == ["iproyal-residential", "iproyal-mobile", "direct"]
+    assert [e.name for e in entries] == ["iproyal-mobile", "iproyal-residential"]
+    assert entries[0].priority < entries[1].priority
+
+
+def test_ladder_serves_only_the_best_healthy_tier(monkeypatch):
+    r = _roster(egress.Egress("primary", "http://a:1@x", "http", priority=1),
+                egress.Egress("secondary", "http://b:2@y", "http", priority=2))
+    assert {r.pick().name for _ in range(30)} == {"primary"}
+
+
+def test_ladder_falls_to_next_tier_when_primary_down(monkeypatch):
+    r = _roster(egress.Egress("primary", "http://a:1@x", "http", priority=1),
+                egress.Egress("secondary", "http://b:2@y", "http", priority=2),
+                egress.Egress("tertiary", "http://c:3@z", "http", priority=3))
+    for _ in range(3):
+        r.report_failure(egress.Egress("primary", "http://a:1@x", "http", priority=1))
+    assert {r.pick().name for _ in range(30)} == {"secondary"}
+
+
+def test_equal_priority_entries_share_a_tier():
+    r = _roster(egress.Egress("a", "http://a:1@x", "http", priority=2),
+                egress.Egress("b", "http://b:2@y", "http", priority=2))
+    assert {r.pick().name for _ in range(30)} == {"a", "b"}
 
 
 def test_roster_from_config(tmp_path, monkeypatch):

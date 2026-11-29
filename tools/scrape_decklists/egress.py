@@ -1,22 +1,29 @@
-"""Outbound-IP rotation for the decklist scrapers.
+"""Outbound-IP rotation for the decklist scrapers — a FALLBACK LADDER.
 
-Purpose (owner request, 2026-11-29): tell "this IP is blocked/banned" apart
-from every other failure mode, and keep scraping when an IP is burned.
+Owner's priority order (2026-11-29), lowest `priority` first:
+  1. Mullvad via Tailscale exit nodes      (primary)
+  2. internal Tailscale endpoints          (secondary)
+  3. IPRoyal Mobile                        (tertiary)
+  4. IPRoyal Residential                   (quaternary)
+  —  and "direct" (the host's own IP) as the picker's built-in last resort
+     when every tier is unhealthy/cooling.
+
+Only the best tier with any healthy, non-cooling entry serves traffic; deeper
+tiers are fallbacks, so paid IPRoyal traffic only happens when the higher
+tiers break. Entries sharing a tier rotate round-robin with jitter.
+
 Rotation only CHANGES which outbound IP carries a scheduled request — it never
 adds requests, retries, or speeds anything up. The granted per-host rate
 (runner._throttle + ratelimit) is untouched.
 
-Roster (pick order = rotation order; repeated entries = weighting):
-  - built from the SCRAPE_EGRESS_CONFIG JSON if set,
-  - else from the hub-style IPRoyal env credentials if set,
-  - else a single "direct" entry (the pre-rotation behaviour).
-
+Roster: built from the SCRAPE_EGRESS_CONFIG JSON if set, else from the
+hub-style IPRoyal env credentials (tiers 3 and 4), else empty (direct only).
 Config JSON (see egress.example.json):
   {"egresses": [
-      {"name": "iproyal-residential", "type": "iproyal", "kind": "residential"},
-      {"name": "iproyal-mobile",     "type": "iproyal", "kind": "mobile"},
-      {"name": "direct",             "type": "direct"},
-      {"name": "legion-home",        "type": "socks5", "url": "socks5h://<tailnet-ip>:1055"}
+      {"name": "mullvad-exit-1",   "type": "socks5", "url": "socks5h://127.0.0.1:1055", "priority": 1},
+      {"name": "tailnet-legion",   "type": "socks5", "url": "socks5h://<tailnet-ip>:1055", "priority": 2},
+      {"name": "iproyal-mobile",   "type": "iproyal", "kind": "mobile", "priority": 3},
+      {"name": "iproyal-residential", "type": "iproyal", "kind": "residential", "priority": 4}
   ]}
 
 IPRoyal credentials come from the hub secret files' env names:
@@ -27,14 +34,15 @@ the gateway geo.iproyal.com:12321, the credentials pick the pool.)
 
 Health policy (mirrors simmander-tracker's proxy_pool, simplified):
   - every entry starts healthy;
-  - N consecutive transport errors (default 3) mark it unhealthy for 60 s;
+  - N consecutive transport errors (default 3) mark it unhealthy for 60 s
+    (the ladder then drops to the next tier);
   - a 403/429 parks it (cool) for that host for `cool_seconds` (default 600);
   - if every entry is unhealthy/cooling, "direct" is the last resort.
 
 Browser transport: one STICKY pick per Chrome session — an IPRoyal
 fresh-IP-per-connection proxy would break Cloudflare's challenge, so sticky
 picks append `_session-<token>_lifetime-<n>m` to the password. On transport
-failure the runner restarts the session and picks the next healthy egress.
+failure the runner restarts the session and re-picks on the ladder.
 
 Diagnostics: failures log `[egress] <host> via <name>: ...`; `summary()`
 (also printed by an atexit hook once any proxied request happened) shows the
@@ -49,7 +57,7 @@ import random
 import sys
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 DIRECT = "direct"
@@ -65,17 +73,22 @@ COOL_CODES = (403, 429)
 class Egress:
     """One outbound path. `url` None means the host's own IP (direct).
 
+    `priority` puts the entry on a fallback ladder (lower = earlier). The
+    picker uses ONLY the best (lowest-priority) tier that has any healthy,
+    non-cooling entry; deeper tiers are fallbacks. Entries with equal
+    priority share one tier and rotate round-robin.
+
     For iproyal entries, `creds`/`gateway`/`country`/`lifetime_min` are kept so
     a STICKY variant (same IP for a whole browser session) can be rebuilt."""
 
     name: str
     url: str | None = None
     kind: str = DIRECT  # direct | http | socks5 | iproyal
+    priority: int = 0
     creds: tuple[str, str] | None = None
     gateway: str = IPROYAL_GATEWAY
     country: str = "us"
     lifetime_min: int = 60
-    sticky_tokens: set = field(default_factory=set)
 
     @property
     def direct(self) -> bool:
@@ -106,7 +119,7 @@ def iproyal_url(user: str, password: str, *, host: str = IPROYAL_GATEWAY,
 
 
 def _iproyal_entry(name: str, cfg: dict, env_prefix: str,
-                   session: str | None = None) -> Egress | None:
+                   priority: int = 0, session: str | None = None) -> Egress | None:
     user = os.environ.get(f"{env_prefix}_USERNAME") or cfg.get("username")
     password = os.environ.get(f"{env_prefix}_PASSWORD") or cfg.get("password")
     server = os.environ.get(f"{env_prefix}_SERVER") or cfg.get("server") or IPROYAL_GATEWAY
@@ -117,7 +130,8 @@ def _iproyal_entry(name: str, cfg: dict, env_prefix: str,
         return None
     url = iproyal_url(user, password, host=server, country=country,
                       session=session, lifetime_min=lifetime)
-    return Egress(name, url, kind="iproyal", creds=(user, password),
+    return Egress(name, url, kind="iproyal", priority=priority,
+                  creds=(user, password),
                   gateway=_clean_host(server), country=country,
                   lifetime_min=lifetime)
 
@@ -144,21 +158,25 @@ class Roster:
 
     def pick(self, host: str | None = None, *, sticky: bool = False,
              session: str | None = None) -> Egress:
-        """Next available egress for `host`. When every entry is unhealthy or
-        cooling, falls back to direct so a dead pool never deadlocks the walk."""
+        """Next available egress for `host`, on the fallback ladder: only the best
+        (lowest `priority`) tier with any healthy, non-cooling entry serves
+        traffic; deeper tiers are fallbacks. Entries sharing a tier rotate
+        round-robin with jitter. When every entry is unhealthy or cooling,
+        falls back to direct so a dead pool never deadlocks the walk."""
         with self._lock:
             self._maybe_recheck()
             now = time.time()
-            avail: list[int] = []
+            tiers: dict[int, list[int]] = {}
             for i, e in enumerate(self._entries):
                 if e.name in self._unhealthy_since:
                     continue
                 until = self._cooling.get((e.name, host)) or self._cooling.get((e.name, None))
                 if until and until[0] > now:
                     continue
-                avail.append(i)
-            if not avail:
+                tiers.setdefault(e.priority, []).append(i)
+            if not tiers:
                 return self._direct()
+            avail = tiers[min(tiers)]
             self._cursor = (self._cursor + random.randint(1, max(1, len(avail)))) % len(avail)
             e = self._entries[avail[self._cursor]]
         if e.kind == "iproyal" and sticky and session and e.creds:
@@ -227,16 +245,20 @@ _roster_lock = threading.Lock()
 
 
 def _roster_from_env() -> list[Egress]:
+    """Env-cred roster: the owner's fallback ladder — IPRoyal Mobile (tier 3)
+    before IPRoyal Residential (tier 4). No 'direct' entry: direct remains the
+    picker's built-in last resort when every tier is down. Mullvad/internal
+    Tailscale tiers (1-2) come from the config JSON."""
     entries: list[Egress] = []
-    if os.environ.get("IPROYAL_EGRESS_USERNAME") and os.environ.get("IPROYAL_EGRESS_PASSWORD"):
-        e = _iproyal_entry("iproyal-residential", {}, "IPROYAL_EGRESS")
-        if e:
-            entries.append(e)
     if os.environ.get("IPROYAL_MOBILE_USERNAME") and os.environ.get("IPROYAL_MOBILE_PASSWORD"):
-        e = _iproyal_entry("iproyal-mobile", {}, "IPROYAL_MOBILE")
+        e = _iproyal_entry("iproyal-mobile", {}, "IPROYAL_MOBILE", priority=3)
         if e:
             entries.append(e)
-    entries.append(Egress(DIRECT, None, kind=DIRECT))
+    if os.environ.get("IPROYAL_EGRESS_USERNAME") and os.environ.get("IPROYAL_EGRESS_PASSWORD"):
+        e = _iproyal_entry("iproyal-residential", {}, "IPROYAL_EGRESS", priority=4)
+        if e:
+            entries.append(e)
+    entries.sort(key=lambda e: e.priority)
     return entries
 
 
@@ -251,15 +273,27 @@ def _roster_from_config(path: Path) -> list[Egress]:
         if not name:
             continue
         if typ == DIRECT:
-            entries.append(Egress(name, None, kind=DIRECT))
+            try:
+                prio = int(cfg.get("priority") or 0)
+            except (TypeError, ValueError):
+                prio = 0
+            entries.append(Egress(name, None, kind=DIRECT, priority=prio))
         elif typ in ("http", "socks5"):
             url = str(cfg.get("url") or "").strip()
             if url:
-                entries.append(Egress(name, url, kind=typ))
+                try:
+                    prio = int(cfg.get("priority") or 0)
+                except (TypeError, ValueError):
+                    prio = 0
+                entries.append(Egress(name, url, kind=typ, priority=prio))
         elif typ == "iproyal":
             prefix = ("IPROYAL_MOBILE" if cfg.get("kind") == "mobile"
                       else "IPROYAL_EGRESS")
-            e = _iproyal_entry(name, cfg, prefix)
+            try:
+                prio = int(cfg.get("priority") or 0)
+            except (TypeError, ValueError):
+                prio = 0
+            e = _iproyal_entry(name, cfg, prefix, priority=prio)
             if e:
                 entries.append(e)
     if not entries:

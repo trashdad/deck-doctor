@@ -68,13 +68,18 @@ if [ "$TAPPEDOUT_HEADLESS" = "1" ]; then
 else
     SCRAPE_XVFB=(xvfb-run -a --auto-servernum)
 fi
-# Outbound-IP rotation (IPRoyal residential/mobile + Tailscale; egress.py). Credentials
-# live in /var/lib/deck-doctor/egress.env (simmander:simmander 0600) — never in git. Without the file (or
-# without IPROYAL_* vars) the roster is just "direct". Rotation only changes WHICH IP
-# carries a scheduled request; it never raises the granted rate.
+# Outbound-IP rotation fallback ladder (egress.py): Mullvad-via-Tailscale -> internal
+# tailnet endpoints -> IPRoyal Mobile -> IPRoyal Residential -> direct (last resort).
+# Ladder JSON: /var/lib/deck-doctor/egress.json; creds: /var/lib/deck-doctor/egress.env
+# (both simmander 0600, never in git). Rotation only changes WHICH IP carries a
+# scheduled request; it never raises the granted rate.
 EGRESS_ENV=/var/lib/deck-doctor/egress.env
 if [ -f "$EGRESS_ENV" ]; then
     set -a; . "$EGRESS_ENV"; set +a
+fi
+EGRESS_CFG=/var/lib/deck-doctor/egress.json
+if [ -f "$EGRESS_CFG" ]; then
+    export SCRAPE_EGRESS_CONFIG="$EGRESS_CFG"
 fi
 # Courtesy rates hold ACROSS processes too (timer + manual run cannot overlap past the cap):
 # runner.py's per-site limiter (tools/scrape_decklists/ratelimit.py) is always on.
