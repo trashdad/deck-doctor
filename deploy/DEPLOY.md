@@ -246,13 +246,14 @@ has a healthy, non-cooling entry — deeper tiers are fallbacks):
 |---|---|---|---|
 | primary | 1 | Mullvad CHI / LAX / MIA / DAL — `socks5h://127.0.0.1:1058` … `:1061` | ✅ live since 2026-12-01. These are **simmander-tracker's** `ts-proxy@us-{chi-wg-301,lax-wg-001,mia-wg-002,dal-wg-001}.service` units (one userspace `tailscaled` per Mullvad exit node; `simmander-tracker/deploy/proxy-pool/`). Deck Doctor only uses them — if the tracker removes a lane, that entry goes unhealthy and the ladder drops a tier. |
 | secondary | 2 | internal tailnet endpoints — callisto (home IP) and tower | ✅ live via `deploy/systemd/deckdoctor-egress-{callisto,tower}.service` (`ssh -D` dynamic SOCKS on 127.0.0.1:1056/1057; tailscaled's own socks is tailnet-only, so `-L` doesn't work) |
-| tertiary | 3 | IPRoyal Mobile via chimera — `http://100.100.2.7:8802` | ✅ live (fallback). The `chimera-egress-mobile` gost container (`simmander-hub/infra/chimera-scrape/`) holds the IPRoyal login, so this lane needs no credentials here. |
-| quaternary | 4 | IPRoyal Residential via chimera — `http://100.100.2.7:8801` | ✅ live (fallback), `chimera-egress-residential` gost container. |
+| tertiary | 3 | IPRoyal Mobile, sticky, via chimera — `http://100.100.2.7:8804` | ✅ live (fallback) since 2026-12-01. The `chimera-egress-mobile-sticky` gost container (`simmander-hub/infra/chimera-scrape/`) holds the IPRoyal login, so this lane needs no credentials here; it keeps one exit IP for 30 min. |
+| quaternary | 4 | IPRoyal Residential, sticky, via chimera — `http://100.100.2.7:8803` | ✅ live (fallback), `chimera-egress-residential-sticky` gost container, one exit IP for 30 min. |
 | — | ∞ | direct (host's own IP) | built-in last resort when every tier is down |
 
 - Roster: `/var/lib/deck-doctor/egress.json` (simmander 0600; exported as
-  `SCRAPE_EGRESS_CONFIG` by the refresh scripts). Previous ladder kept as
-  `egress.json.bak-20261201`. Template: `tools/scrape_decklists/egress.example.json`.
+  `SCRAPE_EGRESS_CONFIG` by the refresh scripts). Previous ladders kept as
+  `egress.json.bak-20261201` and `egress.json.bak-pre-sticky-20261201` (rotating
+  chimera lanes). Template: `tools/scrape_decklists/egress.example.json`.
   Without the file, IPRoyal env credentials (if present) build tiers 3+4; with neither,
   only `direct`.
 - `127.0.0.1:1055` (`ts-proxy@tower`) has **no egress** (measured 2026-11-27 and
@@ -263,9 +264,16 @@ has a healthy, non-cooling entry — deeper tiers are fallbacks):
   `socks5h://` to `socks5://` for Chrome (Chrome rejects `socks5h` with
   `ERR_NO_SUPPORTED_PROXIES`; its `socks5` already resolves DNS on the proxy).
   Verified 2026-12-01: Mullvad CHI and DAL each cleared the Cloudflare check and
-  returned a 20-deck listing. The chimera IPRoyal lanes rotate the IP per connection
-  and did **not** clear the check in Chrome (timed out) — they are fine for the
-  request-based sources but are a poor last resort for TappedOut.
+  returned a 20-deck listing. Chimera's original IPRoyal lanes (`:8801` residential,
+  `:8802` mobile) give a new IP per connection and did **not** clear the check in
+  Chrome (Cloudflare binds a passed check to the IP that passed it), so they are no
+  longer in this ladder; they stay on chimera for the tracker. The sticky lanes
+  (`:8803`/`:8804`, IPRoyal `_session-<id>_lifetime-30m`) held one IP over 4 requests
+  each and both cleared the check and returned decks in Chrome on 2026-12-01. When a
+  sticky session's 30 min run out mid-walk the IP changes; the next page then fails
+  and the retry starts a fresh Chrome that passes the check again. The residential
+  lane can change IP sooner (seen once 2026-12-01: new IP after ~25 min, presumably
+  the home peer went offline); the mobile lane held one IP over the same window.
 - `socks5h` resolves DNS at the far end. Needs `PySocks`
   (in `tools/scrape_decklists/requirements.txt`).
 - Health: 3 consecutive transport errors bench an egress for 60 s (the ladder drops to
