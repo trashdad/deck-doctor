@@ -94,6 +94,13 @@ class Egress:
     def direct(self) -> bool:
         return self.url is None
 
+    @property
+    def has_auth(self) -> bool:
+        """True when using this egress means sending a username/password."""
+        if self.creds:
+            return True
+        return bool(self.url) and "@" in self.url.partition("://")[2].split("/", 1)[0]
+
 
 def _clean(v: str) -> str:
     return (v or "").strip().strip("\"'")
@@ -157,18 +164,29 @@ class Roster:
         return Egress(DIRECT, None, kind=DIRECT)
 
     def pick(self, host: str | None = None, *, sticky: bool = False,
-             session: str | None = None) -> Egress:
+             session: str | None = None, no_auth: bool = False,
+             avoid=()) -> Egress:
         """Next available egress for `host`, on the fallback ladder: only the best
         (lowest `priority`) tier with any healthy, non-cooling entry serves
         traffic; deeper tiers are fallbacks. Entries sharing a tier rotate
         round-robin with jitter. When every entry is unhealthy or cooling,
-        falls back to direct so a dead pool never deadlocks the walk."""
+        falls back to direct so a dead pool never deadlocks the walk.
+
+        no_auth=True (the Chrome transport) skips every entry that needs a
+        username/password: Chrome's --proxy-server cannot send them, and a
+        password on Chrome's command line is readable by every user via `ps`.
+        avoid: names to skip (the TappedOut browser avoids egresses that already
+        failed in this run, so a retry really uses a different IP)."""
         with self._lock:
             self._maybe_recheck()
             now = time.time()
             tiers: dict[int, list[int]] = {}
             for i, e in enumerate(self._entries):
                 if e.name in self._unhealthy_since:
+                    continue
+                if no_auth and e.has_auth:
+                    continue
+                if e.name in avoid:
                     continue
                 until = self._cooling.get((e.name, host)) or self._cooling.get((e.name, None))
                 if until and until[0] > now:
@@ -332,8 +350,9 @@ def reset_for_tests() -> None:
 
 
 def pick(host: str | None = None, *, sticky: bool = False,
-         session: str | None = None) -> Egress:
-    return get_roster().pick(host, sticky=sticky, session=session)
+         session: str | None = None, no_auth: bool = False, avoid=()) -> Egress:
+    return get_roster().pick(host, sticky=sticky, session=session, no_auth=no_auth,
+                             avoid=avoid)
 
 
 def report_success(e: Egress, host: str | None = None) -> None:

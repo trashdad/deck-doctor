@@ -355,6 +355,19 @@ _to_failed: bool | None = None   # None = untried, False = browser up, True = un
 _to_queue: queue.Queue | None = None
 _to_thread: threading.Thread | None = None
 _to_egress: "egress.Egress | None" = None   # the browser session's sticky outbound path
+_to_generation = 0          # bumped per browser session; a restart names the session it ends
+_to_avoid: set[str] = set()  # egresses that already failed the page being retried
+_to_stop: threading.Event | None = None   # set when the current session is closing
+# A restart waits for the session's in-flight page (one 60 s navigation + challenge
+# slack) before a new Chrome may start: two Chromes must never load pages at once.
+_TAPPEDOUT_RESTART_JOIN = 90.0
+_TAPPEDOUT_BRIDGE_POLL = 1.0   # how often a waiting fetch checks that its session lives
+_to_browser = None             # the current session's nodriver Browser (force-stop on hang)
+# One TappedOut page gets up to this many browser sessions, each on a different egress
+# (each attempt claims its own courtesy-rate slot). Measured 2026-12-01: single
+# attempts fail at random (Cloudflare never clears) even on lanes that work a minute
+# earlier or later, so one retry on another IP is what keeps the nightly walk alive.
+_TAPPEDOUT_ATTEMPTS = 3
 
 
 _nodriver_patched = False
@@ -444,27 +457,56 @@ def _patch_nodriver() -> None:
         _nodriver_patched = True
 
 
-def _restart_tappedout_browser() -> None:
+def _restart_tappedout_browser(expected_generation: int | None = None,
+                               avoid: "set[str] | None" = None) -> None:
     """Tear down a dead/failed browser session so the next fetch starts a fresh one
-    (and, with IP rotation on, a different outbound IP)."""
-    global _to_egress, _to_failed, _to_queue, _to_thread
-    old_t, old_q = _to_thread, _to_queue
-    if old_q is not None and old_t is not None and old_t.is_alive():
-        try:
-            old_q.put(None)
-            old_t.join(timeout=8)
-        except Exception:  # noqa: BLE001
-            pass
-    _to_thread = None
-    _to_queue = None
-    _to_failed = None
-    _to_egress = None
-    _to_ready.clear()
+    (and, with IP rotation on, a different outbound IP). With expected_generation,
+    only that session is torn down: up to six fetch threads share the browser, and a
+    second thread failing on the same (already replaced) session must not kill the
+    fresh one. `avoid` names egresses the next session must not use; sets from
+    several threads that failed on the same session are merged."""
+    global _to_egress, _to_failed, _to_queue, _to_thread, _to_stop, _to_avoid, _to_browser
+    global _to_generation
+    with _to_start_lock:
+        if expected_generation is not None and expected_generation != _to_generation:
+            if avoid:
+                _to_avoid |= avoid   # same failed session; harmless if already replaced
+            return
+        _to_avoid = set(avoid or ())
+        old_t, old_q, old_browser = _to_thread, _to_queue, _to_browser
+        if _to_stop is not None:
+            _to_stop.set()   # queued jobs now fail fast instead of navigating
+        if old_q is not None and old_t is not None and old_t.is_alive():
+            try:
+                old_q.put(None)
+                old_t.join(timeout=_TAPPEDOUT_RESTART_JOIN)
+                if old_t.is_alive():
+                    # A hung Chrome would keep the shared profile locked and the new
+                    # session could not start: stop it from here.
+                    print("[tappedout] WARNING: old browser session still running after "
+                          f"{_TAPPEDOUT_RESTART_JOIN:g}s; force-stopping its Chrome",
+                          file=sys.stderr)
+                    if old_browser is not None:
+                        try:
+                            old_browser.stop()
+                        except Exception:  # noqa: BLE001
+                            pass
+                    old_t.join(timeout=10)
+            except Exception:  # noqa: BLE001
+                pass
+        _to_stop = None
+        _to_browser = None
+        _to_generation += 1   # this session is over: later restarts naming it are stale
+        _to_thread = None
+        _to_queue = None
+        _to_failed = None
+        _to_egress = None
+        _to_ready.clear()
 
 
 def _ensure_tappedout_browser() -> None:
     """Start the shared nodriver browser thread once per process."""
-    global _to_failed, _to_queue, _to_thread
+    global _to_failed, _to_queue, _to_thread, _to_generation, _to_stop
     if _to_failed is not None:
         return
     with _to_start_lock:
@@ -479,10 +521,12 @@ def _ensure_tappedout_browser() -> None:
                       file=sys.stderr)
                 return
             _to_queue = queue.Queue()
-            t = threading.Thread(target=_browser_worker, name="tappedout-browser",
-                                 daemon=True)
+            _to_stop = threading.Event()
+            t = threading.Thread(target=_browser_worker, args=(_to_queue, _to_stop),
+                                 name="tappedout-browser", daemon=True)
             t.start()
             _to_thread = t
+            _to_generation += 1
     _to_ready.wait(timeout=60)
     if _to_failed is None:  # Chrome never reported in — treat as unavailable
         _to_failed = True
@@ -490,9 +534,28 @@ def _ensure_tappedout_browser() -> None:
               "cloudscraper", file=sys.stderr)
 
 
-def _browser_worker() -> None:
-    """Single-threaded consumer: owns the asyncio loop, the Chrome browser and the tab."""
-    global _to_egress, _to_failed
+def _chrome_proxy_server(url: str) -> str:
+    """An egress URL in the form Chrome's --proxy-server accepts. The roster uses
+    socks5h:// (remote DNS — what PySocks/requests need); Chrome does not know that
+    scheme and fails EVERY navigation with ERR_NO_SUPPORTED_PROXIES. Chrome's
+    socks5:// already resolves hostnames on the proxy, so nothing is lost. socks4a is
+    deliberately left alone: Chrome's socks4 resolves DNS locally, so a silent
+    downgrade would leak lookups — Chrome rejects socks4a and the walk fails loudly."""
+    scheme, sep, rest = url.partition("://")
+    if not sep:
+        return url
+    mapped = "socks5" if scheme.lower() == "socks5h" else scheme
+    return f"{mapped}://{rest}"
+
+
+def _browser_worker(jobs: "queue.Queue | None" = None,
+                    stop: "threading.Event | None" = None) -> None:
+    """Single-threaded consumer: owns the asyncio loop, the Chrome browser and the tab.
+    It reads ITS OWN queue (the module global is replaced on restart) and, once its
+    session is closing, fails queued jobs at once instead of navigating them."""
+    global _to_egress, _to_failed, _to_browser
+    jobs = jobs if jobs is not None else _to_queue
+    stop = stop if stop is not None else threading.Event()
     import asyncio
     import nodriver as uc
 
@@ -503,13 +566,14 @@ def _browser_worker() -> None:
         # One STICKY egress per browser session: a fresh-IP-per-connection proxy
         # would break Cloudflare's challenge. On session failure the restart
         # path rotates to the next healthy egress.
-        _to_egress = egress.pick("tappedout.net", sticky=True,
+        _to_egress = egress.pick("tappedout.net", sticky=True, no_auth=True,
+                                 avoid=set(_to_avoid),
                                  session=f"{int(time.time())}{random.randint(0, 9999):04d}")
         kwargs = {"headless": _TAPPEDOUT_HEADLESS,
                   "user_data_dir": _TAPPEDOUT_USER_DATA_DIR}
         if _to_egress.url:
             print(f"[tappedout] browser egress: {_to_egress.name}", file=sys.stderr)
-            kwargs["browser_args"] = [f"--proxy-server={_to_egress.url}"]
+            kwargs["browser_args"] = [f"--proxy-server={_chrome_proxy_server(_to_egress.url)}"]
         browser = loop.run_until_complete(uc.start(**kwargs))
         tab = loop.run_until_complete(browser.get("about:blank"))
     except Exception as e:  # noqa: BLE001
@@ -519,11 +583,22 @@ def _browser_worker() -> None:
         _to_failed = True
         _to_ready.set()
         return
+    _to_browser = browser
     _to_ready.set()
     _to_failed = False  # a late-but-successful start still counts
     while True:
-        job = _to_queue.get()
+        job = jobs.get()
         if job is None:  # shutdown sentinel
+            stop.set()
+            while True:  # jobs queued behind the sentinel never reach the site
+                try:
+                    late = jobs.get_nowait()
+                except queue.Empty:
+                    break
+                if late is not None:
+                    late[3].append(TappedOutSessionClosed(
+                        "TappedOut browser session closed before this fetch ran"))
+                    late[4].set()
             try:
                 browser.stop()  # sync in nodriver 0.5.x — do NOT wrap in run_until_complete
             except Exception:  # noqa: BLE001
@@ -538,6 +613,10 @@ def _browser_worker() -> None:
                 pass
             return
         url, marker, timeout, box, done = job
+        if stop.is_set():
+            box.append(TappedOutSessionClosed("TappedOut browser session is restarting"))
+            done.set()
+            continue
         try:
             box.append(loop.run_until_complete(
                 _navigate_tappedout(tab, url, marker, timeout)))
@@ -545,6 +624,63 @@ def _browser_worker() -> None:
             box.append(e)
         finally:
             done.set()
+
+
+class TappedOutNetError(RuntimeError):
+    """Chrome showed its own network-error page (proxy refused, DNS, connection reset…)."""
+
+
+class TappedOutSessionClosed(RuntimeError):
+    """The browser session was being replaced; the job never reached TappedOut."""
+
+
+class TappedOutChallengeTimeout(TimeoutError):
+    """The page never became a TappedOut page (Cloudflare not cleared, blank, stuck):
+    a transport-level failure — another egress may succeed."""
+
+
+class TappedOutPageTimeout(TimeoutError):
+    """TappedOut answered, but the page lacks the expected marker (e.g. a deleted
+    deck): another egress would get the same page, and the egress is not at fault."""
+
+
+# Present on every real TappedOut page (title "… — TappedOut.net" and the footer);
+# Cloudflare's challenge page names the site by its lowercase host instead.
+_TAPPEDOUT_SITE_MARKER = "TappedOut.net"
+
+
+def _page_title(html: str) -> str:
+    m = re.search(r"<title[^>]*>(.*?)</title>", html, re.S | re.I)
+    return re.sub(r"\s+", " ", m.group(1)).strip()[:120] if m else ""
+
+
+# Chrome's error document (chrome-error://chromewebdata/) — both markers are on it,
+# and they are not on ordinary pages. It also contains the requested URL, so the
+# page marker alone would accept it as a real page.
+_CHROME_NETERROR_MARKERS = ('id="main-frame-error"', 'class="neterror"')
+_CHROME_NETERROR_CODE = re.compile(r"(?<![A-Za-z0-9_])(?:net::)?(ERR_[A-Z0-9_]+)")
+
+
+def _chrome_neterror(html: str) -> str | None:
+    """The ERR_* code when `html` is Chrome's network-error page, else None."""
+    if not all(m in html for m in _CHROME_NETERROR_MARKERS):
+        return None
+    m = _CHROME_NETERROR_CODE.search(html)
+    return m.group(1) if m else "ERR_UNKNOWN"
+
+
+# A listing page is ready only once it holds at least one deck link. The bare text
+# "/mtg-decks/" is NOT enough: the site menu ("Deck search"), the requested URL inside
+# Chrome's error page, and the half-loaded page right after the Cloudflare click all
+# contain it — accepting those read as "0 decks, exhausted".
+_TAPPEDOUT_LISTING_MARKER = re.compile(r'href="/mtg-decks/(?!search/)[\w-]+/"')
+
+
+def _marker_found(marker, html: str) -> bool:
+    """`marker` is a substring or a compiled regex."""
+    if isinstance(marker, re.Pattern):
+        return marker.search(html) is not None
+    return marker in html
 
 
 _TAPPEDOUT_CHALLENGE_MARKERS = ("Just a moment", "cf-browser-verification",
@@ -656,7 +792,7 @@ _TAPPEDOUT_RETRY_CLICK_DELAY = (12.0, 18.0)
 _TAPPEDOUT_MAX_CLICKS = 6
 
 
-async def _navigate_tappedout(tab, url: str, marker: str, timeout: float) -> str:
+async def _navigate_tappedout(tab, url: str, marker, timeout: float) -> str:
     """Load `url` in the shared tab and wait until the Cloudflare challenge clears
     (the page HTML contains `marker` AND no challenge markers remain — the
     challenge page itself can contain deck links, so the marker alone is not
@@ -671,31 +807,50 @@ async def _navigate_tappedout(tab, url: str, marker: str, timeout: float) -> str
     clicks = 0
     while True:
         html = await tab.get_content()
+        neterr = _chrome_neterror(html)
+        if neterr:
+            raise TappedOutNetError(f"Chrome could not load {url}: {neterr}")
         challenged = any(m in html for m in _TAPPEDOUT_CHALLENGE_MARKERS)
-        if marker in html and not challenged:
+        if _marker_found(marker, html) and not challenged:
             return html
         if challenged and clicks < _TAPPEDOUT_MAX_CLICKS and time.monotonic() >= next_click:
             if await _click_cloudflare_checkbox(tab, started):
                 clicks += 1
                 next_click = time.monotonic() + random.uniform(*_TAPPEDOUT_RETRY_CLICK_DELAY)
         if time.monotonic() >= deadline:
-            raise TimeoutError(
+            want = getattr(marker, "pattern", marker)
+            title = _page_title(html)
+            if not challenged and _TAPPEDOUT_SITE_MARKER in html:
+                raise TappedOutPageTimeout(
+                    f"TappedOut answered {url} but the page has no {want!r} "
+                    f"(title {title!r}) after {timeout:g}s")
+            raise TappedOutChallengeTimeout(
                 f"TappedOut page did not clear Cloudflare within {timeout:g}s "
-                f"(marker {marker!r} not found). If the challenge escalated to an "
+                f"(page marker {want!r} not found; title {title!r}; "
+                f"challenge {'present' if challenged else 'absent'}; {clicks} click(s)). "
+                f"If the challenge escalated to an "
                 f"image puzzle, the automated checkbox click cannot solve it — "
                 f"point DECKDOCTOR_TAPPEDOUT_USER_DATA_DIR at a profile a human "
                 f"has cleared once (its cf_clearance cookie then skips the puzzle)")
         await tab.sleep(2)
 
 
-def _tappedout_browser_html(url: str, marker: str, timeout: float = 60) -> str:
+def _tappedout_browser_html(url: str, marker, timeout: float = 60) -> str:
     """Sync bridge: hand the fetch to the browser thread and wait for its result."""
-    assert _to_queue is not None
+    q, stop, worker = _to_queue, _to_stop, _to_thread
+    if q is None or (stop is not None and stop.is_set()):
+        raise TappedOutSessionClosed("TappedOut browser session is restarting")
     box: list = []
     done = threading.Event()
-    _to_queue.put((url, marker, timeout, box, done))
-    if not done.wait(timeout + 15):
-        raise TimeoutError("tappedout browser worker did not respond")
+    q.put((url, marker, timeout, box, done))
+    deadline = time.monotonic() + timeout + 15
+    while not done.wait(_TAPPEDOUT_BRIDGE_POLL):
+        if (stop is not None and stop.is_set()
+                and (worker is None or not worker.is_alive()) and not done.is_set()):
+            raise TappedOutSessionClosed(
+                "TappedOut browser session closed before this fetch ran")
+        if time.monotonic() >= deadline:
+            raise TimeoutError("tappedout browser worker did not respond")
     result = box[0]
     if isinstance(result, Exception):
         raise result
@@ -711,7 +866,7 @@ class _TappedOutResponse:
         self.text = text
 
 
-def _tappedout_get(url: str, marker: str, timeout: int = 60):
+def _tappedout_get(url: str, marker, timeout: int = 60):
     """GET one TappedOut page. Browser transport first (clears Cloudflare); falls
     back to cloudscraper only when the browser transport is unavailable. The
     courtesy throttle is applied exactly once here (the fallback bypasses
@@ -724,26 +879,46 @@ def _tappedout_get(url: str, marker: str, timeout: int = 60):
     do not intercept or alter them (that could interfere with the site's bot check).
     Whether the grant means pages or individual HTTP requests is UNKNOWN — recorded in
     the permission evidence follow-up. The cloudscraper fallback follows no redirects."""
-    _gate_url(url)
-    _ensure_tappedout_browser()
-    if _to_failed is False:
+    last: Exception | None = None
+    failed_here: set[str] = set()   # lanes that failed THIS page (not the whole run)
+    for attempt in range(1, _TAPPEDOUT_ATTEMPTS + 1):
+        _gate_url(url)  # every attempt is a page view: its own courtesy-rate slot
+        _ensure_tappedout_browser()
+        if _to_failed is not False:
+            break  # browser unavailable: cloudscraper fallback below
+        eg, gen = _to_egress, _to_generation   # the session THIS attempt uses
+        name = eg.name if eg is not None else "direct"
         try:
             html = _tappedout_browser_html(url, marker, timeout)
-            if _to_egress is not None:
-                egress.report_success(_to_egress, "tappedout.net")
-            return _TappedOutResponse(html)
-        except Exception:  # noqa: BLE001 — transport died mid-fetch
-            print("[tappedout] browser transport failed; the session will restart "
-                  "for the next request", file=sys.stderr)
-            if _to_egress is not None:
-                egress.report_failure(_to_egress, "tappedout.net")
-            _restart_tappedout_browser()
-            raise
+        except TappedOutPageTimeout:
+            raise  # the site answered; another IP gets the same page
+        except TappedOutSessionClosed as e:
+            last = e  # never reached the site: no egress to blame, restart in progress
+            continue
+        except Exception as e:  # noqa: BLE001 — transport-level: retry elsewhere
+            last = e
+            print(f"[tappedout] attempt {attempt}/{_TAPPEDOUT_ATTEMPTS} via {name} "
+                  f"failed: {e}", file=sys.stderr)
+            if eg is not None:
+                egress.report_failure(eg, "tappedout.net")
+                failed_here.add(eg.name)
+            # The next session avoids only the lanes that failed this page; lanes that
+            # keep failing are benched by egress health (3 in a row -> 60 s).
+            _restart_tappedout_browser(expected_generation=gen, avoid=set(failed_here))
+            continue
+        if eg is not None:
+            egress.report_success(eg, "tappedout.net")
+        return _TappedOutResponse(html)
+    if last is not None:
+        raise last
     r = _cloudscraper().get(url, timeout=30, allow_redirects=False)  # hop = new request
     if "Just a moment" in r.text or "cf-chl-" in r.text:
         print("[tappedout] fallback transport hit the Cloudflare challenge — "
               "cloudscraper cannot clear it (nodriver + Chrome required)",
               file=sys.stderr)
+        # A challenge page is a failed fetch whatever its status (it can be a 200).
+        raise RuntimeError(f"TappedOut fallback got the Cloudflare challenge for {url} "
+                           f"(HTTP {r.status_code}); nodriver + Chrome required")
     return r
 
 
@@ -1239,13 +1414,16 @@ def _fetch_moxfield(native_id: str) -> tuple[str | None, list[str]]:
 def _fetch_tappedout(native_id: str) -> tuple[str | None, list[str]]:
     """Fetch one TappedOut deck by slug.  native_id is the URL slug, e.g.
     'mana-flooding-is-a-good-thing'.  Returns (commander|None, card_names)."""
+    from bs4 import BeautifulSoup  # type: ignore[import]
+    # Fetch failures propagate (they are not "an empty deck"): _run_recent counts them.
     try:
-        from bs4 import BeautifulSoup  # type: ignore[import]
-        r = _tappedout_get(f"https://tappedout.net/mtg-decks/{native_id}/",
-                           "board-container")
-        if r.status_code != 200:
-            print(f"[tappedout] deck {native_id}: HTTP {r.status_code}", file=sys.stderr)
-            return None, []
+        r = _tappedout_get(f"https://tappedout.net/mtg-decks/{native_id}/", "board-container")
+    except TappedOutPageTimeout as e:  # TappedOut answered without a deck (deleted/private)
+        print(f"[tappedout] deck {native_id} unavailable: {e}", file=sys.stderr)
+        return None, []
+    if r.status_code != 200:
+        raise RuntimeError(f"[tappedout] deck {native_id}: HTTP {r.status_code}")
+    try:
         soup = BeautifulSoup(r.text, "html.parser")
         board = soup.find("div", class_="board-container")
         if not board:
@@ -1273,39 +1451,36 @@ def _fetch_tappedout(native_id: str) -> tuple[str | None, list[str]]:
 
         names = list(quantities.keys())
         return commander, names
-    except Exception as e:  # noqa: BLE001
-        print(f"[tappedout] fetch {native_id} error: {e}", file=sys.stderr)
+    except Exception as e:  # noqa: BLE001 — a page we cannot parse is an empty deck
+        print(f"[tappedout] parse {native_id} error: {e}", file=sys.stderr)
         return None, []
 
 
 def _tappedout_recent_page(page: int, pagesize: int = 20) -> tuple[list[str], bool]:
     """List TappedOut EDH deck slugs, newest-updated first.
-    Returns (slugs, has_next). pagesize is unused (site returns ~20/page)."""
-    try:
-        from bs4 import BeautifulSoup  # type: ignore[import]
-        url = (f"https://tappedout.net/mtg-decks/search/"
-               f"?q=&format=edh&order=-date_updated&p={page}")
-        r = _tappedout_get(url, "/mtg-decks/")
-        if r.status_code != 200:
-            print(f"[tappedout] listing page {page}: HTTP {r.status_code}", file=sys.stderr)
-            return [], False
-        soup = BeautifulSoup(r.text, "html.parser")
-        slugs: list[str] = []
-        seen: set[str] = set()
-        for a in soup.find_all("a", href=True):
-            m = re.match(r"^/mtg-decks/([\w-]+)/$", a["href"])
-            if m:
-                slug = m.group(1)
-                if slug not in seen and slug != "search":
-                    slugs.append(slug)
-                    seen.add(slug)
-        # Detect next page: if we got any results and p=N+1 link exists
-        next_link = soup.find("a", href=re.compile(rf"p={page + 1}"))
-        has_next = bool(next_link) or len(slugs) >= 15
-        return slugs, has_next
-    except Exception as e:  # noqa: BLE001
-        print(f"[tappedout] listing page {page} error: {e}", file=sys.stderr)
-        return [], False
+    Returns (slugs, has_next). pagesize is unused (site returns ~20/page).
+    Fetch failures (and a missing bs4/cloudscraper) propagate: _run_recent reports
+    them — a failed fetch is not an empty listing."""
+    from bs4 import BeautifulSoup  # type: ignore[import]
+    url = (f"https://tappedout.net/mtg-decks/search/"
+           f"?q=&format=edh&order=-date_updated&p={page}")
+    r = _tappedout_get(url, _TAPPEDOUT_LISTING_MARKER)
+    if r.status_code != 200:
+        raise RuntimeError(f"[tappedout] listing page {page}: HTTP {r.status_code}")
+    soup = BeautifulSoup(r.text, "html.parser")
+    slugs: list[str] = []
+    seen: set[str] = set()
+    for a in soup.find_all("a", href=True):
+        m = re.match(r"^/mtg-decks/([\w-]+)/$", a["href"])
+        if m:
+            slug = m.group(1)
+            if slug not in seen and slug != "search":
+                slugs.append(slug)
+                seen.add(slug)
+    # Detect next page: if we got any results and p=N+1 link exists
+    next_link = soup.find("a", href=re.compile(rf"p={page + 1}"))
+    has_next = bool(next_link) or len(slugs) >= 15
+    return slugs, has_next
 
 
 # ── Deckstats ─────────────────────────────────────────────────────────────────
@@ -1839,6 +2014,10 @@ def _record_listing_creation_dates(corpus: "Corpus", held_ids: list[str]) -> int
     return n
 
 
+class RecentWalkError(RuntimeError):
+    """A newest-first walk could not read a single listing page."""
+
+
 def _run_recent(corpus: "Corpus", source: str, max_decks: int, resume: bool,
                 saturate_pages: int, pagesize: int = _RECENT_PAGESIZE) -> None:
     """Walk a source newest-first, appending decks until `max_decks` new ones are
@@ -1855,13 +2034,18 @@ def _run_recent(corpus: "Corpus", source: str, max_decks: int, resume: bool,
             page = 1
     fetched = 0
     dry_streak = 0
+    pages_ok = 0
 
     while fetched < max_decks:
         try:
             ids, has_next = pager(page, pagesize)
-        except Exception as e:  # noqa: BLE001 — degrade (esp. Moxfield Cloudflare)
+        except Exception as e:  # noqa: BLE001
             print(f"[recent] {source} page {page} failed: {e}", file=sys.stderr)
-            break
+            if pages_ok == 0:  # nothing read at all: the source is down, not exhausted
+                raise RecentWalkError(
+                    f"{source}: could not read listing page {page}: {e}") from e
+            break  # later page: keep what we got (best-effort)
+        pages_ok += 1
         if not ids:
             print(f"[recent] {source}: page {page} empty — exhausted", file=sys.stderr)
             break
@@ -1872,12 +2056,14 @@ def _run_recent(corpus: "Corpus", source: str, max_decks: int, resume: bool,
 
         def _grab(nid: str):
             try:
-                return nid, fetch(nid)
+                return nid, fetch(nid), None
             except Exception as e:  # noqa: BLE001
                 print(f"[recent] {source}:{nid} fetch failed: {e}", file=sys.stderr)
-                return nid, None
+                return nid, None, e
 
         page_new = 0
+        page_done = page_errors = 0
+        last_err: Exception | None = None
         if todo:
             with ThreadPoolExecutor(max_workers=6) as ex:
                 # Submit lazily-consumable futures so hitting `max_decks` CANCELS the
@@ -1891,8 +2077,13 @@ def _run_recent(corpus: "Corpus", source: str, max_decks: int, resume: bool,
                             f.cancel()
                         break
                     try:
-                        nid, res = fut.result()
+                        nid, res, err = fut.result()
                     except Exception:  # noqa: BLE001 — cancelled or worker raised
+                        continue
+                    page_done += 1
+                    if err is not None:
+                        page_errors += 1
+                        last_err = err
                         continue
                     if res is None:
                         continue
@@ -1901,6 +2092,15 @@ def _run_recent(corpus: "Corpus", source: str, max_decks: int, resume: bool,
                     if corpus.add_deck(f"{source}:{nid}", source, cmdr, names, meta=meta):
                         page_new += 1
                         fetched += 1
+
+        if page_done and page_errors == page_done:
+            # Every deck fetch on this page failed: the source is down, not "dry".
+            msg = (f"{source}: every deck fetch on page {page} failed "
+                   f"({page_errors}); last error: {last_err}")
+            if fetched == 0:
+                raise RecentWalkError(msg)
+            print(f"[recent] {msg} — stopping, keeping {fetched} deck(s)", file=sys.stderr)
+            break
 
         if source == "archidekt":
             _record_listing_creation_dates(corpus, [n for n in ids if n not in todo])
@@ -2187,8 +2387,13 @@ def main(argv: list[str] | None = None) -> int:
     corpus = Corpus(batch=args.batch)
 
     if args.source == "recent":
-        _run_recent(corpus, args.recent_source, max_decks=args.max,
-                    resume=args.resume, saturate_pages=args.saturate_pages)
+        try:
+            _run_recent(corpus, args.recent_source, max_decks=args.max,
+                        resume=args.resume, saturate_pages=args.saturate_pages)
+        except RecentWalkError as e:
+            print(f"[recent] FAILED — {e}", file=sys.stderr)
+            print(corpus.report(), file=sys.stderr)
+            return 1
         print(corpus.report(), file=sys.stderr)
         return 0
 

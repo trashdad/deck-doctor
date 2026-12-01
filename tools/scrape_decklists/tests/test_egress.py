@@ -322,3 +322,49 @@ def test_http_open_proxied_socks5_parses_host_port(monkeypatch):
     assert captured["kw"]["proxy_port"] == 1055
     assert captured["kw"]["proxy_rdns"] is True
     assert resp.read() == b"{}"
+
+
+# ── browser-safe picks (2026-12-01) ──────────────────────────────────────────────
+# Chrome's --proxy-server cannot carry a username/password (it drops them, so the
+# proxy refuses), and anything on Chrome's command line is visible in `ps` to every
+# user on the box. The browser therefore only ever gets credential-free lanes.
+
+def test_pick_no_auth_skips_credentialed_entries():
+    r = egress.Roster([
+        egress.Egress("iproyal-mobile", "http://u:p_country-us@geo.iproyal.com:12321",
+                      kind="iproyal", priority=1, creds=("u", "p")),
+        egress.Egress("http-with-auth", "http://user:secret@10.0.0.1:3128", kind="http", priority=1),
+        egress.Egress("mullvad-chi", "socks5h://127.0.0.1:1058", kind="socks5", priority=2),
+    ])
+    for _ in range(20):
+        assert r.pick("tappedout.net", no_auth=True).name == "mullvad-chi"
+    # requests-based callers still get the best tier, credentials and all
+    assert r.pick("archidekt.com").name in ("iproyal-mobile", "http-with-auth")
+
+
+def test_pick_no_auth_falls_back_to_direct_when_only_credentialed_entries():
+    r = egress.Roster([egress.Egress("iproyal-mobile", "http://u:p@gw:1", kind="iproyal",
+                                     priority=1, creds=("u", "p"))])
+    assert r.pick("tappedout.net", no_auth=True).direct
+
+
+def test_browser_worker_asks_for_a_no_auth_egress(monkeypatch):
+    import types
+    seen = {}
+
+    def _pick(host=None, **kw):
+        seen.update(kw)
+        return egress.Egress("mullvad-chi", "socks5h://127.0.0.1:1058", kind="socks5")
+
+    async def _fake_start(**kwargs):
+        raise RuntimeError("stop here")
+
+    fake_nd = types.ModuleType("nodriver")
+    fake_nd.start = _fake_start
+    monkeypatch.setitem(sys.modules, "nodriver", fake_nd)
+    monkeypatch.setattr(runner, "_patch_nodriver", lambda: None)
+    monkeypatch.setattr(runner.egress, "pick", _pick)
+    monkeypatch.setattr(runner.egress, "report_failure", lambda e, host=None: None)
+    runner._browser_worker()
+    runner._restart_tappedout_browser()
+    assert seen.get("no_auth") is True

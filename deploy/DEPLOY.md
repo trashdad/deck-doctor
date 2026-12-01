@@ -208,6 +208,30 @@ Chrome loads that page's own subresources (scripts, images, the Cloudflare chall
 of the one page view without separate gating — whether TappedOut's grant counts pages or
 individual HTTP requests is not settled in the evidence on file.
 
+#### Keeping TappedOut working (2026-12-01)
+
+Measured on simtrack 2026-12-01: every lane (VPS IP, Mullvad, callisto, tower) gets the
+"Verify you are human" checkbox on every new session — the stored `cf_clearance` cookie did
+not skip it, even on the same lane a minute later — and a single attempt sometimes never
+clears (callisto: pass, then a 60 s timeout a minute later, then tower passed). So the
+runner does not rely on any one lane or on the cookie:
+
+- **Retry on another IP:** a page whose load fails at the transport level (Chrome network
+  error, Cloudflare not cleared, blank page) is retried up to `_TAPPEDOUT_ATTEMPTS` (3)
+  times, each in a fresh Chrome session on a different credential-free egress. Each
+  attempt claims its own 30 s courtesy slot. A page that loaded but lacks what we asked
+  for (e.g. a deleted deck) is NOT retried and does not count against the egress.
+- **One Chrome at a time:** a restart marks the old session as closing (queued jobs fail
+  at once and are retried on the new session) and waits up to 90 s for the page in
+  flight before a new Chrome starts.
+- **Fail loud:** Chrome's error page, a challenge page from the cloudscraper fallback, a
+  listing page that never shows a deck link, and a page on which every deck fetch failed
+  all make the walk fail (`recent` exits 1) instead of reading as "0 decks, exhausted".
+- **Alert:** `refresh_corpus.sh` counts consecutive failures per source in
+  `data/.source_health/<source>`. After `ALERT_AFTER` (2) failed runs in a row the
+  refresh finishes the whole cycle (load, rebuild, reload) and then exits 2, so
+  `OnFailure=simmander-alert@` fires. One success resets the count.
+
 ### Outbound IP rotation (Mullvad/Tailscale + IPRoyal — fallback ladder)
 
 `tools/scrape_decklists/egress.py` rotates which outbound IP carries each scheduled
@@ -220,33 +244,37 @@ has a healthy, non-cooling entry — deeper tiers are fallbacks):
 
 | Tier | Priority | Egress | Status |
 |---|---|---|---|
-| primary | 1 | Mullvad via Tailscale exit node | **waiting on Mullvad enablement** — the tailnet shows no `mullvad-*` nodes yet (enable in the Tailscale admin console: Settings → Mullvad); endpoint ready at simtrack's own tailscaled socks `127.0.0.1:1055` |
+| primary | 1 | Mullvad CHI / LAX / MIA / DAL — `socks5h://127.0.0.1:1058` … `:1061` | ✅ live since 2026-12-01. These are **simmander-tracker's** `ts-proxy@us-{chi-wg-301,lax-wg-001,mia-wg-002,dal-wg-001}.service` units (one userspace `tailscaled` per Mullvad exit node; `simmander-tracker/deploy/proxy-pool/`). Deck Doctor only uses them — if the tracker removes a lane, that entry goes unhealthy and the ladder drops a tier. |
 | secondary | 2 | internal tailnet endpoints — callisto (home IP) and tower | ✅ live via `deploy/systemd/deckdoctor-egress-{callisto,tower}.service` (`ssh -D` dynamic SOCKS on 127.0.0.1:1056/1057; tailscaled's own socks is tailnet-only, so `-L` doesn't work) |
-| tertiary | 3 | IPRoyal Mobile | ✅ live (fallback) |
-| quaternary | 4 | IPRoyal Residential | ✅ live (fallback) |
+| tertiary | 3 | IPRoyal Mobile via chimera — `http://100.100.2.7:8802` | ✅ live (fallback). The `chimera-egress-mobile` gost container (`simmander-hub/infra/chimera-scrape/`) holds the IPRoyal login, so this lane needs no credentials here. |
+| quaternary | 4 | IPRoyal Residential via chimera — `http://100.100.2.7:8801` | ✅ live (fallback), `chimera-egress-residential` gost container. |
 | — | ∞ | direct (host's own IP) | built-in last resort when every tier is down |
 
 - Roster: `/var/lib/deck-doctor/egress.json` (simmander 0600; exported as
-  `SCRAPE_EGRESS_CONFIG` by the refresh scripts). Template with all four tiers:
-  `tools/scrape_decklists/egress.example.json`. Without the file, the env credentials
-  build tiers 3+4; with neither, only `direct`.
-- IPRoyal: one gateway `geo.iproyal.com:12321`; the credentials pick the pool
-  (residential / mobile). Fresh IP per request by default; the TappedOut browser gets a
-  STICKY pick per Chrome session (`_session-…_lifetime-…m` suffix) so the Cloudflare
-  challenge sees one stable IP.
-- Tailscale/Mullvad endpoints: `{"type": "socks5", "url": "socks5h://…"}`. To light up
-  tier 1: enable Mullvad in the Tailscale admin console, then on a tailnet box run
-  `tailscale set --exit-node=<mullvad node> --socks5-server=localhost:1055` and tunnel
-  that SOCKS here (a small systemd unit running
-  `ssh -N -L 1055:127.0.0.1:1055 <box>`). Tier 2 is the same shape against an internal
-  endpoint's own tailscaled SOCKS. `socks5h` resolves DNS at the far end. Needs `PySocks`
+  `SCRAPE_EGRESS_CONFIG` by the refresh scripts). Previous ladder kept as
+  `egress.json.bak-20261201`. Template: `tools/scrape_decklists/egress.example.json`.
+  Without the file, IPRoyal env credentials (if present) build tiers 3+4; with neither,
+  only `direct`.
+- `127.0.0.1:1055` (`ts-proxy@tower`) has **no egress** (measured 2026-11-27 and
+  2026-12-01) — it is not in the ladder; tower is reached through 1057 instead.
+- **TappedOut (Chrome) gets only credential-free lanes** (`egress.pick(no_auth=True)`):
+  Chrome's `--proxy-server` cannot send a username/password, and anything on Chrome's
+  command line is readable by every user via `ps`. The runner also rewrites
+  `socks5h://` to `socks5://` for Chrome (Chrome rejects `socks5h` with
+  `ERR_NO_SUPPORTED_PROXIES`; its `socks5` already resolves DNS on the proxy).
+  Verified 2026-12-01: Mullvad CHI and DAL each cleared the Cloudflare check and
+  returned a 20-deck listing. The chimera IPRoyal lanes rotate the IP per connection
+  and did **not** clear the check in Chrome (timed out) — they are fine for the
+  request-based sources but are a poor last resort for TappedOut.
+- `socks5h` resolves DNS at the far end. Needs `PySocks`
   (in `tools/scrape_decklists/requirements.txt`).
 - Health: 3 consecutive transport errors bench an egress for 60 s (the ladder drops to
   the next tier); a 403/429 cools it for that site for 600 s; if every egress is down,
   `direct` is the last resort. Each run ends with a `[egress] rotation summary` tally.
-- Credentials on simtrack: `/var/lib/deck-doctor/egress.env` (simmander:simmander 0600)
-  with the hub's `IPROYAL_EGRESS_*` / `IPROYAL_MOBILE_*` values; `refresh_corpus.sh` /
-  `frontload_scrape.sh` source it if present. Never commit credentials.
+- Credentials: none are needed by the current ladder. `/var/lib/deck-doctor/egress.env`
+  (simmander:simmander 0600, the hub's `IPROYAL_EGRESS_*` / `IPROYAL_MOBILE_*` values) is
+  still sourced by `refresh_corpus.sh` / `frontload_scrape.sh` if present, but only
+  `"type": "iproyal"` entries would use it. Never commit credentials.
 
 ### Combo catalogs
 

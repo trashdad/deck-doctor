@@ -119,6 +119,34 @@ except Exception:
 PYEOF
 }
 
+# >>> source-health — consecutive failures per scrape source. A failing source does not
+# stop the cycle, but ALERT_AFTER failures in a row make the unit exit non-zero at the
+# END (after load/rebuild/reload) so OnFailure=simmander-alert@ fires. 2026-11-30/12-01:
+# TappedOut failed two nights with no alert because the cycle itself succeeded.
+HEALTH_DIR="${HEALTH_DIR:-$APP_DIR/data/.source_health}"
+ALERT_AFTER="${ALERT_AFTER:-2}"
+ALERT_SOURCES=()
+source_result() {  # source_result <source> ok|fail
+  local f="$HEALTH_DIR/$1" n=0
+  mkdir -p "$HEALTH_DIR" 2>/dev/null || true
+  if [ "$2" = ok ]; then echo 0 > "$f"; return 0; fi
+  n=$(cat "$f" 2>/dev/null || echo 0)
+  case "$n" in ''|*[!0-9]*) n=0 ;; esac
+  n=$((n + 1))
+  echo "$n" > "$f"
+  log "scrape recent: $1 has failed $n run(s) in a row"
+  if [ "$n" -ge "$ALERT_AFTER" ]; then ALERT_SOURCES+=("$1($n runs)"); fi
+  return 0
+}
+finish() {  # finish <exit code if no alerts>
+  if [ "${#ALERT_SOURCES[@]}" -gt 0 ]; then
+    log "ALERT: scrape source(s) failing repeatedly: ${ALERT_SOURCES[*]} — exiting 2 so OnFailure alerts"
+    exit 2
+  fi
+  exit "$1"
+}
+# <<< source-health
+
 CYCLE_START=$(date +%s)
 log "cycle start (recent_max=$RECENT_MAX, seed_top=$SEED_TOP, skip_rebuild=$SKIP_REBUILD)"
 BEFORE=$(decks_count)
@@ -131,8 +159,10 @@ for src in "${RECENT_SOURCES[@]}"; do
         --recent-source "$src" --max "$RECENT_MAX" \
         --saturate-pages 5 --batch refresh; then
     log "scrape recent: $src OK"
+    source_result "$src" ok
   else
     log "scrape recent: $src FAILED (continuing)"
+    source_result "$src" fail
   fi
 done
 
@@ -161,7 +191,7 @@ log "corpus decks AFTER load: $AFTER (was $BEFORE)"
 if [ "$SKIP_REBUILD" = "1" ]; then
   log "SKIP_REBUILD=1 — scrape+load only; skipping rebuild/push/reload"
   log "cycle done in $(( $(date +%s) - CYCLE_START ))s"
-  exit 0
+  finish 0
 fi
 
 # ── 3-5. REBUILD -> PUSH -> RELOAD (deploy/rebuild_and_reload.sh, shared with the
@@ -173,5 +203,4 @@ if ! PY="$PY" APP_DIR="$APP_DIR" API="$API" COMBO_CATALOG="$COMBO_CATALOG" \
 fi
 
 log "cycle done in $(( $(date +%s) - CYCLE_START ))s  (corpus $BEFORE -> $AFTER decks)"
-
-
+finish 0
