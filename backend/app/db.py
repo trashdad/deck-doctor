@@ -90,13 +90,16 @@ def query(sql: str, params: tuple = ()) -> list[tuple]:
 def has_column(table: str, column: str) -> bool:
     """True when the table an unqualified `table` resolves to (the first on search_path,
     as `SELECT ... FROM table` finds it: pg_table_is_visible) has `column`; False when
-    either is missing. Unlike query(), an error (no connection, ...) raises: a loader
-    that picks its SQL by this answer must not take "could not ask" for "absent"."""
+    either is missing. Only relations one can select from count (tables, partitioned
+    tables, views, materialized views, foreign tables): pg_class also lists indexes and
+    composite types with columns. Unlike query(), an error (no connection, ...) raises: a
+    loader that picks its SQL by this answer must not take "could not ask" for "absent"."""
     with cursor() as cur:
         cur.execute(
             "SELECT 1 FROM pg_catalog.pg_attribute a "
             "JOIN pg_catalog.pg_class c ON c.oid = a.attrelid "
             "WHERE c.relname = %s AND pg_catalog.pg_table_is_visible(c.oid) "
+            "AND c.relkind IN ('r', 'p', 'v', 'm', 'f') "
             "AND a.attname = %s AND a.attnum > 0 AND NOT a.attisdropped",
             (table, column))
         return cur.fetchone() is not None

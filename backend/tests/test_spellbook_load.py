@@ -162,3 +162,37 @@ def test_has_column_follows_the_unqualified_lookup(monkeypatch):
     finally:
         conn.rollback()
         conn.close()
+
+
+def test_has_column_answers_only_for_tables_and_views(monkeypatch):
+    """Review of B2: pg_class also lists indexes and composite types, and pg_attribute
+    their columns, but "SELECT ... FROM" one of those fails. has_column must answer False
+    for them and still answer for tables, views and materialized views. All in one
+    transaction that is rolled back."""
+    import contextlib
+
+    conn = psycopg2.connect(config.DATABASE_URL)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("CREATE SCHEMA c_has_column_kinds")
+            cur.execute("SET search_path = c_has_column_kinds, public")
+            cur.execute("CREATE TABLE c_hc_table (k int, v int)")
+            cur.execute("CREATE INDEX c_hc_index ON c_hc_table (k)")
+            cur.execute("CREATE TYPE c_hc_type AS (f int)")
+            cur.execute("CREATE VIEW c_hc_view AS SELECT k FROM c_hc_table")
+            cur.execute("CREATE MATERIALIZED VIEW c_hc_matview AS SELECT v FROM c_hc_table")
+
+        @contextlib.contextmanager
+        def one_cursor(commit=False):
+            with conn.cursor() as cur:
+                yield cur
+
+        monkeypatch.setattr(db, "cursor", one_cursor)
+        assert db.has_column("c_hc_table", "k") is True
+        assert db.has_column("c_hc_index", "k") is False
+        assert db.has_column("c_hc_type", "f") is False
+        assert db.has_column("c_hc_view", "k") is True
+        assert db.has_column("c_hc_matview", "v") is True
+    finally:
+        conn.rollback()
+        conn.close()

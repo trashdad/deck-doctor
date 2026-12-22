@@ -409,8 +409,13 @@ def test_theme_suggest_reads_both_partners_colors_and_pages():
     assert single and all(_ci(c["card"]) <= GU for c in single)
     assert pair and all(_ci(c["card"]) <= GUB for c in pair)
     ids = {c["card"]["id"] for c in pair}
-    assert ids & _tormod_only_black()                 # Tormod's colors and page are read
+    assert ids & _tormod_only_black()                 # Tormod's colors are read
     assert not {c["card"]["id"] for c in single} & _tormod_only_black()
+    # Tormod's page is read. With one theme a card scores 0.5 * ier_norm + 0.5 * synergy,
+    # so a card on no page that was read scores at most 0.5. A card on Tormod's page and
+    # not on Thrasios's can pass 0.5 only by its synergy on Tormod's page (review of B2:
+    # the colour checks above still passed with Thrasios's page alone).
+    assert any(c["score"] > 0.5 for c in pair if c["card"]["id"] in _tormod_only_black())
     assert _id(TO) not in ids and _id(TH) not in ids
     # Through the endpoint: the Commanders-zone cards of the body are the zone.
     top = _themes(_body(TH, [TO]), ["aristocrats"])["cards"]
