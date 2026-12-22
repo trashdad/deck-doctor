@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useRelationshipStore, type ExplorerAxis } from "@/store/relationship";
 import { useDeck } from "@/store/deck";
 import { CardTile } from "./CardTile";
+import { alsoNeeds, ProducesLine } from "./combos/CombosLists";
 import type { Card, PairScoreFull } from "@/lib/types";
 
 const AXES: { key: ExplorerAxis; label: string; gloss: string }[] = [
@@ -315,9 +316,10 @@ export function RelationshipExplorer() {
                       </span>
                     )}
                   </div>
-                  {c.produces.length > 0 && (
-                    <p className="mb-1.5 text-[10px] text-magenta/90">
-                      → {c.produces.join(", ")}
+                  <ProducesLine combo={c} className="mb-1.5 text-[10px] text-magenta/90" />
+                  {alsoNeeds(c).length > 0 && (
+                    <p className="mb-1.5 break-words text-[10px] text-zinc-300">
+                      also needs {alsoNeeds(c).join(" + ")}
                     </p>
                   )}
                   <div className="grid grid-cols-3 gap-2">

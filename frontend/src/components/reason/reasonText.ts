@@ -18,8 +18,11 @@ export interface SourceInfo {
 /**
  * Product names for the backend's signal ids. Unknown ids are labelled OTHER in
  * the row (raw ids never show in product copy); the evidence list names them.
+ * The "engine" signal carries both known combos ("completes combo…") and cards
+ * mined from card text that feed each other ("completes cycle engine…"): only the
+ * first is a COMBO, so `detail` decides; without it the chip says ENGINE.
  */
-export function sourceInfo(signal: string): SourceInfo {
+export function sourceInfo(signal: string, detail?: string): SourceInfo {
   switch (signal) {
     case "edhrec":
     case "edhrec_inclusion":
@@ -29,7 +32,7 @@ export function sourceInfo(signal: string): SourceInfo {
     case "synergy":
       return { label: "MECHANICS", known: true };
     case "engine":
-      return { label: "COMBO", known: true };
+      return { label: /^\s*completes\s+combo\b/i.test(detail ?? "") ? "COMBO" : "ENGINE", known: true };
     case "staple":
       return { label: "STAPLE", known: true };
     default:

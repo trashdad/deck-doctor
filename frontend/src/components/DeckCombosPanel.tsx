@@ -6,7 +6,10 @@ import { postDeckCombos } from "@/lib/api";
 import { useDeck } from "@/store/deck";
 import { useRelationshipStore } from "@/store/relationship";
 import { CardTile } from "./CardTile";
-import type { Card, DeckEntry, SpellbookCombo } from "@/lib/types";
+import { CombosFooter, CombosLists } from "./combos/CombosLists";
+import type { Card, DeckCombos, DeckEntry } from "@/lib/types";
+
+const NO_COMBOS: DeckCombos = { complete: [], near: [] };
 
 function ArtThumb({ card, onClick }: { card: Card; onClick: () => void }) {
   const art = card.image_uris?.normal;
@@ -25,13 +28,6 @@ function ArtThumb({ card, onClick }: { card: Card; onClick: () => void }) {
         </span>
       )}
     </button>
-  );
-}
-
-function ProducesLine({ combo }: { combo: SpellbookCombo }) {
-  if (combo.produces.length === 0) return null;
-  return (
-    <p className="text-[10px] text-fuchsia-200/90">→ {combo.produces.join(", ")}</p>
   );
 }
 
@@ -58,7 +54,7 @@ export function DeckCombosPanel({
   }, [onClose]);
 
   const deckSig = entries.map((e) => e.id).sort().join(",");
-  const { data, isFetching } = useQuery({
+  const { data, isFetching, isError } = useQuery({
     queryKey: ["deck-combos", commander?.id ?? null, deckSig],
     queryFn: () => postDeckCombos(entries, commander?.id ?? null),
     enabled: isOpen && entries.length > 0,
@@ -66,9 +62,6 @@ export function DeckCombosPanel({
   });
 
   if (!isOpen) return null;
-
-  const complete = data?.complete ?? [];
-  const near = data?.near ?? [];
 
   return (
     <>
@@ -98,80 +91,30 @@ export function DeckCombosPanel({
             </div>
           )}
 
-          {/* In your deck */}
-          <p className="mb-2 font-display text-[9px] uppercase tracking-wider text-accent">
-            In your deck ({complete.length})
-          </p>
-          <div data-testid="combos-complete" className="space-y-2">
-            {complete.length === 0 && !isFetching && (
-              <p className="py-3 text-center text-[11px] text-zinc-600">
-                No complete combos yet.
-              </p>
-            )}
-            {complete.map((c) => (
-              <div key={c.combo_id} className="rounded-lg border border-magenta/40 bg-magenta/[0.06] p-2">
-                <ProducesLine combo={c} />
-                <div className="mt-1 flex flex-wrap gap-1">
-                  {c.members.map((m) => (
-                    <ArtThumb key={m.id} card={m} onClick={() => openExplorer(m, "synergy")} />
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* One card away — the killer feature */}
-          <p className="mb-2 mt-4 font-display text-[9px] uppercase tracking-wider text-accent">
-            One card away ({near.length})
-          </p>
-          <div data-testid="combos-near" className="space-y-2">
-            {near.length === 0 && !isFetching && (
-              <p className="py-3 text-center text-[11px] text-zinc-600">
-                No one-card-away combos.
-              </p>
-            )}
-            {near.map((n) => (
-              <div
-                key={n.combo.combo_id}
-                className="rounded-lg border border-accent/50 bg-accent/[0.06] p-2"
-              >
-                <ProducesLine combo={n.combo} />
-                <div className="mt-1 flex items-center gap-2">
-                  <div className="w-16 shrink-0">
-                    <CardTile
-                      card={n.missing}
-                      compact
-                      badge="missing"
-                      onAdd={() => add(n.missing)}
-                      onClick={() => openExplorer(n.missing, "synergy")}
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-semibold text-accent">
-                      add {n.missing.name}
-                    </p>
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {n.combo.members
-                        .filter((m) => m.id !== n.missing.id)
-                        .map((m) => (
-                          <span
-                            key={m.id}
-                            className="rounded border border-edge bg-panel2/60 px-1 py-0.5 text-[9px] text-zinc-400"
-                          >
-                            {m.name}
-                          </span>
-                        ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+          {isError && !data && (
+            <p className="py-3 text-center text-[11px] text-zinc-500">The combos request failed.</p>
+          )}
+          {/* Shared with the workbench Combos tab: complete, one card away (with what else
+              it needs), still needs another card, the Bracket 4 label. */}
+          {!(isFetching && !data) && !(isError && !data) && (
+            <CombosLists
+              data={data ?? NO_COMBOS}
+              loading={isFetching}
+              renderMember={(m) => <ArtThumb card={m} onClick={() => openExplorer(m, "synergy")} />}
+              renderMissing={(missing) => (
+                <CardTile
+                  card={missing}
+                  compact
+                  badge="missing"
+                  onAdd={() => add(missing)}
+                  onClick={() => openExplorer(missing, "synergy")}
+                />
+              )}
+            />
+          )}
         </div>
 
-        <div className="border-t border-accent/30 px-4 py-2 text-[10px] text-zinc-500">
-          {complete.length} complete · {near.length} one-away · Commander Spellbook
-        </div>
+        <CombosFooter data={data ?? NO_COMBOS} className="border-t border-accent/30 px-4 py-2" />
       </div>
     </>
   );

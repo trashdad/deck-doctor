@@ -4,6 +4,8 @@ import { sourceInfo } from "./reasonText";
 
 export interface SourceBadgeProps {
   signal: string;
+  /** The reason's `detail`: tells a known combo (COMBO) from a mined engine (ENGINE). */
+  detail?: string;
   /** Optional evidence number shown after the label, e.g. "0.69". */
   value?: string;
   title?: string;
@@ -19,8 +21,8 @@ export interface SourceBadgeProps {
  * which drops EDHREC reasons without a positive value, so an "EDHREC" chip only
  * renders when that signal is actually present.
  */
-export function SourceBadge({ signal, value, title, verbose, className }: SourceBadgeProps) {
-  const info = sourceInfo(signal);
+export function SourceBadge({ signal, detail, value, title, verbose, className }: SourceBadgeProps) {
+  const info = sourceInfo(signal, detail);
   const label = verbose && !info.known ? signal.toUpperCase().replace(/_/g, " ") : info.label;
   return (
     <span

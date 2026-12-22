@@ -71,7 +71,7 @@ export function ReasonLine({
       {chips.length > 0 && (
         <div className="mt-1 flex flex-wrap items-center gap-1.5">
           {chips.map((r, i) => (
-            <SourceBadge key={`${r.signal}-${i}`} signal={r.signal} value={reasonValue(r)} title={r.detail} />
+            <SourceBadge key={`${r.signal}-${i}`} signal={r.signal} detail={r.detail} value={reasonValue(r)} title={r.detail} />
           ))}
           {overflow > 0 &&
             (canExpand ? (
@@ -97,7 +97,7 @@ export function ReasonLine({
         <ul id={id} data-reason-evidence className="mt-1.5 space-y-1 border-l border-edge pl-2">
           {ranked.map((r, i) => (
             <li key={`${r.signal}-${i}`} className="flex items-baseline gap-2 text-[11px] leading-[14px] text-zinc-400">
-              <SourceBadge signal={r.signal} verbose className="shrink-0" />
+              <SourceBadge signal={r.signal} detail={r.detail} verbose className="shrink-0" />
               <span className="min-w-0 flex-1 text-zinc-300">{r.detail}</span>
               <span className="shrink-0 font-mono text-zinc-500">{reasonValue(r)}</span>
             </li>
