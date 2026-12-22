@@ -60,7 +60,7 @@ export function DeckManagerPanel({
     <>
       <div className="fixed inset-0 z-[110] bg-black/40" onClick={onClose} />
       <div
-        className="fixed right-0 top-0 z-[115] flex h-screen w-[460px] flex-col
+        className="fixed right-0 top-0 z-[115] flex h-screen w-[460px] max-w-full flex-col
                    border-l border-accent/30 bg-ink/90 shadow-neon backdrop-blur-md"
         data-testid="deck-manager-panel"
       >

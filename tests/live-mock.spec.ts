@@ -1879,3 +1879,54 @@ test.describe("Land tools add to the deck's basics (review Q10, mocked backend)"
       else await expect(page.getByTestId("doctor-over")).toHaveCount(0);
     });
 });
+
+// ---------------------------------------------------------------- Seen in a real browser, 2026-12-22
+test.describe("The default view fits its window", () => {
+  test("VW1 phone: every side panel starts inside the screen", async ({ page, isMobile }) => {
+    test.skip(!isMobile, "phone composition");
+    const width = page.viewportSize()!.width;
+    await gotoDeck(page);
+    // The panels cover the buttons that open them, so each opens on a fresh page state.
+    for (const [open, panel] of [
+      ["open-suggestions", "suggestions-panel"], ["open-combos", "deck-combos-panel"],
+      ["open-doctor", "doctor-panel"], ["open-sweep", "sweep-panel"],
+    ]) {
+      await page.locator(`[data-testid="${open}"]`).click();
+      const box = (await page.locator(`[data-testid="${panel}"]`).boundingBox())!;
+      expect(box.x, `${panel} left edge`).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, `${panel} right edge`).toBeLessThanOrEqual(width);
+      await page.locator(`[data-testid="${panel}"]`).getByRole("button", { name: "✕" }).first().click();
+      await expect(page.locator(`[data-testid="${panel}"]`)).toHaveCount(0);
+    }
+  });
+
+  test("VW2 phone: \"Add partner\" opens the list it asks you to pick from", async ({ page, isMobile }) => {
+    test.skip(!isMobile, "phone composition");
+    await gotoDeck(page, { state: deckLedBy([FX.partnerPair[0]]) });
+    await expect(page.locator('[data-testid="find-panel"]')).toBeHidden();
+    await page.locator('[data-testid="add-partner"]').click();
+    await expect(page.locator('[data-testid="find-panel"]')).toBeVisible();
+    await expect(page.locator('[data-testid="find-panel"]')).toContainText("Pick a valid partner for");
+  });
+
+  test("VW3 the partner list says nothing is legal only once it knows", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "desktop composition");
+    let answer: () => void = () => {};
+    const held = new Promise<void>((r) => (answer = r));
+    await gotoDeck(page, {
+      state: deckLedBy([FX.partnerPair[0]]),
+      before: (p) =>
+        p.route(`**${API_PREFIX}/cards/commanders?*partner_for=**`, async (route) => {
+          await held;
+          await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Fixture: the list could not be read." }) });
+        }),
+    });
+    await page.locator('[data-testid="add-partner"]').click();
+    const find = page.locator('[data-testid="find-panel"]');
+    await expect(find).toContainText("Loading commanders");
+    await expect(find).not.toContainText("No legal partners");
+    answer();
+    await expect(find).toContainText("The commander list failed: Fixture: the list could not be read.", { timeout: 15000 });
+    await expect(find).not.toContainText(/No legal partners|No commanders found/);
+  });
+});

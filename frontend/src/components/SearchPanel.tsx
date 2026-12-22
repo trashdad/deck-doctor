@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { searchCards, getCommanders } from "@/lib/api";
 import type { Card, CommanderSort } from "@/lib/types";
 import { useDeck, commanderIdentity, withinIdentity } from "@/store/deck";
+import { failedLine } from "@/lib/requestError";
 import { useUI } from "@/store/ui";
 import { CardTile } from "./CardTile";
 import { CardInteractive } from "./card/CardInteractive";
@@ -340,10 +341,8 @@ export function SearchPanel({ onAdd }: { onAdd: (card: Card) => void }) {
             {commandersQuery.isLoading && (
               <p className="col-span-2 text-xs text-zinc-500">Loading commanders…</p>
             )}
-            {partnerPick && existingCommander && filteredCommanders.length === 0 && (
-              <p className="col-span-2 text-xs italic text-zinc-600">
-                No legal partners for {existingCommander.name} in the list.
-              </p>
+            {commandersQuery.error && !commandersQuery.data && (
+              <p className="col-span-2 text-xs text-red-400">{failedLine("The commander list", commandersQuery.error)}</p>
             )}
             {filteredCommanders.map((card) => {
               const decks = card.deck_count ?? 0;
@@ -372,8 +371,10 @@ export function SearchPanel({ onAdd }: { onAdd: (card: Card) => void }) {
                 </div>
               );
             })}
-            {!commandersQuery.isLoading && filteredCommanders.length === 0 && (
-              <p className="col-span-2 text-xs text-zinc-600">No commanders found.</p>
+            {commandersQuery.data && filteredCommanders.length === 0 && (
+              <p className="col-span-2 text-xs text-zinc-600">
+                {partnerFor ? `No legal partners for ${existingCommander?.name} in the list.` : "No commanders found."}
+              </p>
             )}
           </div>
         </>

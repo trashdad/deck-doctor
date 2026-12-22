@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { Card } from "@/lib/types";
+import { useDesktop } from "@/components/workbench/useDesktop";
 import { canHavePartner } from "@/lib/partners";
 import { zoneIdentity } from "@/lib/commander";
 import { useUI } from "@/store/ui";
@@ -87,6 +88,8 @@ function CommanderCard({ card, onRemove }: { card: Card; onRemove: () => void })
 export function CommanderStrip({ commanders, onRemove, controls }: Props) {
   const setSearchTab = useUI((s) => s.setSearchTab);
   const setPartnerPick = useUI((s) => s.setPartnerPick);
+  const setMobileFindOpen = useUI((s) => s.setMobileFindOpen);
+  const desktop = useDesktop();
   // Only offer a partner when the lone commander actually has a partner ability.
   const canPartner = commanders.length === 1 && canHavePartner(commanders[0]);
 
@@ -123,6 +126,7 @@ export function CommanderStrip({ commanders, onRemove, controls }: Props) {
               onClick={() => {
                 setPartnerPick(true);
                 setSearchTab("commanders");
+                if (!desktop) setMobileFindOpen(true); // below 1024 px the list is behind "Find"
               }}
               data-testid="add-partner"
               title="Add a valid partner commander"

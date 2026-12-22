@@ -171,7 +171,7 @@ export function SemanticFinder() {
       {/* Panel */}
       <div
         ref={panelRef}
-        className="fixed right-0 top-0 z-[95] flex h-full w-[420px] flex-col
+        className="fixed right-0 top-0 z-[95] flex h-full w-[420px] max-w-full flex-col
                    border-l border-accent/30 bg-ink/90 shadow-neon backdrop-blur-md"
       >
         {/* Header */}

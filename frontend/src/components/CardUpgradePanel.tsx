@@ -100,7 +100,7 @@ export function CardUpgradePanel() {
       <div className="fixed inset-0 z-[120] bg-black/40" onClick={close} />
 
       <div
-        className="fixed right-0 top-0 z-[125] flex h-screen w-[460px] flex-col
+        className="fixed right-0 top-0 z-[125] flex h-screen w-[460px] max-w-full flex-col
                    border-l border-accent/30 bg-ink/90 shadow-neon backdrop-blur-md"
         data-testid="upgrade-panel"
       >

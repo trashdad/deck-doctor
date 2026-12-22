@@ -194,7 +194,7 @@ export function TemplatePanel() {
     <>
       <div className="fixed inset-0 z-[120] bg-black/50" onClick={closePanel} />
       <div
-        className="fixed right-0 top-0 z-[125] flex h-screen w-[560px] flex-col border-l border-accent/30
+        className="fixed right-0 top-0 z-[125] flex h-screen w-[560px] max-w-full flex-col border-l border-accent/30
                    bg-ink/90 shadow-neon backdrop-blur-md"
         data-testid="template-panel"
         style={{
