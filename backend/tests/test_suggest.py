@@ -306,3 +306,31 @@ def test_recommend_without_a_page_labels_core_as_color_staples():
     for s in body["core"]:
         assert s["reasons"][0]["signal"] == "staple"
         assert "generic fallback" in s["reasons"][0]["detail"]
+
+
+def test_entries_that_raise_the_bracket_floor_say_so():
+    """Disclosure only: raises_floor_to and floor_reason agree with app/brackets.py for
+    every entry of every list, and a Game Changer in core carries them."""
+    from app import brackets
+    from app.suggest import recommend
+    cmd = _id("The Ur-Dragon")
+    edh = store.edhrec_for(cmd)
+    gcs = [c for c in edh if brackets.is_game_changer(store, c) and edh[c][1] > 0
+           and not _front_is_land(store.get(c))]
+    assert gcs, "expected a Game Changer on The Ur-Dragon's page"
+    best = max(gcs, key=lambda c: edh[c][1])
+    rank = sum(1 for c, (_s, inc) in edh.items() if inc > edh[best][1])
+    body = recommend(store, cmd, [], limit=rank + 40, core_limit=rank + 20, explain=True)
+    facts = brackets.deck_facts(store, [], [cmd])
+    for section in ("suggestions", "core", "fits", "lands"):
+        for s in body[section]:
+            effect = brackets.add_effect(store, facts, s["card"]["id"])
+            want = effect.floor_after if effect.floor_after > facts.floor else None
+            assert s["raises_floor_to"] == want, s["card"]["name"]
+            assert (s["floor_reason"] is None) == (want is None)
+    note = next(s for s in body["core"] if s["card"]["id"] == best)
+    assert note["raises_floor_to"] >= 3                 # 4 if it is also fast mana
+    assert "Game Changer" in note["floor_reason"]
+    api = _recommend(cmd, limit=12).json()
+    assert all("raises_floor_to" in s and "floor_reason" in s
+               for k in ("suggestions", "core", "fits", "lands") for s in api[k])

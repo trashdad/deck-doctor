@@ -49,6 +49,7 @@ export function SuggestTab({ commander, tier, suggestions, onAdd, loading, error
       primaryLabel="+"
       primaryTitle="Add to deck"
       onPrimary={() => onAdd(s.card)}
+      floorNote={s.raises_floor_to ? { to: s.raises_floor_to, reason: s.floor_reason ?? "" } : undefined}
     />
   );
 

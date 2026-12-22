@@ -270,7 +270,7 @@ def _signals(store: Store, commander_id: str, deck_ids: list[str],
             "asserted": True, "kind": "spellbook", "members": source["members"],
             "produces": source["produces"], "engine_id": source["combo_id"]}
     return {"command": command, "ci": ci, "deck_set": deck_set, "n": len(members),
-            "edh": edh, "acc": acc}
+            "edh": edh, "acc": acc, "facts": facts}
 
 
 def pop_discount(freq: int | float, top: int | float, power: float = FITS_POP_POWER) -> float:
@@ -396,8 +396,22 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
         staple_fill = _staple_fill(store, ci, deck_set | have, limit - len(scored), ceiling,
                                    ask=limit * 3)
 
+    # Disclosure, not ranking: an entry that would raise the deck's bracket floor says to
+    # what and why (brackets.add_effect on the facts _signals computed, once per card).
+    facts, floor_notes = sig["facts"], {}
+
+    def floor_note(cid: str) -> dict:
+        if cid not in floor_notes:
+            effect = brackets.add_effect(store, facts, cid)
+            raises = effect.floor_after > facts.floor
+            floor_notes[cid] = {
+                "raises_floor_to": effect.floor_after if raises else None,
+                "floor_reason": brackets.raise_note(store, facts, effect) if raises else None}
+        return floor_notes[cid]
+
     def entry(score: float, cid: str, reasons: list) -> dict:
-        return {"card": store.get(cid), "score": round(score, 6), "reasons": reasons}
+        return {"card": store.get(cid), "score": round(score, 6), "reasons": reasons,
+                **floor_note(cid)}
 
     suggestions = [entry(score, cid, _reasons(store, a, n, cmd_name) if explain else [])
                    for score, cid, a in scored]

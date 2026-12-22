@@ -58,6 +58,9 @@ export interface Suggestion {
   card: Card;
   score: number;
   reasons: Reason[];
+  /** Adding the card would raise the deck's bracket floor to this (absent: older back end). */
+  raises_floor_to?: number | null;
+  floor_reason?: string | null;
 }
 
 export interface SuggestionResponse {

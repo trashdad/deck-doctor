@@ -36,6 +36,8 @@ export interface RailRowProps {
   sentence?: string;
   /** to_100 row that drops a role below its template quota. */
   breaksQuota?: boolean;
+  /** Adding the card would raise the deck's bracket floor: the new floor and why. */
+  floorNote?: { to: number; reason: string };
 }
 
 /**
@@ -58,6 +60,7 @@ export function RailRow({
   note,
   sentence,
   breaksQuota,
+  floorNote,
 }: RailRowProps) {
   const [why, setWhy] = useState(false);
   const hue = role ? ROLE_HUE[role] : "#a1a1aa";
@@ -94,6 +97,7 @@ export function RailRow({
                 {role ?? "UNKNOWN"}
               </span>
               {quotaNote && <span className="text-[11px] text-zinc-400">{quotaNote}</span>}
+              {floorNote && <FloorChip {...floorNote} />}
             </p>
           </div>
           <button
@@ -205,5 +209,19 @@ function EvidenceSentence({
         </ul>
       )}
     </div>
+  );
+}
+
+/** Small label: adding this card raises the deck's bracket floor (the reason on hover). */
+export function FloorChip({ to, reason }: { to: number; reason: string }) {
+  return (
+    <span
+      data-testid="floor-chip"
+      title={reason}
+      aria-label={reason}
+      className="inline-flex h-[18px] items-center rounded border border-amber-400/60 bg-amber-400/10 px-1.5 text-[11px] font-semibold text-amber-300"
+    >
+      Bracket {to}+
+    </span>
   );
 }

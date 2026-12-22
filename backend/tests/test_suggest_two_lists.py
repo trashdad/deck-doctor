@@ -90,8 +90,12 @@ def old_requests():
 
 @pytest.mark.parametrize("page,limit,explain", old_requests())
 def test_suggestions_are_byte_for_byte_what_they_were(page, limit, explain):
+    """Apart from the bracket-floor note every entry gained after (raises_floor_to,
+    floor_reason: both None here, where no card raises the floor)."""
     store = lists_store() if page == "page" else lists_store(edh={})
     got = recommend(store, CMD, DECK, limit=limit, explain=explain)["suggestions"]
+    assert all(e.pop("raises_floor_to") is None and e.pop("floor_reason") is None
+               for e in got)
     want = OLD_SUGGESTIONS[f"{page}|{limit}|{explain}"]
     assert json.dumps(got, sort_keys=True) == json.dumps(want, sort_keys=True)
 
@@ -314,3 +318,84 @@ def test_core_keeps_a_combo_reason_that_suggestions_stripped():
     assert [c for c in pieces if bonus_reason(sugg[c]) is None] == ["Piece 3", "Piece 4"]
     assert all(bonus_reason(core[c])["value"] == SPELLBOOK_BONUS for c in pieces)
     assert all(core[c]["reasons"][0]["signal"] == "edhrec_inclusion" for c in pieces)
+
+
+# ---- disclosure: an entry that would raise the deck's bracket floor says so ------------
+# Game Changers and Permanent Fast Mana by the rules file's dated list (these stand-in
+# cards carry no game_changer field): Cyclonic Rift is a Game Changer, Ancient Tomb and
+# Chrome Mox are Game Changers and Permanent Fast Mana. The deck has none: floor 1.
+FLOOR_FIELDS = ("raises_floor_to", "floor_reason")
+
+
+def floor_store():
+    edh = {**lists_store()._edh, "Cyclonic Rift": (0.0, 0.6), "Ancient Tomb": (0.0, 0.5),
+           FAST_MANA: (0.1, 0.3), "Pair Piece": (0.2, 0.0)}
+    store = lists_store(edh=edh, types={"Tower": "Land", "Arbor": "Land Creature — Forest Dryad",
+                                        "Outpost": "Land", "Ancient Tomb": "Land"})
+    store._spellbook.append(combo("pair", ["Have", "Pair Piece"]))
+    return store
+
+
+def floor_requests():
+    return [(12, None, True), (6, 2, False), (40, 10, True)]
+
+
+def strip_floor(res):
+    return {k: ([{f: v for f, v in e.items() if f not in FLOOR_FIELDS} for e in v]
+                 if isinstance(v, list) else v) for k, v in res.items()}
+
+
+SECTIONS_BEFORE = json.loads((Path(__file__).parent / "fixtures" /
+                              "sections_before_floor_notes.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("limit,core_limit,explain", floor_requests())
+def test_the_floor_note_changes_no_order_score_or_reason(limit, core_limit, explain):
+    """Recorded before the note existed (d88dd9e): every section, stripped of the note,
+    is what it was."""
+    res = recommend(floor_store(), CMD, DECK, limit=limit, core_limit=core_limit,
+                    explain=explain)
+    for section in ("suggestions", "core", "fits", "lands"):
+        assert all(set(FLOOR_FIELDS) <= set(e) for e in res[section]), section
+    want = SECTIONS_BEFORE[f"{limit}|{core_limit}|{explain}"]
+    assert json.dumps(strip_floor(res), sort_keys=True) == json.dumps(want, sort_keys=True)
+
+
+def notes(res):
+    return {e["card"]["id"]: (e["raises_floor_to"], e["floor_reason"])
+            for section in ("suggestions", "core", "fits", "lands") for e in res[section]}
+
+
+def test_a_game_changer_says_it_raises_the_floor():
+    res = recommend(floor_store(), CMD, DECK, limit=12)
+    assert "Cyclonic Rift" in ids(res["core"])
+    assert notes(res)["Cyclonic Rift"] == (
+        3, "Game Changer: the deck would then fit Bracket 3 or higher")
+
+
+def test_fast_mana_says_both_and_a_land_carries_it_too():
+    res = recommend(floor_store(), CMD, DECK, limit=12)
+    assert "Ancient Tomb" in ids(res["lands"]) and FAST_MANA in ids(res["core"])
+    for cid in ("Ancient Tomb", FAST_MANA):
+        assert notes(res)[cid] == (
+            4, "Permanent Fast Mana, Game Changer: the deck would then fit Bracket 4 or higher")
+
+
+def test_a_two_card_completion_names_the_other_card():
+    res = recommend(floor_store(), CMD, DECK, limit=12)
+    assert "Pair Piece" in ids(res["fits"])
+    assert notes(res)["Pair Piece"] == (
+        4, "completes a two-card combo with Have: the deck would then fit Bracket 4 or higher")
+
+
+def test_cards_that_raise_nothing_carry_none():
+    got = notes(recommend(floor_store(), CMD, DECK, limit=12))
+    for cid in ("Staple A", "Niche", "Tower", "Piece"):       # Piece completes a three-card one
+        assert got[cid] == (None, None), cid
+
+
+def test_a_deck_already_at_the_floor_is_told_nothing():
+    """A Game Changer in a deck that already fits Bracket 4 (Chrome Mox) raises nothing."""
+    res = recommend(floor_store(), CMD, [*DECK, FAST_MANA], limit=12)
+    assert notes(res)["Cyclonic Rift"] == (None, None)
+    assert notes(res)["Pair Piece"] == (None, None)

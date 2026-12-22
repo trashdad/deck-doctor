@@ -9,6 +9,7 @@ import type { Card, DeckEntry, Reason, Suggestion } from "@/lib/types";
 import { suggestionSections } from "@/lib/suggestSections";
 import { ReasonLine } from "./reason/ReasonLine";
 import { formatSignal } from "@/lib/formatSignal";
+import { FloorChip } from "./workbench/rail/RailRow";
 
 const TIER_STYLE: Record<string, { label: string; cls: string }> = {
   edhrec: { label: "EDHREC", cls: "border border-accent/50 bg-accent/10 text-accent" },
@@ -121,6 +122,11 @@ export function SuggestionsPanel({
               {s.score.toFixed(2)}
             </span>
           </div>
+          {s.raises_floor_to ? (
+            <div className="mt-0.5">
+              <FloorChip to={s.raises_floor_to} reason={s.floor_reason ?? ""} />
+            </div>
+          ) : null}
           <div className="mt-0.5 h-1 w-full overflow-hidden rounded bg-panel2/60">
             <div
               className="h-full rounded bg-gradient-to-r from-cyan to-magenta"

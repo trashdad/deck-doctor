@@ -329,3 +329,25 @@ def violations(effect: AddEffect, target: int) -> list[str]:
     if effect.completes_two_card and not row["two_card_combos"]:
         out.append(f"completes a two-card combo, which Bracket {target} does not allow")
     return out
+
+
+def raise_note(store, facts: DeckFacts, effect: AddEffect) -> str | None:
+    """Why adding this card raises the deck's bracket floor, in a few words (for a
+    suggestion's label), or None when it does not. Names only the limits of the deck's
+    current floor that the card itself pushes past, as violations() does."""
+    if effect.floor_after <= facts.floor:
+        return None
+    row = limits(facts.floor)
+    why = []
+    if effect.fast_mana and not _within(effect.counts["fast_mana"], row["fast_mana"]):
+        why.append("Permanent Fast Mana")
+    if effect.game_changer and not _within(effect.counts["game_changers"],
+                                           row["game_changers"]):
+        why.append("Game Changer")
+    if effect.completes_two_card and not row["two_card_combos"]:
+        others = sorted({(store.get(m) or {}).get("name", m)
+                         for combo in effect.completes_two_card for m in combo["members"]
+                         if m != effect.card_id})
+        why.append("completes a two-card combo with " + " or ".join(others))
+    head = f"{', '.join(why)}: the deck" if why else "The deck"
+    return f"{head} would then fit Bracket {effect.floor_after} or higher"

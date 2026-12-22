@@ -73,6 +73,11 @@ class Suggestion(BaseModel):
     card: Card
     score: float
     reasons: list[Reason] = []
+    # Set when adding the card would raise the deck's bracket floor (app/brackets.py):
+    # the new floor and why, e.g. "Game Changer: the deck would then fit Bracket 3 or
+    # higher". None otherwise, and from a back end that predates the note.
+    raises_floor_to: int | None = None
+    floor_reason: str | None = None
 
 
 class SuggestionResponse(BaseModel):
