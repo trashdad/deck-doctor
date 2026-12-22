@@ -57,17 +57,22 @@ def _unit(x) -> float:
 LIFT_K = 0.25
 
 # Commander banlist (cards.json carries no legalities). Extensible static set.
+# Gameplay bans only (ante, Conspiracy and the cards banned in every format are
+# filtered upstream by prep_cards' legality check). Checked against Scryfall
+# (`banned:commander`) on 2026-12-22, after the early-December 2026 change: Biorhythm,
+# Griselbrand, Lutri (still banned as a companion), Sway of the Stars and Sylvan
+# Primordial are legal again.
 BANLIST = frozenset({
-    "Ancestral Recall", "Balance", "Biorhythm", "Black Lotus", "Channel",
+    "Ancestral Recall", "Balance", "Black Lotus", "Channel",
     "Chaos Orb", "Dockside Extortionist", "Emrakul, the Aeons Torn",
     "Erayo, Soratami Ascendant", "Falling Star", "Fastbond", "Flash",
-    "Golos, Tireless Pilgrim", "Griselbrand", "Hullbreacher",
+    "Golos, Tireless Pilgrim", "Hullbreacher",
     "Iona, Shield of Emeria", "Jeweled Lotus", "Karakas", "Leovold, Emissary of Trest",
-    "Library of Alexandria", "Limited Resources", "Lutri, the Spellchaser",
+    "Library of Alexandria", "Limited Resources",
     "Mana Crypt", "Mox Emerald", "Mox Jet", "Mox Pearl", "Mox Ruby", "Mox Sapphire",
     "Nadu, Winged Wisdom", "Paradox Engine", "Primeval Titan", "Prophet of Kruphix",
     "Recurring Nightmare", "Rofellos, Llanowar Emissary", "Shahrazad",
-    "Sundering Titan", "Sway of the Stars", "Sylvan Primordial", "Time Vault",
+    "Sundering Titan", "Time Vault",
     "Time Walk", "Tinker", "Tolarian Academy", "Trade Secrets", "Upheaval",
     "Yawgmoth's Bargain",
 })

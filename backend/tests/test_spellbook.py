@@ -101,7 +101,7 @@ def test_deck_combos_near_respects_commander_identity(fx):
 
 
 def test_deck_combos_near_skips_banned_missing_piece(fx, monkeypatch):
-    # Real-data regression: Sway of the Stars (banned) was offered as a missing piece.
+    # Real-data regression: Sway of the Stars (banned until Dec 2026) was offered as a missing piece.
     monkeypatch.setattr("app.suggest.BANLIST", frozenset({"Llanowar Elves"}))
     b = fx["members"]["b_members"]
     ur = fx["store"]._name_to_id["the ur-dragon"]
