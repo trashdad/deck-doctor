@@ -18,7 +18,7 @@ export interface DeckHeaderProps {
   curve: { cmc: number; count: number }[];
   bracket: BracketVitalData | null;
   /** The /deck/analyze request failed. */
-  bracketError?: boolean;
+  bracketError?: Error | null;
   onOpenCuts: (n: number) => void;
   onOpenComplete: () => void;
   onJumpToLane: (zone: Zone) => void;

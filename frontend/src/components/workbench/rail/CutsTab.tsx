@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Card } from "@/lib/types";
 import { matchingZones } from "@/lib/functions";
+import { failedLine } from "@/lib/requestError";
 import { CardSurface } from "@/components/card/CardSurface";
 import { type CutRow, cutQuotaNote, cutReasonSentence, cutReasons, cutRoleZone } from "@/lib/cuts";
 import { RailRow } from "./RailRow";
@@ -22,7 +23,7 @@ export interface CutsTabProps {
   overBy?: number | null;
   shortfall?: number | null;
   loading?: boolean;
-  error?: boolean;
+  error?: Error | null;
 }
 
 /** Cuts tab (§4.5): to_100 rows, quota warning, cut-all. */
@@ -139,7 +140,7 @@ export function CutsTab({
         </p>
       )}
       {error && candidates.length === 0 ? (
-        <EmptyState>The cuts request failed.</EmptyState>
+        <EmptyState>{failedLine("The cuts request", error)}</EmptyState>
       ) : loading && candidates.length === 0 ? (
         <p className="px-3 py-4 text-[13px] text-zinc-400">Ranking cuts…</p>
       ) : candidates.length === 0 ? (

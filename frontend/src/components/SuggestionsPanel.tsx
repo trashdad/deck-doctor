@@ -9,6 +9,7 @@ import type { Card, DeckEntry, Reason, Suggestion } from "@/lib/types";
 import { suggestionSections } from "@/lib/suggestSections";
 import { ReasonLine } from "./reason/ReasonLine";
 import { formatSignal } from "@/lib/formatSignal";
+import { failedLine } from "@/lib/requestError";
 import { FloorChip } from "./workbench/rail/RailRow";
 
 const TIER_STYLE: Record<string, { label: string; cls: string }> = {
@@ -213,7 +214,7 @@ export function SuggestionsPanel({
 
           {commander && error != null && (
             <p className="px-4 py-10 text-center text-xs text-red-400">
-              Failed to fetch suggestions.
+              {failedLine("The suggestions request", error)}
             </p>
           )}
 

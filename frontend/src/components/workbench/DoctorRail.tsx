@@ -30,7 +30,7 @@ export interface DoctorRailProps {
     suggestions: Suggestion[];
     sections?: SuggestionSection[] | null;
     loading?: boolean;
-    error?: boolean;
+    error?: Error | null;
   };
   cuts: {
     target: number;
@@ -40,19 +40,19 @@ export interface DoctorRailProps {
     overBy?: number | null;
     shortfall?: number | null;
     loading?: boolean;
-    error?: boolean;
+    error?: Error | null;
     onCutAll?: (cards: Card[]) => void;
   };
   /** Omit → Pivot tab shows that no scores were requested. */
   pivot?: {
     data?: PivotResponse | null;
     loading?: boolean;
-    error?: boolean;
+    error?: Error | null;
     includeAll?: boolean;
     onIncludeAll?: (value: boolean) => void;
   };
   /** Omit → Combos tab shows its skeleton. */
-  combos?: { data?: DeckCombos; loading?: boolean; error?: boolean };
+  combos?: { data?: DeckCombos; loading?: boolean; error?: Error | null };
   /** Open a card in the explorer (Combos chips, Tune-up thumbnails — review F-19). */
   onOpenCard?: (card: Card) => void;
   /** Omit → Tune-up tab shows its skeleton. */

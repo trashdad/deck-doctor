@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import type { Card } from "@/lib/types";
 import { formatSignal } from "@/lib/formatSignal";
 import { zoneColors } from "@/lib/commander";
+import { failedLine } from "@/lib/requestError";
 import type { PivotCandidate, PivotEvidence, PivotMetrics, PivotResponse } from "@/lib/pivot";
 import { CardSurface } from "@/components/card/CardSurface";
 import { CardInteractive } from "@/components/card/CardInteractive";
@@ -15,7 +16,7 @@ export interface PivotTabProps {
   active?: boolean;
   data?: PivotResponse | null;
   loading?: boolean;
-  error?: boolean;
+  error?: Error | null;
   includeAll?: boolean;
   onIncludeAll?: (value: boolean) => void;
 }
@@ -181,7 +182,7 @@ export function PivotTab({ commander, active, data, loading, error, includeAll =
 
   let body: ReactNode;
   if (error && data == null) {
-    body = <EmptyState>The pivot request failed.</EmptyState>;
+    body = <EmptyState>{failedLine("The pivot request", error)}</EmptyState>;
   } else if (data == null) {
     body = (
       <p className="px-3 py-4 text-[13px] text-zinc-400">

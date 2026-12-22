@@ -10,6 +10,7 @@
  */
 import type { Card, Cut, DeckEntry, Reason } from "./types";
 import type { Zone } from "./zones";
+import { requestError } from "./requestError";
 
 const BASE_PATH =
   process.env.NEXT_PUBLIC_BASE_PATH === ""
@@ -94,7 +95,7 @@ export async function postCutsTo100(
     }),
     credentials: "include",
   });
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  if (!res.ok) throw await requestError(res);
   return res.json() as Promise<CutsTo100Response>;
 }
 

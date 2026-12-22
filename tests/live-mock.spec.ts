@@ -1048,6 +1048,81 @@ test.describe("Review triage 2026-11-24 (mocked backend)", () => {
     await expect(page.locator('[data-testid="combos-panel"]')).toContainText(/failed/i);
   });
 
+  test("RE1 a refused request shows the server's sentence, in every tab and panel that sends the deck", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "desktop composition");
+    const sentence = "deck has 301 cards; at most 300 allowed";
+    const refuse = (route: import("@playwright/test").Route) =>
+      route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ detail: sentence }) });
+    const before = (p: Page) => p.route(new RegExp(`${API_PREFIX}/deck/[a-z-]+(\\?.*)?$`), refuse);
+    const over100 = seededDeckState();
+    over100.state.basics[FX.basic.id].quantity = 99;
+    await gotoDeck(page, { workbench: true, state: over100, before });
+    await expect(page.locator('[data-testid="suggest-panel"]')).toContainText(`The suggestions request failed: ${sentence}.`);
+    await expect(page.locator('[data-testid="bracket-vital"] [title]', { hasText: "analysis failed" })).toHaveAttribute("title", new RegExp(sentence));
+    for (const [tab, panel] of [["cuts", "cuts-panel"], ["tuneup", "tuneup-panel"], ["combos", "combos-panel"]]) {
+      await page.locator(`[data-testid="rail-tabs"] [data-tab="${tab}"]`).click();
+      await expect(page.locator(`[data-testid="${panel}"]`)).toContainText(`failed: ${sentence}.`);
+    }
+    await page.locator('[data-testid="rail-tabs"] [data-tab="pivot"]').click();
+    await expect(page.locator('[data-testid="doctor-rail"]')).toContainText(`The pivot request failed: ${sentence}.`);
+
+    await gotoDeck(page, { before });
+    for (const open of ["open-suggestions", "open-combos", "open-sweep"]) {
+      await page.locator(`[data-testid="${open}"]`).click();
+      await expect(page.getByText(`failed: ${sentence}.`)).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByText(`failed: ${sentence}.`)).toHaveCount(0);
+    }
+  });
+
+  test("RE2 Deck Doctor's buttons say why nothing happened, and a later success clears it", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "desktop composition");
+    const sentence = "Raised by Giants cannot be your commander";
+    let refuse = true;
+    await gotoDeck(page, {
+      before: async (p) => {
+        for (const path of ["/deck/complete", "/deck/lands", "/deck/cuts"]) {
+          await p.route(`**${API_PREFIX}${path}**`, (route) =>
+            refuse
+              ? route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ detail: sentence }) })
+              : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ added: [], final_size: 100, cuts: [] }) }));
+        }
+      },
+    });
+    await page.locator('[data-testid="open-doctor"]').click();
+    const panel = page.locator('[data-testid="doctor-panel"]');
+    await panel.locator('[data-testid="doctor-complete"]').click();
+    await expect(panel.locator('[role="alert"]')).toHaveText(`Completing the deck failed: ${sentence}.`);
+    await panel.getByRole("button", { name: "Lands", exact: true }).click();
+    await expect(panel.locator('[role="alert"]')).toHaveCount(0);
+    await panel.locator('[data-testid="doctor-fill-lands"]').click();
+    await expect(panel.locator('[role="alert"]')).toHaveText(`Filling the lands failed: ${sentence}.`);
+    await panel.getByRole("button", { name: "Cuts", exact: true }).click();
+    await panel.locator('[data-testid="doctor-cuts"]').click();
+    await expect(panel.locator('[role="alert"]')).toHaveText(`The cuts request failed: ${sentence}.`);
+    refuse = false;
+    await panel.locator('[data-testid="doctor-cuts"]').click();
+    await expect(panel).toContainText("Nothing obvious to cut.");
+    await expect(panel.locator('[role="alert"]')).toHaveCount(0);
+  });
+
+  test("RE3 no sentence from the server (a proxy's page, a list of field errors): the plain line", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "desktop composition");
+    await gotoDeck(page, {
+      workbench: true,
+      before: async (p) => {
+        await p.route(`**${API_PREFIX}/deck/recommend**`, (route) =>
+          route.fulfill({ status: 502, contentType: "text/html", body: "<html><h1>502 Bad Gateway</h1></html>" }));
+        await p.route(`**${API_PREFIX}/deck/combos**`, (route) =>
+          route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ detail: [{ loc: ["body", "cards"], msg: "Field required" }] }) }));
+      },
+    });
+    await expect(page.locator('[data-testid="suggest-panel"]')).toContainText("The suggestions request failed.");
+    await expect(page.locator('[data-testid="suggest-panel"]')).not.toContainText("502");
+    await page.locator('[data-testid="rail-tabs"] [data-tab="combos"]').click();
+    await expect(page.locator('[data-testid="combos-panel"]')).toHaveText("The combos request failed.");
+  });
+
   test("F-15 Delete on a focused board card moves focus to a neighbour, not <body>", async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), "keyboard path");
     await gotoDeck(page);

@@ -272,7 +272,7 @@ export function WorkbenchLive({ children }: { children?: ReactNode }) {
     <DoctorRail
       commander={commander}
       count={count}
-      suggest={{ tier: suggest.data?.tier ?? null, suggestions, sections: suggestSections, loading: suggest.isFetching, error: suggest.isError }}
+      suggest={{ tier: suggest.data?.tier ?? null, suggestions, sections: suggestSections, loading: suggest.isFetching, error: suggest.error }}
       cuts={{
         target: cutTarget,
         candidates,
@@ -280,22 +280,22 @@ export function WorkbenchLive({ children }: { children?: ReactNode }) {
         overBy: cuts.data ? (typeof cuts.data.over_by === "number" ? cuts.data.over_by : null) : undefined,
         shortfall: cuts.data ? (typeof cuts.data.shortfall === "number" ? cuts.data.shortfall : null) : undefined,
         loading: cuts.isLoading,
-        error: cuts.isError,
+        error: cuts.error,
         onCutAll: cutAll,
       }}
       pivot={{
         data: pivot.data ?? null,
         loading: pivot.isLoading,
-        error: pivot.isError,
+        error: pivot.error,
         includeAll: pivotIncludeAll,
         onIncludeAll: setPivotIncludeAll,
       }}
-      combos={{ data: combos.data, loading: combos.isFetching, error: combos.isError }}
+      combos={{ data: combos.data, loading: combos.isFetching, error: combos.error }}
       tuneUp={{
         hasCommander: commanderId != null,
         data: sweepData,
         loading: sweep.isFetching,
-        error: sweep.error != null,
+        error: sweep.error,
         onSwap: swap,
       }}
       onAdd={add}
@@ -318,7 +318,7 @@ export function WorkbenchLive({ children }: { children?: ReactNode }) {
           ledger={ledger}
           curve={curve}
           bracket={bracket}
-          bracketError={analysis.isError}
+          bracketError={analysis.error}
           templateName={templateName}
           onOpenTemplate={openTemplatePanel}
           onOpenCuts={(n) => {

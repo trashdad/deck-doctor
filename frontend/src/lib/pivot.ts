@@ -10,6 +10,7 @@
  * the shared client; BASE mirrors api.ts (path-hosted at /deck-doctor).
  */
 import type { Card, DeckEntry } from "./types";
+import { requestError } from "./requestError";
 
 const BASE_PATH =
   process.env.NEXT_PUBLIC_BASE_PATH === ""
@@ -102,6 +103,6 @@ export async function findCommanderPivots(
     body: JSON.stringify({ cards, commander_id }),
     credentials: "include",
   });
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  if (!res.ok) throw await requestError(res);
   return res.json() as Promise<PivotResponse>;
 }

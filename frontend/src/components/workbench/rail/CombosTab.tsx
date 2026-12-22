@@ -1,6 +1,7 @@
 "use client";
 
 import type { Card, DeckCombos } from "@/lib/types";
+import { failedLine } from "@/lib/requestError";
 import { CombosFooter, CombosLists } from "@/components/combos/CombosLists";
 import { EmptyState } from "./SuggestTab";
 
@@ -9,8 +10,8 @@ export interface CombosTabProps {
   /** `/deck/combos` response (same endpoint DeckCombosPanel uses); undefined = not fetched. */
   data?: DeckCombos;
   loading?: boolean;
-  /** The /deck/combos request failed (review F-09). */
-  error?: boolean;
+  /** Set when the /deck/combos request failed (review F-09); the tab says why. */
+  error?: Error | null;
   onAdd?: (card: Card) => void;
   onOpenCard?: (card: Card) => void;
 }
@@ -35,7 +36,7 @@ export function CombosTab({ hasCommander, data, loading, error, onAdd, onOpenCar
       <EmptyState testid="combos-panel">
         {hasCommander ? (
           error ? (
-            <>The combos request failed.</>
+            <>{failedLine("The combos request", error)}</>
           ) : loading ? (
             <>Checking Commander Spellbook…</>
           ) : (

@@ -1,6 +1,7 @@
 "use client";
 
 import type { Card, UpgradeSweepResponse } from "@/lib/types";
+import { failedLine } from "@/lib/requestError";
 import { ReasonChips } from "@/components/SuggestionsPanel";
 import { GainBadge } from "@/components/CardUpgradePanel";
 import { EmptyState } from "./SuggestTab";
@@ -10,7 +11,7 @@ export interface TuneUpTabProps {
   /** `/deck/upgrade-sweep` response (same endpoint UpgradeSweepPanel uses); undefined = not fetched. */
   data?: UpgradeSweepResponse;
   loading?: boolean;
-  error?: boolean;
+  error?: Error | null;
   onSwap?: (targetId: string, replacement: Card) => void;
   onOpenCard?: (card: Card) => void;
 }
@@ -25,7 +26,7 @@ export function TuneUpTab({ hasCommander, data, loading, error, onSwap, onOpenCa
             No commander → <strong>Pick one</strong> (left) or <strong>paste a list</strong> (Import).
           </>
         ) : error ? (
-          <>Failed to compute the tune-up.</>
+          <>{failedLine("The tune-up request", error)}</>
         ) : loading ? (
           <>Finding your weakest cards…</>
         ) : (

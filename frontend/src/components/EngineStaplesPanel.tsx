@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { themeSuggest } from "@/lib/api";
+import { failedLine } from "@/lib/requestError";
 import { useDeck } from "@/store/deck";
 import { useUI } from "@/store/ui";
 import { CardTile } from "./CardTile";
@@ -114,7 +115,7 @@ export function EngineStaplesPanel() {
 
           {commanderId && error != null && (
             <p className="px-4 py-10 text-center text-xs text-red-400">
-              Failed to fetch staples.
+              {failedLine("The staples request", error)}
             </p>
           )}
 

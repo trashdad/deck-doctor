@@ -24,6 +24,7 @@ import type {
   UpgradeSweepResponse,
 } from "./types";
 import type { User } from "./types";
+import { requestError } from "./requestError";
 
 // Deck Doctor is path-hosted (simmander.app/deck-doctor), so API calls must carry
 // the same prefix: a raw fetch() is NOT basePath-aware. In dev this matches Next's
@@ -40,7 +41,7 @@ const TRACKER_API = "/api"; // simmander.app root — the tracker's shared auth
 
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE}${path}`, { credentials: "include" });
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  if (!res.ok) throw await requestError(res);
   return res.json() as Promise<T>;
 }
 
@@ -51,7 +52,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
     credentials: "include",
   });
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  if (!res.ok) throw await requestError(res);
   return res.json() as Promise<T>;
 }
 
@@ -293,7 +294,7 @@ export function getCard(cardId: string): Promise<Card> {
 // ---- SP6: deck persistence ----
 async function del(path: string): Promise<void> {
   const res = await fetch(`${BASE}${path}`, { method: "DELETE", credentials: "include" });
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  if (!res.ok) throw await requestError(res);
 }
 
 async function put<T>(path: string, body: unknown): Promise<T> {
@@ -303,7 +304,7 @@ async function put<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
     credentials: "include",
   });
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  if (!res.ok) throw await requestError(res);
   return res.json() as Promise<T>;
 }
 
@@ -479,7 +480,7 @@ async function postText(path: string, body: unknown): Promise<string> {
     body: JSON.stringify(body),
     credentials: "include",
   });
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  if (!res.ok) throw await requestError(res);
   return res.text();
 }
 

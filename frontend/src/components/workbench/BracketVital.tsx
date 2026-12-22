@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { BracketFloorDetails } from "@/components/BracketFloorDetails";
 import { Popover } from "@/components/popover/Popover";
 import { fullBracketView, handCheckLines, type BracketView } from "@/lib/bracket";
+import { failedLine } from "@/lib/requestError";
 import { Z } from "@/ui/tokens";
 
 /** The header needs only `floor` and `flags`; the rest comes from `bracketView` (lib/bracket.ts). */
@@ -13,7 +14,7 @@ export interface BracketVitalProps {
   /** null until an analysis has run. */
   bracket: BracketVitalData | null;
   /** The analysis request failed (review F-09): say so instead of "run an analysis". */
-  error?: boolean;
+  error?: Error | null;
   onFlagClick?: (flag: string) => void;
   /** Deck header row 1: flags beyond the second collapse into "+N". The floor and its marks
    * stay whole on one line; the flags follow on it, or on a second line when they would
@@ -167,7 +168,9 @@ export function BracketVital({ bracket, error, onFlagClick, compact, className }
         ].join(" ")}
       >
         {!view && error ? (
-          <span className="truncate text-[11px] text-amber-200">analysis failed</span>
+          <span title={failedLine("The bracket analysis", error)} className="truncate text-[11px] text-amber-200">
+            analysis failed
+          </span>
         ) : !view ? (
           <span className="truncate text-[11px] text-zinc-400">run an analysis to see flags</span>
         ) : flags.length === 0 ? (

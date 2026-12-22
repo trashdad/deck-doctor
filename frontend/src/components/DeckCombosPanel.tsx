@@ -8,6 +8,7 @@ import { useRelationshipStore } from "@/store/relationship";
 import { CardTile } from "./CardTile";
 import { CombosFooter, CombosLists } from "./combos/CombosLists";
 import type { Card, DeckCombos, DeckEntry } from "@/lib/types";
+import { failedLine } from "@/lib/requestError";
 
 const NO_COMBOS: DeckCombos = { complete: [], near: [] };
 
@@ -54,7 +55,7 @@ export function DeckCombosPanel({
   }, [onClose]);
 
   const deckSig = entries.map((e) => e.id).sort().join(",");
-  const { data, isFetching, isError } = useQuery({
+  const { data, isFetching, isError, error } = useQuery({
     queryKey: ["deck-combos", commander?.id ?? null, commandZoneKey(entries), deckSig],
     queryFn: () => postDeckCombos(entries, commander?.id ?? null),
     enabled: isOpen && entries.length > 0,
@@ -92,7 +93,7 @@ export function DeckCombosPanel({
           )}
 
           {isError && !data && (
-            <p className="py-3 text-center text-[11px] text-zinc-500">The combos request failed.</p>
+            <p className="py-3 text-center text-[11px] text-zinc-500">{failedLine("The combos request", error)}</p>
           )}
           {/* Shared with the workbench Combos tab: complete, one card away (with what else
               it needs), still needs another card, the Bracket 4 label. */}

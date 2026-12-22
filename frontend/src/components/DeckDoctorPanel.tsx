@@ -6,6 +6,7 @@ import { useDeck } from "@/store/deck";
 import { ReasonLine } from "./reason/ReasonLine";
 import type { Card, CompletionAdd, Cut, DeckEntry } from "@/lib/types";
 import type { Zone as DeckZone } from "@/lib/zones";
+import { failedLine } from "@/lib/requestError";
 
 type Tab = "complete" | "cuts" | "lands";
 
@@ -52,6 +53,8 @@ export function DeckDoctorPanel({
   const [finalSize, setFinalSize] = useState(0);
   const [cuts, setCuts] = useState<Cut[] | null>(null);
   const [busy, setBusy] = useState(false);
+  // Why the last button press did nothing; shown on that button's tab only.
+  const [failure, setFailure] = useState<{ tab: Tab; line: string } | null>(null);
   // Lands tab state
   const [landPriceCap, setLandPriceCap] = useState<number>(20);
   const [landsAdded, setLandsAdded] = useState<CompletionAdd[] | null>(null);
@@ -67,10 +70,22 @@ export function DeckDoctorPanel({
 
   if (!isOpen) return null;
 
+  /** Run a tab's request: the button waits, and a refusal says why instead of nothing. */
+  async function run(on: Tab, what: string, request: () => Promise<void>) {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await request();
+    } catch (e) {
+      setFailure({ tab: on, line: failedLine(what, e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function runComplete() {
     if (!commander) return;
-    setBusy(true);
-    try {
+    await run("complete", "Completing the deck", async () => {
       const res = await postDeckComplete(entries, commander.id, templateCounts);
       // One click: apply straight to the board (Undo restores).
       for (const a of res.added) {
@@ -84,9 +99,7 @@ export function DeckDoctorPanel({
       }
       setAdded(res.added);
       setFinalSize(res.final_size);
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   function undoComplete() {
@@ -101,8 +114,7 @@ export function DeckDoctorPanel({
 
   async function runFillLands() {
     if (!commander) return;
-    setBusy(true);
-    try {
+    await run("lands", "Filling the lands", async () => {
       const res = await fillLands(entries, commander.id, landPriceCap, templateCounts);
       for (const a of res.added) {
         const isBasic = (a.card.type_line || "").includes("Basic");
@@ -115,9 +127,7 @@ export function DeckDoctorPanel({
       }
       setLandsAdded(res.added);
       setLandsFinalSize(res.final_size);
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   function undoFillLands() {
@@ -132,13 +142,10 @@ export function DeckDoctorPanel({
 
   async function runCuts() {
     if (!commander) return;
-    setBusy(true);
-    try {
+    await run("cuts", "The cuts request", async () => {
       const res = await postDeckCuts(entries, commander.id, 12);
       setCuts(res.cuts);
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   // Group the just-added cards by zone for the summary.
@@ -187,6 +194,11 @@ export function DeckDoctorPanel({
         </div>
 
         <div className="flex-1 overflow-y-auto p-3 scrollbar-thin">
+          {failure?.tab === tab && (
+            <p role="alert" className="mb-3 text-center text-xs text-red-400">
+              {failure.line}
+            </p>
+          )}
           {tab === "complete" && (
             <>
               <button

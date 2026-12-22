@@ -7,6 +7,7 @@ import { useDeck } from "@/store/deck";
 import { useUpgradeStore } from "@/store/upgrade";
 import { useRelationshipStore } from "@/store/relationship";
 import type { DeckEntry } from "@/lib/types";
+import { failedLine } from "@/lib/requestError";
 import { ReasonChips } from "./SuggestionsPanel";
 
 export function GainBadge({ gain }: { gain: number | null }) {
@@ -177,7 +178,7 @@ export function CardUpgradePanel() {
 
           {error != null && (
             <p className="px-4 py-10 text-center text-xs text-red-400">
-              Failed to find upgrades.
+              {failedLine("The upgrade request", error)}
             </p>
           )}
 

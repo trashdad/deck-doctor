@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Card, Suggestion, SuggestionResponse } from "@/lib/types";
 import type { SuggestionSection } from "@/lib/suggestSections";
 import { matchingZones } from "@/lib/functions";
+import { failedLine } from "@/lib/requestError";
 import { CardSurface } from "@/components/card/CardSurface";
 import { RailRow } from "./RailRow";
 
@@ -14,8 +15,8 @@ export interface SuggestTabProps {
   onAdd: (card: Card) => void;
   /** Skeleton: set when the query is in flight. */
   loading?: boolean;
-  /** The /deck/recommend request failed (review F-09). */
-  error?: boolean;
+  /** Set when the /deck/recommend request failed (review F-09); the tab says why. */
+  error?: Error | null;
   /** Core / Fits / Lands (plan F7); null or absent: an older back end, one list. */
   sections?: SuggestionSection[] | null;
 }
@@ -88,7 +89,7 @@ export function SuggestTab({ commander, tier, suggestions, onAdd, loading, error
         </div>
       </div>
       {error && rows.length === 0 ? (
-        <EmptyState>The suggestions request failed.</EmptyState>
+        <EmptyState>{failedLine("The suggestions request", error)}</EmptyState>
       ) : loading && rows.length === 0 ? (
         <p className="px-3 py-4 text-[13px] text-zinc-400">Looking at this deck…</p>
       ) : rows.length === 0 ? (

@@ -7,6 +7,7 @@ import { useDeck } from "@/store/deck";
 import { useSweepStore } from "@/store/sweep";
 import { useRelationshipStore } from "@/store/relationship";
 import type { DeckEntry } from "@/lib/types";
+import { failedLine } from "@/lib/requestError";
 import { ReasonChips } from "./SuggestionsPanel";
 import { GainBadge } from "./CardUpgradePanel";
 
@@ -120,7 +121,7 @@ export function UpgradeSweepPanel() {
           )}
           {error != null && (
             <p className="px-4 py-10 text-center text-xs text-red-400">
-              Failed to compute the tune-up.
+              {failedLine("The tune-up request", error)}
             </p>
           )}
           {data && swaps.length === 0 && !isFetching && (
