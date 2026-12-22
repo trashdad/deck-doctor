@@ -25,10 +25,15 @@ from .store import Store
 # Cards to check by hand. brackets.deck_facts counts card limits only and names extra
 # turns and mass land denial in `not_checked`. These patterns are NOT bracket inputs:
 # they point a person at cards whose rules text reads like one of those two, and never
-# move the floor. Matched on lower-cased rules text; cards worded otherwise are missed.
+# move the floor. Matched on the lower-cased rules text of every face; cards worded
+# otherwise are missed.
 _HAND_CHECK_PATTERNS = {
     "extra turns": (
-        re.compile(r"\btakes? an extra turn\b"),
+        # "Take an extra turn" / "takes two extra turns", but not when only an opponent
+        # takes it ("target opponent takes", Perch Protection's "they take", Emrakul's
+        # "that player takes").
+        re.compile(r"(?<!opponent )(?<!they )(?<!that player )"
+                   r"\btakes? (?:an|two) extra turns?\b"),
     ),
     "mass land denial": (
         # "Destroy all lands." / "Destroy all artifacts, creatures, and lands." /
@@ -37,7 +42,10 @@ _HAND_CHECK_PATTERNS = {
                    r"(?:nonbasic )?lands\b"),
         re.compile(r"\beach player sacrifices (?:all|x|half|two|three|four|five|six|seven)"
                    r" lands\b"),
-        re.compile(r"\bcan't untap more than (?:one|two) lands?\b"),
+        # Every player, not "you" (Mungha Wurm's drawback): Winter Orb, Winter Moon.
+        re.compile(r"\bplayers can't untap more than (?:one|two) (?:nonbasic )?lands?\b"),
+        # Every player's lands stay tapped: Back to Basics, Hokori, Rising Waters.
+        re.compile(r"\b(?:nonbasic )?lands don't untap during their controllers' untap steps\b"),
         re.compile(r"\bnonbasic lands are [a-z]+s\b"),
     ),
 }
@@ -134,14 +142,28 @@ def analyze(store: Store, entries: list[dict], commander_ids=()) -> dict:
         "impact": impact,
         "average_playability": average_playability,
         "score": score,
-        # `bracket` and `bracket_reasons` stay for old clients: the floor and its reasons.
+        # `bracket` and `bracket_reasons` stay for old clients: the floor and the limits it
+        # triggered ([] when none, as before the floor; old clients draw each as a flag).
         "bracket": floor["floor"],
-        "bracket_reasons": floor["reasons"],
+        "bracket_reasons": floor["reasons"] if _triggered(floor) else [],
         "bracket_floor": floor,
-        "bracket_check_by_hand": bracket_hand_checks(cards),
+        "bracket_check_by_hand": bracket_hand_checks(
+            cards + [c for c in (store.get(cid) for cid in commander_ids if cid not in ids) if c]),
         "top_synergies": edges,
         "keepable_hand_pct": keepable,
     }
+
+
+def _triggered(floor: dict) -> bool:
+    """Did the deck trigger a card limit? Old clients draw every `bracket_reasons` entry as
+    a red flag, so the "none found" sentence stays in `bracket_floor.reasons` only."""
+    return bool(floor["game_changers"] or floor["fast_mana"] or floor["two_card_combos"])
+
+
+def _rules_text(card: dict) -> str:
+    """Rules text of every face, lower-cased. A multi-face card's own oracle_text is empty."""
+    faces = [card.get("oracle_text")] + [f.get("oracle_text") for f in card.get("card_faces") or []]
+    return "\n".join(t for t in faces if t).lower()
 
 
 def bracket_hand_checks(cards: list[dict]) -> list[dict]:
@@ -149,7 +171,7 @@ def bracket_hand_checks(cards: list[dict]) -> list[dict]:
     names once each, in deck order. Not a bracket input (see _HAND_CHECK_PATTERNS)."""
     found: dict[str, list[str]] = {}
     for c in cards:
-        text = (c.get("oracle_text") or "").lower()
+        text = _rules_text(c)
         for topic, patterns in _HAND_CHECK_PATTERNS.items():
             names = found.setdefault(topic, [])
             if c.get("name") not in names and any(p.search(text) for p in patterns):

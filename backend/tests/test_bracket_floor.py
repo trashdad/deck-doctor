@@ -52,9 +52,11 @@ def floor_of(names, commander=None):
     """(response, bracket_floor) for `names` plus plain filler cards."""
     body = analyze(list(names) + FILLER, commander)
     floor = body["bracket_floor"]
-    # Old clients read `bracket` and `bracket_reasons`: they are the floor and its reasons.
+    # Old clients read `bracket` and `bracket_reasons`: the floor and the limits it
+    # triggered. They draw every reason as a red flag, so a deck that triggers none gets [].
     assert body["bracket"] == floor["floor"]
-    assert body["bracket_reasons"] == floor["reasons"]
+    triggered = floor["game_changers"] or floor["fast_mana"] or floor["two_card_combos"]
+    assert body["bracket_reasons"] == (floor["reasons"] if triggered else [])
     assert floor["label"] == f"fits the card limits of Bracket {floor['floor']} or higher"
     assert floor["rules"]["effective"] == "2026-12-14"
     return body, floor
@@ -79,6 +81,7 @@ def test_row1_sol_ring_alone_triggers_no_limit():
     assert floor["floor"] == 1 and floor["floor_name"] == "Exhibition"
     assert floor["game_changers"] == [] and floor["fast_mana"] == []
     assert floor["reasons"] == ["no Game Changers and no two-card combos found"]
+    assert body["bracket"] == 1 and body["bracket_reasons"] == []    # as before the floor
     assert body["bracket_check_by_hand"] == []
 
 
@@ -224,9 +227,51 @@ def test_land_denial_wording_on_real_cards(name):
         {"topic": LAND_DENIAL, "cards": [name], "note": HAND_CHECK_NOTES[LAND_DENIAL]}]
 
 
-@pytest.mark.parametrize("name", ["Time Warp", "Temporal Manipulation", "Nexus of Fate"])
+@pytest.mark.parametrize("name", ["Time Warp", "Temporal Manipulation", "Nexus of Fate",
+                                  # "two extra turns"
+                                  "Time Stretch", "Teferi, Master of Time"])
 def test_extra_turn_wording_on_real_cards(name):
     assert [h["cards"] for h in bracket_hand_checks([_card(name)])] == [[name]]
+
+
+@pytest.mark.parametrize("name", [
+    "Winter Moon",        # players can't untap more than one nonbasic land
+    "Back to Basics",     # nonbasic lands don't untap during their controllers' untap steps
+    "Hokori, Dust Drinker", "Rising Waters"])
+def test_untap_lock_wording_on_real_cards(name):
+    assert [(h["topic"], h["cards"]) for h in bracket_hand_checks([_card(name)])] == [
+        (LAND_DENIAL, [name])]
+
+
+@pytest.mark.parametrize("name,topic", [
+    # Each has an empty top-level oracle_text; the words are on a face.
+    ("Boom // Bust", LAND_DENIAL),                              # Bust: destroy all lands
+    ("Twice Upon a Time // Unlikely Meeting", EXTRA_TURNS),
+    ("Ultimecia, Time Sorceress // Ultimecia, Omnipotent", EXTRA_TURNS),
+    ("The Legend of Kuruk // Avatar Kuruk", EXTRA_TURNS)])
+def test_every_face_of_a_multi_face_card_is_read(name, topic):
+    card = _card(name)
+    assert not card.get("oracle_text") and card.get("card_faces")
+    assert [(h["topic"], h["cards"]) for h in bracket_hand_checks([card])] == [(topic, [name])]
+
+
+@pytest.mark.parametrize("name", [
+    "Mungha Wurm",                 # you can't untap more than one land: its controller only
+    "Perch Protection",            # gift: an opponent takes the extra turn
+    "Eon Frolicker",               # target opponent takes an extra turn
+    "Emrakul, the Promised End"])  # that player (the opponent) takes an extra turn
+def test_no_hand_check_for_a_drawback_on_its_controller_or_an_opponents_extra_turn(name):
+    assert bracket_hand_checks([_card(name)]) == []
+
+
+def test_a_commander_sent_only_as_commander_id_is_checked_by_hand():
+    # Medomai the Ageless: "take an extra turn after this one"; not listed in `cards`.
+    r = client.post("/deck/analyze", json={"commander_id": cid("Medomai the Ageless"),
+                                           "cards": [{"id": cid("Sol Ring")}]})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert hand_check(body, EXTRA_TURNS) == ["Medomai the Ageless"]
+    assert body["bracket_floor"]["floor"] == 1       # never a bracket input
 
 
 @pytest.mark.parametrize("name", ["Strip Mine", "Sol Ring", "Thran Dynamo", "Cyclonic Rift",
