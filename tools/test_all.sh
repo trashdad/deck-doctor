@@ -47,7 +47,10 @@ PYT=(-m pytest -q -p no:cacheprovider)
 { run backend        backend  "$PY" "${PYT[@]}"
   run scoring        scoring  "$PY" "${PYT[@]}"; } &
 run card_update      .        "$PY" "${PYT[@]}" tools/card_update/tests &
-run scrape_decklists .        "$PY" "${PYT[@]}" tools/scrape_decklists/tests &
+# These tests wait out real pauses between requests, so they run as two halves.
+SCRAPE=(tools/scrape_decklists/tests/test_*.py); HALF=$(( ${#SCRAPE[@]} / 2 + 1 ))
+run "scrape 1 of 2"  .        "$PY" "${PYT[@]}" "${SCRAPE[@]:0:HALF}" &
+run "scrape 2 of 2"  .        "$PY" "${PYT[@]}" "${SCRAPE[@]:HALF}" &
 run eval             .        "$PY" "${PYT[@]}" tools/eval &
 run typecheck        frontend npx tsc --noEmit &
 if [ $BROWSER = 1 ]; then
