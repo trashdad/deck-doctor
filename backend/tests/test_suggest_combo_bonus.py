@@ -27,8 +27,9 @@ def combo(cid, members, templates=(), commander_only=()):
 class FakeStore:
     """What recommend() and app/brackets.py read from a Store."""
 
-    def __init__(self, edh, combos=(), engines=(), cooc=None):
+    def __init__(self, edh, combos=(), engines=(), cooc=None, extra=()):
         names = {CMD, FAST_MANA} | set(edh) | {m for c in combos for m in c["members"]}
+        names |= set(extra)
         names |= {m for e in engines for m in e["members"]}
         names |= {other for pairs in (cooc or {}).values() for other, _lift, _jac in pairs}
         self._cards = {n: {"id": n, "name": n, "type_line": "Artifact",
@@ -63,12 +64,25 @@ class FakeStore:
         return []
 
 
-def run(store, deck, limit=10):
-    res = recommend(store, CMD, deck, limit=limit, explain=True)
+def run(store, deck, limit=10, commander=CMD, partners=None):
+    res = recommend(store, commander, deck, limit=limit, explain=True, partner_ids=partners)
     return {s["card"]["id"]: s for s in res["suggestions"]}
 
 
-def spellbook_reason(entry):
+def asserted(eid, members):
+    """An `engines` row with asserted_combo = 1: a combo someone named (kind "combo")."""
+    return {"engine_id": eid, "members": list(members), "asserted": True, "kind": "combo",
+            "candidate": False, "score": 1.0}
+
+
+def mined(eid, members, kind="cycle"):
+    """An `engines` row mined from card text (asserted_combo = 0)."""
+    return {"engine_id": eid, "members": list(members), "asserted": False, "kind": kind,
+            "candidate": True, "score": 0.5}
+
+
+def combo_reason(entry):
+    """The reason line of a combo bonus, from Spellbook or from an asserted engines row."""
     return next((r for r in entry["reasons"]
                  if r["signal"] == "engine" and r["detail"].startswith("completes combo")), None)
 
@@ -80,21 +94,21 @@ FILL = {f"Fill {i}": (0.5, 0.0) for i in range(4)}
 def test_two_card_completion_gets_no_bonus_below_bracket_4():
     store = FakeStore({**FILL, "Piece": (0.1, 0.0)}, combos=[combo("pair", ["Have", "Piece"])])
     got = run(store, ["Have"], limit=20)
-    assert "Piece" in got and spellbook_reason(got["Piece"]) is None
+    assert "Piece" in got and combo_reason(got["Piece"]) is None
     assert got["Piece"]["score"] == pytest.approx((1 - INCLUSION_WEIGHT) * WEIGHTS["edh"] * 0.1)
 
 
 def test_two_card_completion_gets_the_bonus_in_a_bracket_4_deck():
     store = FakeStore({**FILL, "Piece": (0.1, 0.0)}, combos=[combo("pair", ["Have", "Piece"])])
     got = run(store, ["Have", FAST_MANA], limit=20)       # fast mana: floor already 4
-    assert spellbook_reason(got["Piece"])["value"] == SPELLBOOK_BONUS
+    assert combo_reason(got["Piece"])["value"] == SPELLBOOK_BONUS
 
 
 def test_three_card_completion_gets_the_bonus_below_bracket_4():
     store = FakeStore({**FILL, "Piece": (0.1, 0.0)},
                       combos=[combo("trio", ["Have", "Also", "Piece"])])
     got = run(store, ["Have", "Also"], limit=20)
-    assert spellbook_reason(got["Piece"])["value"] == SPELLBOOK_BONUS
+    assert combo_reason(got["Piece"])["value"] == SPELLBOOK_BONUS
 
 
 def test_a_card_that_also_closes_a_two_card_combo_gets_no_bonus_below_bracket_4():
@@ -102,7 +116,7 @@ def test_a_card_that_also_closes_a_two_card_combo_gets_no_bonus_below_bracket_4(
                       combos=[combo("trio", ["Have", "Also", "Piece"]),
                               combo("pair", ["Also", "Piece"])])
     got = run(store, ["Have", "Also"], limit=20)
-    assert spellbook_reason(got["Piece"]) is None
+    assert combo_reason(got["Piece"]) is None
 
 
 def test_a_template_slot_gets_no_bonus():
@@ -110,7 +124,7 @@ def test_a_template_slot_gets_no_bonus():
                       combos=[combo("slot", ["Have", "Also", "Piece"],
                                     templates=["Creature with haste"])])
     got = run(store, ["Have", "Also"], limit=20)
-    assert spellbook_reason(got["Piece"]) is None
+    assert combo_reason(got["Piece"]) is None
 
 
 def test_a_must_be_commander_card_in_the_99_gets_no_bonus():
@@ -118,19 +132,19 @@ def test_a_must_be_commander_card_in_the_99_gets_no_bonus():
                       combos=[combo("cmd", ["Other Cmd", "Also", "Piece"],
                                     commander_only=["Other Cmd"])])
     got = run(store, ["Other Cmd", "Also"], limit=20)
-    assert spellbook_reason(got["Piece"]) is None
+    assert combo_reason(got["Piece"]) is None
     with_cmd = FakeStore({**FILL, "Piece": (0.1, 0.0)},
                          combos=[combo("cmd", [CMD, "Also", "Piece"], commander_only=[CMD])])
-    assert spellbook_reason(run(with_cmd, ["Also"], limit=20)["Piece"])["value"] == SPELLBOOK_BONUS
+    assert combo_reason(run(with_cmd, ["Also"], limit=20)["Piece"])["value"] == SPELLBOOK_BONUS
 
 
 def test_mined_engines_keep_their_bonus():
-    engine = {"engine_id": "e1", "members": ["Have", "Piece"], "asserted": True,
-              "kind": "combo", "score": 1.0}
-    store = FakeStore({**FILL, "Piece": (0.1, 0.0)}, engines=[engine])
+    # Rows mined from card text (asserted_combo = 0) are not combos: their bonus has no
+    # bracket rule, so a two-card one keeps it in a Bracket 1 deck.
+    store = FakeStore({**FILL, "Piece": (0.1, 0.0)}, engines=[mined("e1", ["Have", "Piece"])])
     reasons = run(store, ["Have"], limit=20)["Piece"]["reasons"]
-    assert any(r["signal"] == "engine" and r["value"] == suggest.ENGINE_BONUS_ASSERTED
-               for r in reasons)
+    assert {"signal": "engine", "value": suggest.ENGINE_BONUS_CANDIDATE,
+            "detail": "completes cycle engine: Have + Piece"} in reasons
 
 
 def test_an_empty_deck_is_fine():
@@ -147,6 +161,97 @@ def test_deck_facts_is_computed_once_per_request(monkeypatch):
                       combos=[combo(f"t{i}", ["Have", "Also", p]) for i, p in enumerate(pieces)])
     run(store, ["Have", "Also"], limit=20)
     assert len(calls) == 1
+
+
+# ---- asserted engines rows are combos ----------------------------------------------
+# Rows below mirror data/scores.sqlite `engines` rows with asserted_combo = 1 and the
+# Commander Spellbook records of the same id (templates as the importer stores them).
+HULL_SLOT = "Permanent that can be cast using {C}"
+
+
+def test_asserted_two_card_row_gets_no_bonus_below_bracket_4():
+    # Review input 1: Exquisite Blood in a Bracket 1 deck, then Sanguine Bond. Spellbook
+    # 690-3966 and the hand-made row with the same two cards both name the pair.
+    pair = ["Exquisite Blood", "Sanguine Bond"]
+    store = FakeStore({**FILL, "Sanguine Bond": (0.1, 0.0)},
+                      combos=[combo("690-3966", pair)],
+                      engines=[asserted("690-3966", pair),
+                               asserted("2cba9d69+48a3356c", pair)],
+                      extra=["Kenrith, the Returned King"])
+    got = run(store, ["Exquisite Blood"], limit=20, commander="Kenrith, the Returned King")
+    assert combo_reason(got["Sanguine Bond"]) is None
+    assert got["Sanguine Bond"]["score"] == pytest.approx(
+        (1 - INCLUSION_WEIGHT) * WEIGHTS["edh"] * 0.1)
+
+
+def test_asserted_row_with_the_commander_gets_no_bonus_below_bracket_4():
+    # Review input 2: Niv-Mizzet, Parun leads; the deck has Sol Ring; Curiosity would
+    # make the two-card combo 1089-2353.
+    pair = ["Niv-Mizzet, Parun", "Curiosity"]
+    store = FakeStore({**FILL, "Curiosity": (0.1, 0.0)}, combos=[combo("1089-2353", pair)],
+                      engines=[asserted("1089-2353", pair)], extra=["Sol Ring"])
+    got = run(store, ["Sol Ring"], limit=20, commander="Niv-Mizzet, Parun")
+    assert combo_reason(got["Curiosity"]) is None
+
+
+def test_asserted_row_whose_spellbook_record_has_a_template_slot_adds_nothing():
+    # Review input 3: Sol Ring, then Hullbreaker Horror. Spellbook 513-5034--46 still
+    # needs a permanent that can be cast using {C}: no bonus even at Bracket 4.
+    pair = ["Hullbreaker Horror", "Sol Ring"]
+    for deck in (["Sol Ring"], ["Sol Ring", FAST_MANA]):
+        store = FakeStore({**FILL, "Hullbreaker Horror": (0.1, 0.0)},
+                          combos=[combo("513-5034--46", pair, templates=[HULL_SLOT])],
+                          engines=[asserted("513-5034--46", pair),
+                                   asserted("hand-made", pair)],   # same cards, other id
+                          extra=["Atogatog"])
+        got = run(store, deck, limit=20, commander="Atogatog")
+        assert combo_reason(got["Hullbreaker Horror"]) is None, deck
+
+
+def test_when_spellbook_has_the_combo_its_record_decides():
+    trio = ["Have", "Also", "Piece"]
+    store = FakeStore({**FILL, "Piece": (0.1, 0.0)}, combos=[combo("trio", trio)],
+                      engines=[asserted("trio", trio)])
+    assert combo_reason(run(store, ["Have", "Also"], limit=20)["Piece"])["value"] \
+        == SPELLBOOK_BONUS
+
+
+def test_asserted_row_spellbook_lacks_follows_the_same_rules():
+    pair = asserted("pair", ["Have", "Piece"])
+    store = FakeStore({**FILL, "Piece": (0.1, 0.0)}, engines=[pair])
+    assert combo_reason(run(store, ["Have"], limit=20)["Piece"]) is None
+    at_4 = run(store, ["Have", FAST_MANA], limit=20)
+    assert combo_reason(at_4["Piece"])["value"] == suggest.ENGINE_BONUS_ASSERTED
+    trio = FakeStore({**FILL, "Piece": (0.1, 0.0)},
+                     engines=[asserted("trio", ["Have", "Also", "Piece"])])
+    reason = combo_reason(run(trio, ["Have", "Also"], limit=20)["Piece"])
+    assert reason == {"signal": "engine", "value": suggest.ENGINE_BONUS_ASSERTED,
+                      "detail": "completes combo: Have + Also + Piece"}
+
+
+def test_a_card_that_also_closes_an_asserted_pair_gets_no_bonus_below_bracket_4():
+    store = FakeStore({**FILL, "Piece": (0.1, 0.0)},
+                      combos=[combo("trio", ["Have", "Also", "Piece"])],
+                      engines=[asserted("pair", ["Also", "Piece"])])
+    assert combo_reason(run(store, ["Have", "Also"], limit=20)["Piece"]) is None
+
+
+def test_an_asserted_bonus_counts_toward_the_cap():
+    fill = {f"Fill {i}": (0.3 - 0.01 * i, 0.0) for i in range(6)}
+    pieces = {f"Piece {i}": (0.10 - 0.01 * i, 0.0) for i in range(5)}
+    store = FakeStore({**fill, **pieces},
+                      engines=[asserted(f"t{i}", ["Have", "Also", p])
+                               for i, p in enumerate(pieces)])
+    got = run(store, ["Have", "Also"], limit=6)
+    assert [c for c in got if c.startswith("Piece")] == ["Piece 0", "Piece 1", "Piece 2"]
+
+
+def test_a_partners_must_be_commander_combo_is_live():
+    store = FakeStore({**FILL, "Piece": (0.1, 0.0)},
+                      combos=[combo("cmd", ["Partner", "Also", "Piece"],
+                                    commander_only=["Partner"])])
+    got = run(store, ["Also"], limit=20, partners=["Partner"])
+    assert combo_reason(got["Piece"])["value"] == SPELLBOOK_BONUS
 
 
 # ---- the cap on bonus-only entries -------------------------------------------------
@@ -172,23 +277,22 @@ def test_a_card_that_makes_the_list_anyway_does_not_count_against_the_cap():
     store = FakeStore({**fill, **pieces, **strong},
                       combos=trio + [combo("ts", ["Have", "Also", "Strong"])])
     got = run(store, ["Have", "Also"], limit=6)
-    assert spellbook_reason(got["Strong"])
+    assert combo_reason(got["Strong"])
     assert [c for c in got if c.startswith("Piece")] == ["Piece 0", "Piece 1", "Piece 2"]
 
 
 def test_the_no_bonus_rank_keeps_the_mined_engine_bonus():
-    # Piece 4 also completes a mined engine (1.0 of the 0.10 weight): it makes the list
-    # without the Spellbook bonus, so it is not one of the three bonus-only cards.
+    # Piece 4 also completes a mined engine (0.3 of the 0.10 weight): that lifts it from
+    # 0.063 to 0.093, into the list without the Spellbook bonus, so it is not one of the
+    # three bonus-only cards.
     fill = {f"Fill {i}": (0.3 - 0.01 * i, 0.0) for i in range(6)}
-    pieces = {f"Piece {i}": (0.10 - 0.01 * i, 0.0) for i in range(5)}
-    engine = {"engine_id": "e4", "members": ["Have", "Piece 4"], "asserted": True,
-              "kind": "combo", "score": 1.0}
+    pieces = {f"Piece {i}": (0.10 - 0.01 * i, 0.0) for i in range(4)} | {"Piece 4": (0.2, 0.0)}
     store = FakeStore({**fill, **pieces},
                       combos=[combo(f"t{i}", ["Have", "Also", p]) for i, p in enumerate(pieces)],
-                      engines=[engine])
+                      engines=[mined("e4", ["Have", "Piece 4"])])
     got = run(store, ["Have", "Also"], limit=6)
-    assert [c for c in got if c.startswith("Piece")] == [
-        "Piece 0", "Piece 1", "Piece 2", "Piece 4"]
+    assert {c for c in got if c.startswith("Piece")} == {"Piece 0", "Piece 1", "Piece 2",
+                                                         "Piece 4"}
 
 
 # ---- commanders without an EDHREC page ---------------------------------------------

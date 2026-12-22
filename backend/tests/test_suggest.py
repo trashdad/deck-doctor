@@ -111,10 +111,22 @@ def test_obscure_commander_falls_back_to_staples():
 
 def test_engine_completion_surfaces_missing_piece():
     """Deck = all-but-one member of an asserted combo -> missing piece suggested
-    with an engine reason."""
+    with an engine reason. The deck also holds Chrome Mox (Permanent Fast Mana), so it
+    already fits Bracket 4 and may complete a two-card combo (plan F1). An asserted row
+    is judged by Spellbook's record of the same combo when there is one: rows whose
+    record needs a template slot or a commander earn no bonus by rule, so skip them."""
+    fast = _id("Chrome Mox")
+    by_id = {c["combo_id"]: c for c in store._spellbook}
+    by_set: dict = {}
+    for c in store._spellbook:
+        by_set.setdefault(frozenset(c["members"]), []).append(c)
     combo = None
     for eng in store._engines:
-        if not eng["asserted"] or len(eng["members"]) < 2:
+        if not eng["asserted"] or len(eng["members"]) < 2 or fast in eng["members"]:
+            continue
+        records = ([by_id[eng["engine_id"]]] if eng["engine_id"] in by_id
+                   else by_set.get(frozenset(eng["members"]), []))
+        if any(r["templates"] or r["commander_only"] or r["extra_copies"] for r in records):
             continue
         cards = [store.get(m) for m in eng["members"]]
         if any(c is None for c in cards):
@@ -129,13 +141,13 @@ def test_engine_completion_surfaces_missing_piece():
     eng, cards, ci = combo
     # a 5-color commander legally covers any combo's color identity
     cmd = _id("The Ur-Dragon")
-    deck = [c["id"] for c in cards[:-1]]
+    deck = [c["id"] for c in cards[:-1]] + [fast]
     missing = cards[-1]["id"]
     r = _recommend(cmd, deck, limit=60, explain=True)
     assert r.status_code == 200
-    by_id = {s["card"]["id"]: s for s in r.json()["suggestions"]}
-    assert missing in by_id, "missing combo piece not suggested"
-    signals = {reason["signal"] for reason in by_id[missing]["reasons"]}
+    by_card = {s["card"]["id"]: s for s in r.json()["suggestions"]}
+    assert missing in by_card, "missing combo piece not suggested"
+    signals = {reason["signal"] for reason in by_card[missing]["reasons"]}
     assert "engine" in signals
 
 

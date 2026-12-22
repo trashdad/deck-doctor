@@ -154,6 +154,25 @@ def test_unknown_templates_are_reported_not_assumed():
     assert any("no combo data" in n for n in empty.not_checked)
 
 
+# ---- asserted engines rows ---------------------------------------------------------
+def test_an_asserted_engines_row_is_in_spellbook_by_id_or_by_its_named_cards():
+    store = FakeStore(GC_NAMES, combos=[ORACLE])
+    pair = ["Demonic Consultation", "Thassa's Oracle"]
+    assert brackets.in_spellbook(store, {"engine_id": "oracle", "members": ["x", "y"]})
+    assert brackets.in_spellbook(store, {"engine_id": "hand-made", "members": pair})
+    assert not brackets.in_spellbook(store, {"engine_id": "other", "members": pair[:1]})
+    store._spellbook = []                                  # a reload: the answer follows
+    assert not brackets.in_spellbook(store, {"engine_id": "oracle", "members": pair})
+    assert not brackets.in_spellbook(object(), {"engine_id": "oracle", "members": pair})
+
+
+def test_an_asserted_engines_row_is_judged_on_its_named_cards():
+    row = {"engine_id": "e", "members": ["A", "B"], "asserted": True, "kind": "combo"}
+    as_combo = brackets.engine_combo(row)
+    assert brackets.is_two_card(as_combo)
+    assert brackets.combo_status(as_combo, {"A"})["state"] == "one_short"
+
+
 # ---- adding a card -----------------------------------------------------------------
 def test_adding_the_second_half_of_a_two_card_combo():
     store = FakeStore(GC_NAMES + FILLER, combos=[ORACLE])

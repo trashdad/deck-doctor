@@ -106,6 +106,42 @@ def combo_status(combo: dict, deck_set, commander_ids=()) -> dict:
     return {"state": state, "missing": missing, "templates": templates}
 
 
+# ----------------------------------------------------------------- asserted engines rows
+# The `engines` table holds two kinds of row. Most are mined from card text
+# (asserted_combo = 0, kind "chain" or "cycle"): not combos. The few with
+# asserted_combo = 1 (kind "combo") are combos someone named, some imported from
+# Commander Spellbook under the same id. They follow the combo rules, and when the
+# Store's Spellbook data has the same combo, that record decides and the row adds nothing.
+def engine_combo(engine: dict) -> dict:
+    """An asserted engines row as a combo record this module can judge: its named cards
+    only. Such rows carry no template slots or must-be-commander marks, so `templates`
+    is empty because it is unknown, as on tables that predate template slots."""
+    return {"combo_id": engine.get("engine_id"), "members": list(engine.get("members") or ()),
+            "templates": [], "commander_only": [], "extra_copies": 0}
+
+
+def in_spellbook(store, engine: dict) -> bool:
+    """True when the Store's Commander Spellbook data has this engines row's combo: the
+    same id, or the same named cards."""
+    ids, member_sets = _spellbook_keys(store)
+    return (engine.get("engine_id") in ids
+            or frozenset(engine.get("members") or ()) in member_sets)
+
+
+def _spellbook_keys(store) -> tuple[frozenset, frozenset]:
+    """(combo ids, member sets) of the Store's Spellbook combos, kept until the Store
+    loads a new combo list (keyed on the list itself, so a reload or a copy is safe)."""
+    combos = getattr(store, "_spellbook", None) or []
+    cached = getattr(store, "_spellbook_keys", None)
+    if cached is not None and cached[0] is combos:
+        return cached[1]
+    keys = (frozenset(c["combo_id"] for c in combos),
+            frozenset(frozenset(c["members"]) for c in combos))
+    if combos:
+        store._spellbook_keys = (combos, keys)                   # noqa: SLF001
+    return keys
+
+
 # --------------------------------------------------------------------------- index
 @dataclass(frozen=True)
 class Index:
