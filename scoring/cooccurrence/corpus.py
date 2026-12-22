@@ -20,6 +20,12 @@ def norm(name: str) -> str:
     return "".join(c for c in nfkd if not unicodedata.combining(c)).lower().strip()
 
 
+def name_map_from_rows(rows) -> dict:
+    """norm(card name) -> card id from (id, name) rows. The one place the miner decides
+    which names resolve; tools/eval/evaldb.py calls it too, so a change here is measured."""
+    return {norm(name): cid for cid, name in rows}
+
+
 def name_to_id_map(scores_db_path: str) -> dict:
     """norm(card name) -> card id, from the SP2 `cards` table."""
     con = sqlite3.connect(f"file:{scores_db_path}?mode=ro", uri=True)
@@ -27,7 +33,7 @@ def name_to_id_map(scores_db_path: str) -> dict:
         rows = con.execute("SELECT id, name FROM cards").fetchall()
     finally:
         con.close()
-    return {norm(name): cid for cid, name in rows}
+    return name_map_from_rows(rows)
 
 
 def _resolve(names, name_to_id) -> frozenset:

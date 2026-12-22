@@ -32,3 +32,17 @@ def test_edhrec_from_jsonl_returns_commander_card_synergy():
     rows = edhrec_from_jsonl(SAMPLE, name_to_id)
     assert ("atraxa,_praetors'_voice", "doubling_season", 0.62) in rows
     assert any(c == "krenko,_mob_boss" for c, _, _ in rows)
+
+
+def test_name_map_from_rows_is_what_name_to_id_map_uses(tmp_path):
+    import sqlite3
+    from cooccurrence.corpus import name_map_from_rows, name_to_id_map
+    rows = [("id1", "Lim-Dûl's Vault"), ("id2", "Sol Ring")]
+    db = tmp_path / "scores.sqlite"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE cards (id TEXT, name TEXT)")
+    con.executemany("INSERT INTO cards VALUES (?,?)", rows)
+    con.commit()
+    con.close()
+    assert name_map_from_rows(rows) == {"lim-dul's vault": "id1", "sol ring": "id2"}
+    assert name_to_id_map(str(db)) == name_map_from_rows(rows)

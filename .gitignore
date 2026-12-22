@@ -79,3 +79,6 @@ blob-report/
 /data/egress.json
 *egress.env
 *iproyal*.env
+
+# Per-run output of tools/eval/suggest_eval.py (numbers go in the commit message)
+/tools/eval/results/suggest_eval/

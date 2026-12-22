@@ -1,0 +1,209 @@
+"""The offline suggestion eval: its maths, its leak guards, and one tiny end-to-end run.
+
+Run: python -m pytest tools/eval/test_suggest_eval.py -q   (no database, no network)
+"""
+
+import json
+import random
+import sqlite3
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import pytest  # noqa: E402
+
+import evaldb  # noqa: E402
+import suggest_eval  # noqa: E402
+from cooccurrence import mine as pmine  # noqa: E402
+
+
+# ---- SQL shim ----------------------------------------------------------------------
+def test_translate_placeholders():
+    assert evaldb.translate("SELECT b FROM t WHERE a=%s LIMIT %s", ("x", 3)) == (
+        "SELECT b FROM t WHERE a=? LIMIT ?", ("x", 3))
+    sql, params = evaldb.translate("SELECT a FROM t WHERE a = ANY(%s) AND b=%s", (["x", "y"], 1))
+    assert sql == "SELECT a FROM t WHERE a IN (SELECT value FROM json_each(?)) AND b=?"
+    assert params == ('["x", "y"]', 1)
+    assert evaldb.translate("SELECT 1 WHERE n LIKE 'a%%'") == ("SELECT 1 WHERE n LIKE 'a%'", ())
+
+
+def test_translate_refuses_what_it_cannot_do():
+    with pytest.raises(ValueError):
+        evaldb.translate("SELECT 1 WHERE a=%s", ())
+    with pytest.raises(ValueError):
+        evaldb.translate("SELECT 1", ("x",))
+    with pytest.raises(TypeError):
+        evaldb.translate("SELECT 1 WHERE a IN %s", (("x", "y"),))
+
+
+def test_backend_raises_instead_of_returning_nothing(tmp_path):
+    part = tmp_path / "a.sqlite"
+    sqlite3.connect(part).executescript("CREATE TABLE t (a TEXT); INSERT INTO t VALUES ('x');")
+    backend = evaldb.SqliteBackend([part])
+    assert backend.query("SELECT a FROM t WHERE a = ANY(%s)", (["x", "z"],)) == [("x",)]
+    with pytest.raises(sqlite3.Error):
+        backend.query("SELECT a FROM missing_table")
+    with pytest.raises(sqlite3.Error):
+        backend.query("DELETE FROM t")              # read-only
+
+
+def test_backend_refuses_a_table_in_two_parts(tmp_path):
+    for name in ("a", "b"):
+        sqlite3.connect(tmp_path / f"{name}.sqlite").executescript("CREATE TABLE t (a TEXT);")
+    with pytest.raises(RuntimeError):
+        evaldb.SqliteBackend([tmp_path / "a.sqlite", tmp_path / "b.sqlite"]).tables()
+
+
+# ---- mining equals the product's miner ---------------------------------------------
+def _random_decks(seed, n_decks=400, n_cards=120, size=30):
+    rng = random.Random(seed)
+    pool = [f"card-{i:03d}" for i in range(n_cards)]
+    weights = [1.0 / (i + 1) ** 0.7 for i in range(n_cards)]
+    return [frozenset(rng.choices(pool, weights=weights, k=size)) for _ in range(n_decks)]
+
+
+@pytest.mark.parametrize("workers", [1, 3])
+def test_fast_miner_equals_the_product_miner(workers, monkeypatch):
+    decks = _random_decks(7)
+    expected = pmine.mine_pairs(decks, min_support=20)
+    assert len(expected) > 200
+    monkeypatch.setattr(evaldb, "PARALLEL_MIN_CARDS", 0)     # take the multi-process path
+    got = {(a, b): {"co_count": c, "lift": lift, "jaccard": jac, "support": c}
+           for a, b, c, lift, jac in evaldb.mine_pairs_fast(decks, 20, workers)}
+    assert got == expected
+
+
+# ---- a tiny corpus, end to end through the real Store and recommend() ----------------
+SPLIT = "2026-06-01"
+
+
+def _synthetic(tmp_path):
+    rng = random.Random(3)
+    colors = {"A": ["G"], "B": ["U"]}
+    cards = [{"id": f"cmd-{k}", "name": f"Commander {k}", "type_line": "Legendary Creature",
+              "color_identity": colors[k], "oracle_text": ""} for k in colors]
+    pools = {}
+    for k, ci in colors.items():
+        pools[k] = []
+        for i in range(110):
+            land = i >= 95
+            cid = f"{k.lower()}-{i:03d}"
+            cards.append({"id": cid, "name": f"{k} Card {i}", "color_identity": ci,
+                          "type_line": "Land" if land else "Creature", "oracle_text": ""})
+            pools[k].append(cid)
+    cards.append({"id": "basic", "name": "Forest", "type_line": "Basic Land — Forest",
+                  "color_identity": ["G"], "oracle_text": ""})
+    name = {c["id"]: c["name"] for c in cards}
+    cards_path = tmp_path / "cards.json"
+    cards_path.write_text(json.dumps(cards), encoding="utf-8")
+
+    decks_db = tmp_path / "decks.sqlite"
+    con = sqlite3.connect(decks_db)
+    con.executescript("""
+        CREATE TABLE decks (deck_id TEXT PRIMARY KEY, source TEXT NOT NULL, commander TEXT,
+            deck_date TEXT, deck_date_kind TEXT, deck_fetched_at TEXT, deck_companion TEXT);
+        CREATE TABLE deck_cards (deck_id TEXT NOT NULL, card_name TEXT NOT NULL,
+            PRIMARY KEY (deck_id, card_name));""")
+    n = 0
+    for k in colors:
+        for side, count in (("train", 60), ("test", 6), ("late", 2)):
+            for _ in range(count):
+                n += 1
+                deck_id = f"{side}-{n:03d}"
+                picks = pools[k][:20] + rng.sample(pools[k][20:95], 50) + pools[k][95:]
+                fetched = None if side == "train" else "2026-07-01T00:00:00Z"
+                kind = "updated" if side == "test" else "estimated_id"
+                con.execute("INSERT INTO decks VALUES (?,?,?,?,?,?,NULL)",
+                            (deck_id, "fixture", f"Commander {k}", "2026-07-01", kind, fetched))
+                con.executemany("INSERT INTO deck_cards VALUES (?,?)",
+                                [(deck_id, name[c]) for c in picks + [f"cmd-{k}"]])
+    con.commit()
+    con.close()
+
+    edhrec_db = tmp_path / "edhrec.sqlite"
+    con = sqlite3.connect(edhrec_db)
+    con.execute("CREATE TABLE edhrec_metrics (commander TEXT, card_name TEXT, synergy REAL, "
+                "inclusion REAL, lift REAL)")
+    con.executemany("INSERT INTO edhrec_metrics VALUES (?,?,?,?,?)", [
+        ("Commander A", name[c], 0.1, 0.9 - i * 0.005, 2.0) for i, c in enumerate(pools["A"][:95])])
+    con.commit()
+    con.close()
+    return cards_path, decks_db, edhrec_db
+
+
+@pytest.fixture
+def tiny(tmp_path, monkeypatch):
+    from app import db
+    for attr in ("query", "init_pool", "connection", "cursor"):
+        monkeypatch.setattr(db, attr, getattr(db, attr))        # restored after the test
+    monkeypatch.setattr(suggest_eval, "G", {})
+    cards_path, decks_db, edhrec_db = _synthetic(tmp_path)
+    backend, testset, cards = evaldb.prepare(cards_path, decks_db, edhrec_db, SPLIT,
+                                             tmp_path / "cache")
+    store = suggest_eval.make_store(backend, cards_path)
+    rate = testset["rate"]
+    suggest_eval.G.update(
+        store=store, cards=cards, rate=rate, new=set(), pop_order={}, partial=True,
+        methods=["pop", "inc", "engine"],
+        staples={c for c, r in rate.items() if r >= evaldb.STAPLE_RATE
+                 and not cards.land[cards.index[c]]})
+    return {"backend": backend, "testset": testset, "store": store, "tmp": tmp_path}
+
+
+def test_split_is_by_date_and_never_leaks(tiny):
+    backend, testset = tiny["backend"], tiny["testset"]
+    test_ids = {d["deck_id"] for d in testset["decks"]}
+    assert len(test_ids) == 12 and all(i.startswith("test-") for i in test_ids)
+    mined = {r[0] for r in backend.query("SELECT deck_id FROM corpus_decks")}
+    assert len(mined) == 120 and all(i.startswith("train-") for i in mined)
+    assert not (mined & test_ids)
+    assert testset["skipped_undated"] == 4          # fetched late without a real date
+    assert testset["train_decks_mined"] == 120
+    assert backend.tables()["card_cooccurrence"] == "main"
+    # every pair count is bounded by the number of TRAIN decks of one commander
+    assert backend.query("SELECT MAX(co_count) FROM card_cooccurrence")[0][0] <= 60
+
+
+def test_eval_deck_hides_scores_and_repeats(tiny):
+    testset = tiny["testset"]
+    deck = testset["decks"][0]
+    rec = suggest_eval.eval_deck(deck)
+    assert len(rec["hidden"]) == suggest_eval.HOLDOUT
+    assert set(rec["hidden"]) <= set(deck["cards"])
+    for method in ("pop", "inc", "engine"):
+        assert len(rec["ranks"][method]) == suggest_eval.HOLDOUT
+        assert not (set(rec["top"][method]) & (set(deck["cards"]) - set(rec["hidden"])))
+    assert rec == suggest_eval.eval_deck(deck), "scoring a deck twice must give the same record"
+    # the popular core of the pool is in every train deck, so popularity finds hidden cards
+    assert any(rec["ranks"]["pop"])
+
+
+def test_aggregate_render_and_compare(tiny):
+    testset = tiny["testset"]
+    records = [suggest_eval.eval_deck(d) for d in testset["decks"]]
+    summary = suggest_eval.aggregate(records, testset)
+    engine = summary["methods"]["engine"]
+    assert engine["recall25"]["overall|all"]["n"] == 12 * suggest_eval.HOLDOUT
+    assert engine["recall25"]["page fresh|all"]["n"] == 60     # Commander A has a page
+    assert engine["recall25"]["page none|all"]["n"] == 60      # Commander B has none
+    meta = {"label": "t", "git": "x", "split": SPLIT, "testset": "k", "test_decks": 12,
+            "train_decks_mined": 120, "pairs": 1, "seconds": 1.0}
+    result = {"meta": meta, "summary": summary,
+              "per_deck": suggest_eval.per_deck_compact(records)}
+    text = suggest_eval.render(result)
+    assert "| engine |" in text and "Partial-deck precision" in text
+    same = suggest_eval.compare(result, json.loads(json.dumps(result)))
+    assert "+0.0000" in same and "-0." not in same
+    other = json.loads(json.dumps(result))
+    other["meta"]["testset"] = "different"
+    with pytest.raises(SystemExit):
+        suggest_eval.compare(result, other)
+
+
+def test_cache_is_reused(tiny):
+    tmp = tiny["tmp"]
+    before = sorted(p.name for p in (tmp / "cache").iterdir())
+    evaldb.prepare(tmp / "cards.json", tmp / "decks.sqlite", tmp / "edhrec.sqlite", SPLIT,
+                   tmp / "cache")
+    assert sorted(p.name for p in (tmp / "cache").iterdir()) == before
