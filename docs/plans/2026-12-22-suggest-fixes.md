@@ -34,8 +34,9 @@ export DECKDOCTOR_EVAL_DATA_ROOT=<checkout that holds data/workshop/corpus, data
 .venv/bin/python tools/eval/suggest_eval.py --label <name> --compare baseline
 ```
 
-About 30 seconds warm (the first run after a miner or importer change rebuilds its cache,
-one to two minutes). It trains on decks in hand before 2026-11-28 and tests on 3,220 decks
+About two and a half minutes warm since the engine reads the whole co-occurrence table
+(30 seconds before that; `--fold fit` or `--max-decks 1000` for a quicker look; the first
+run after a miner or importer change also rebuilds its cache, one to two minutes). It trains on decks in hand before 2026-11-28 and tests on 3,220 decks
 dated after, rebuilding every deck-derived table from the train side with the product's
 own code, and runs the real `Store` and `recommend()` on top through a SQLite stand-in for
 `app.db.query`. So:

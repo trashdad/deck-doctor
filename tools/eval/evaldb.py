@@ -83,12 +83,16 @@ def _ro(path: Path) -> sqlite3.Connection:
 
 # --------------------------------------------------------------------------- SQL shim
 _PLACEHOLDER = re.compile(r"(=\s*ANY\s*\(\s*%s\s*\))|(%s)|(%%)")
+_LEAST = re.compile(r"\bLEAST\s*\(", re.I)
+_GREATEST = re.compile(r"\bGREATEST\s*\(", re.I)
 
 
 def translate(sql: str, params=()) -> tuple[str, tuple]:
     """psycopg2-style SQL -> SQLite. `%s` -> `?`; `= ANY(%s)` with a list parameter ->
-    `IN (SELECT value FROM json_each(?))`; `%%` -> `%`. Anything else is passed through,
-    so Postgres-only syntax fails loudly in SQLite instead of returning no rows."""
+    `IN (SELECT value FROM json_each(?))`; `%%` -> `%`; `LEAST(`/`GREATEST(` -> SQLite's
+    scalar `min(`/`max(` (which return NULL if any argument is NULL, where Postgres skips
+    NULLs: do not pass them NULLs). Anything else is passed through, so Postgres-only
+    syntax fails loudly in SQLite instead of returning no rows."""
     params = tuple(params)
     out: list = []
     i = 0
@@ -109,7 +113,7 @@ def translate(sql: str, params=()) -> tuple[str, tuple]:
         out.append(p)
         return "?"
 
-    new_sql = _PLACEHOLDER.sub(repl, sql)
+    new_sql = _GREATEST.sub("max(", _LEAST.sub("min(", _PLACEHOLDER.sub(repl, sql)))
     if i != len(params):
         raise ValueError(f"{len(params)} parameters for {i} placeholders in: {sql}")
     return new_sql, tuple(out)
@@ -132,10 +136,15 @@ class SqliteBackend:
             for n, part in enumerate(self.parts[1:], 1):
                 con.execute(f"ATTACH DATABASE 'file:{part}?mode=ro' AS part{n}")
             # Postgres functions a Store query may use that SQLite lacks or may lack.
-            con.create_function("exp", 1, math.exp, deterministic=True)
-            con.create_function("ln", 1, math.log, deterministic=True)
-            con.create_function("least", -1, lambda *a: min(a), deterministic=True)
-            con.create_function("greatest", -1, lambda *a: max(a), deterministic=True)
+            # EXP and LN are built into SQLite when it is compiled with its math
+            # functions; a Python stand-in is called once per ROW, which made the full
+            # co-occurrence read several times slower, so it is only a fallback.
+            # LEAST and GREATEST are rewritten to SQLite's scalar min/max in translate().
+            try:
+                con.execute("SELECT exp(0), ln(1)").fetchone()
+            except sqlite3.OperationalError:
+                con.create_function("exp", 1, math.exp, deterministic=True)
+                con.create_function("ln", 1, math.log, deterministic=True)
             con.execute("PRAGMA query_only = 1")
             con.execute("PRAGMA cache_size = -200000")
             self._con, self._pid = con, os.getpid()
