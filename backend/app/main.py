@@ -432,8 +432,12 @@ def deck_recommend(req: DeckRequest, limit: int = Query(12, le=60),
                    explain: bool = False) -> dict:
     """SP5 commander-scoped suggestions: EDHREC synergy + co-occurrence lift +
     structural synergy + engine completion, with tiered cold-start. At most
-    MAX_DECK_CARDS cards: one query reads every partner of every card sent."""
-    _check_deck_size(req)
+    MAX_DECK_CARDS different cards: one query reads every partner of every card id sent,
+    once however many copies the deck has."""
+    different = len({e.id for e in req.cards})
+    if different > MAX_DECK_CARDS:
+        raise HTTPException(400, f"deck has {different} different cards; "
+                                 f"at most {MAX_DECK_CARDS} allowed")
     store = get_store()
     zone = _command_zone(store, req)
     deck_ids = [e.id for e in req.cards]
@@ -779,7 +783,9 @@ def deck_cuts(req: DeckRequest, limit: int = Query(10, le=30),
     return {"cuts": cuts[:limit]}
 
 
-MAX_DECK_CARDS = 300  # total copies one /deck/cuts, /deck/pivot or /deck/recommend request may send
+# What one request may send: total copies for /deck/cuts and /deck/pivot, which score every
+# copy; different cards for /deck/recommend.
+MAX_DECK_CARDS = 300
 
 
 def _check_deck_size(req: DeckRequest) -> None:

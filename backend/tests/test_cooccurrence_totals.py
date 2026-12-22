@@ -276,31 +276,36 @@ def test_real_store_aggregate_matches_its_own_neighbour_reads():
     assert store.cooccurrence_totals(["no-such-card"], LIFT_K, LIFT_NORM_CAP) == {}
 
 
-# ---- the endpoint: a deck-size cap like /deck/cuts and /deck/pivot ----------------------
-def test_recommend_refuses_a_deck_over_the_size_cap():
+# ---- the endpoint: a cap on the different cards it reads --------------------------------
+def test_recommend_refuses_too_many_different_cards():
     """Review D: one aggregate reads every partner of every card sent, so a pile of
-    several hundred cards cost several times a deck's time. /deck/recommend now has the
-    cap the other deck endpoints have (MAX_DECK_CARDS copies)."""
+    several hundred cards cost several times a deck's time. The query reads each card id
+    once however many copies the deck has, so the cap counts different cards: 99 Relentless
+    Rats is one, and a big land pile is not refused."""
     from fastapi.testclient import TestClient
     from app.main import MAX_DECK_CARDS, app
     from app.store import get_store
     store = get_store()
     commander = store._name_to_id["prossh, skyraider of kher"]
-    others = [cid for cid in sorted(store._cards) if cid != commander][:MAX_DECK_CARDS + 1]
+    others = [cid for cid in sorted(store._cards) if cid != commander]
     client = TestClient(app)
 
-    def post(cards):
-        return client.post("/deck/recommend?limit=5", json={
+    def post(cards, path="/deck/recommend?limit=5"):
+        return client.post(path, json={
             "commander_id": commander,
             "cards": [{"id": commander, "zone": "Commanders"}] + cards})
 
-    over = post([{"id": cid} for cid in others])                       # 302 cards
+    # The commander counts too: 300 others make 301 different cards.
+    over = post([{"id": cid} for cid in others[:MAX_DECK_CARDS]])
     assert over.status_code == 400, over.text
-    assert f"at most {MAX_DECK_CARDS} allowed" in over.json()["detail"]
-    def copies(last):                     # 1 + 3 x 99 + last copies (99 at most each)
-        return [{"id": cid, "quantity": 99} for cid in others[:3]] + [
-            {"id": others[3], "quantity": last}]
-
-    assert post(copies(MAX_DECK_CARDS - 297)).status_code == 400            # 301 copies
-    at_cap = post(copies(MAX_DECK_CARDS - 298))                              # 300 copies
+    assert over.json()["detail"] == (f"deck has {MAX_DECK_CARDS + 1} different cards; "
+                                     f"at most {MAX_DECK_CARDS} allowed")
+    at_cap = post([{"id": cid} for cid in others[:MAX_DECK_CARDS - 1]])
     assert at_cap.status_code == 200, at_cap.text
+    # 397 copies of five cards, one of them sent twice: allowed here. /deck/cuts scores
+    # every copy, so its cap stays on copies.
+    copies = [{"id": cid, "quantity": 99} for cid in others[:4]] + [{"id": others[0]}]
+    assert post(copies).status_code == 200
+    refused = post(copies, "/deck/cuts?to_100=true")
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == f"deck has 398 cards; at most {MAX_DECK_CARDS} allowed"
