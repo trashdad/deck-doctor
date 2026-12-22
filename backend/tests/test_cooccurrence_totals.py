@@ -96,9 +96,20 @@ def assert_same(got, expected):
 
 
 # ---- the aggregate equals the Python accumulation over every partner ---------------
+def sides(rows, deck):
+    """Non-deck candidates reached only as b, only as a, and from both sides."""
+    deck = set(deck)
+    as_b = {b for a, b, _l in rows if a in deck and b not in deck}
+    as_a = {a for a, b, _l in rows if b in deck and a not in deck}
+    return as_b - as_a, as_a - as_b, as_a & as_b
+
+
 def test_postgres_aggregate_equals_the_python_accumulation(monkeypatch):
     cards, rows = random_rows()
-    deck = cards[:12] + ["not-a-card"]
+    # Every fifth id, so a non-deck candidate is paired with the deck on the a side, on
+    # the b side and on both (the first 12 ids would put every candidate on the b side).
+    deck = cards[::5] + ["not-a-card"]
+    assert all(sides(rows, deck))
     expected = python_totals(rows, deck)
     assert len(expected) > 40                     # most of the pool is someone's partner
     with cooc_table(monkeypatch, rows):
@@ -112,6 +123,16 @@ def test_lift_at_or_below_one_and_null_lift_add_nothing(monkeypatch):
     with cooc_table(monkeypatch, rows):
         got = totals(["d1"])
     assert got == {"w": (pytest.approx(lift_to_norm(3.0), abs=1e-9), 1)}
+
+
+def test_a_lift_that_is_not_a_finite_number_adds_nothing(monkeypatch):
+    """Review D: in Postgres 'NaN' > 1 is true and LEAST turned it into the cap. Python's
+    lift_to_norm and the SQL now agree: NaN and infinity add nothing."""
+    rows = [("d1", "n", float("nan")), ("d1", "i", float("inf")), ("d1", "w", 3.0)]
+    with cooc_table(monkeypatch, rows):
+        got = totals(["d1"])
+    assert got == {"w": (pytest.approx(lift_to_norm(3.0), abs=1e-9), 1)}
+    assert lift_to_norm(float("nan")) == lift_to_norm(float("inf")) == 0.0
 
 
 def test_a_huge_lift_gives_the_cap_and_no_error(monkeypatch):
@@ -135,17 +156,25 @@ def test_empty_and_unknown_ids_return_nothing(monkeypatch):
 
 # ---- recommend() reads every partner -------------------------------------------------
 CMD = "cmd"
-DECK = ["d1", "d2", "d3"]
-REACH = "x-reach"
+DECK = ["d1", "m2", "z3"]
+REACH = "m-reach"
 
 
 def reach_rows():
     """Each deck card has 30 partners of its own at lift 4.0, which fill its top 30.
     REACH is played with all three at lift 2.0: never in a top 30, but its sum
-    (3 x 0.221) beats any private partner's (0.528)."""
+    (3 x 0.221) beats any private partner's (0.528). Rows are stored (min, max), so
+    REACH sits on the b side of d1 and on the a side of m2 and z3, and z3's private
+    partners sit on the a side: both halves of the aggregate are needed."""
     rows = [(d, f"p-{d}-{i:02d}", 4.0) for d in DECK for i in range(30)]
     rows += [(d, REACH, 2.0) for d in DECK]
     return rows
+
+
+def test_the_reach_fixture_uses_both_sides():
+    stored = [(min(a, b), max(a, b)) for a, b, _l in reach_rows()]
+    assert ("d1", REACH) in stored and (REACH, "m2") in stored and (REACH, "z3") in stored
+    assert ("p-z3-00", "z3") in stored
 
 
 class FakeStore:
@@ -204,13 +233,14 @@ def test_recommend_finds_a_card_only_the_full_read_reaches(monkeypatch):
 def test_reasons_still_count_the_deck_cards_played_alongside(monkeypatch):
     rows = reach_rows()
     with cooc_table(monkeypatch, rows):
-        res = recommend(_store(rows), CMD, DECK, limit=40, explain=True)
+        res = recommend(_store(rows), CMD, DECK, limit=100, explain=True)
     by_id = {s["card"]["id"]: s for s in res["suggestions"]}
     reach = [r for r in by_id[REACH]["reasons"] if r["signal"] == "cooccurrence"]
     assert reach == [{"signal": "cooccurrence", "value": round(3 * lift_to_norm(2.0) / 4, 4),
                       "detail": "played alongside 3 of your cards"}]
-    private = [r for r in by_id["p-d1-00"]["reasons"] if r["signal"] == "cooccurrence"]
-    assert private[0]["detail"] == "played alongside 1 of your cards"
+    for partner in ("p-d1-00", "p-z3-00"):                # b side, a side
+        private = [r for r in by_id[partner]["reasons"] if r["signal"] == "cooccurrence"]
+        assert private[0]["detail"] == "played alongside 1 of your cards"
 
 
 def test_recommend_with_an_empty_deck_or_unknown_ids(monkeypatch):
@@ -244,3 +274,33 @@ def test_real_store_aggregate_matches_its_own_neighbour_reads():
     assert_same(got, {k: tuple(v) for k, v in expected.items()})
     assert store.cooccurrence_totals([], LIFT_K, LIFT_NORM_CAP) == {}
     assert store.cooccurrence_totals(["no-such-card"], LIFT_K, LIFT_NORM_CAP) == {}
+
+
+# ---- the endpoint: a deck-size cap like /deck/cuts and /deck/pivot ----------------------
+def test_recommend_refuses_a_deck_over_the_size_cap():
+    """Review D: one aggregate reads every partner of every card sent, so a pile of
+    several hundred cards cost several times a deck's time. /deck/recommend now has the
+    cap the other deck endpoints have (MAX_DECK_CARDS copies)."""
+    from fastapi.testclient import TestClient
+    from app.main import MAX_DECK_CARDS, app
+    from app.store import get_store
+    store = get_store()
+    commander = store._name_to_id["prossh, skyraider of kher"]
+    others = [cid for cid in sorted(store._cards) if cid != commander][:MAX_DECK_CARDS + 1]
+    client = TestClient(app)
+
+    def post(cards):
+        return client.post("/deck/recommend?limit=5", json={
+            "commander_id": commander,
+            "cards": [{"id": commander, "zone": "Commanders"}] + cards})
+
+    over = post([{"id": cid} for cid in others])                       # 302 cards
+    assert over.status_code == 400, over.text
+    assert f"at most {MAX_DECK_CARDS} allowed" in over.json()["detail"]
+    def copies(last):                     # 1 + 3 x 99 + last copies (99 at most each)
+        return [{"id": cid, "quantity": 99} for cid in others[:3]] + [
+            {"id": others[3], "quantity": last}]
+
+    assert post(copies(MAX_DECK_CARDS - 297)).status_code == 400            # 301 copies
+    at_cap = post(copies(MAX_DECK_CARDS - 298))                              # 300 copies
+    assert at_cap.status_code == 200, at_cap.text

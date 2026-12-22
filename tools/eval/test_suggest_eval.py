@@ -69,7 +69,12 @@ def test_store_cooccurrence_totals_through_the_stand_in(tmp_path, monkeypatch):
     con.executemany("INSERT INTO card_cooccurrence VALUES (?, ?, 1, ?, 0.1, 1)", rows)
     con.commit()
     con.close()
-    deck = cards[:12] + ["not-a-card"]
+    # Every fifth id: non-deck candidates on the a side, the b side and both.
+    deck = cards[::5] + ["not-a-card"]
+    in_deck = set(deck)
+    as_b = {b for a, b, _l in rows if a in in_deck and b not in in_deck}
+    as_a = {a for a, b, _l in rows if b in in_deck and a not in in_deck}
+    assert as_b - as_a and as_a - as_b and as_a & as_b
     expected: dict = {}
     for a, b, lift in rows:
         for mine, other in ((a, b), (b, a)):

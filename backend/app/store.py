@@ -122,6 +122,10 @@ def land_meta_path() -> Path:
     return Path(raw) if raw else DEFAULT_LAND_META_PATH
 
 
+# A positive, finite lift: the rows Store.cooccurrence_totals adds up (see there).
+_LIFT_OK = "lift > 1 AND lift <= 1.7976931348623157e308"
+
+
 class Store:
     def __init__(self, cards_path: Path):
         self._cards: dict[str, dict] = {}
@@ -639,16 +643,21 @@ class Store:
         exponent is floored at -700 because Postgres RAISES on exp() underflow (below
         about -745; the eval's production-size table has lifts up to about 4,750), and
         db.query would turn that error into no co-occurrence at all. The floor changes no value: any exponent
-        below ln(1 - cap), about -13.8, already gives the cap, in SQL as in Python."""
+        below ln(1 - cap), about -13.8, already gives the cap, in SQL as in Python.
+
+        A lift that is not a finite number adds nothing, as in suggest.lift_to_norm: in
+        Postgres 'NaN' is above every number, so `lift > 1` alone would let it through
+        and LEAST would turn it into the cap. `lift <= <largest double>` keeps NaN and
+        infinity out on Postgres and on the eval's SQLite (which stores NaN as NULL)."""
         ids = sorted({c for c in card_ids if c})
         if not ids:
             return {}
         rows = db.query(
             "SELECT other, SUM(LEAST(1 - EXP(GREATEST(%s * (1 - lift), -700)), %s)), "
             "COUNT(*) FROM ("
-            "SELECT b AS other, lift FROM card_cooccurrence WHERE a = ANY(%s) AND lift > 1 "
+            f"SELECT b AS other, lift FROM card_cooccurrence WHERE a = ANY(%s) AND {_LIFT_OK} "
             "UNION ALL "
-            "SELECT a AS other, lift FROM card_cooccurrence WHERE b = ANY(%s) AND lift > 1"
+            f"SELECT a AS other, lift FROM card_cooccurrence WHERE b = ANY(%s) AND {_LIFT_OK}"
             ") AS pairs GROUP BY other",
             (float(lift_k), float(cap), ids, ids))
         return {other: (float(total), int(hits)) for other, total, hits in rows}

@@ -79,8 +79,9 @@ BANLIST: frozenset[str] = frozenset()
 
 
 def lift_to_norm(lift: float) -> float:
-    """Map raw lift in [0, inf) to [0, 1): 0 when lift <= 1 (no positive association)."""
-    if lift <= 1.0:
+    """Map raw lift in [0, inf) to [0, 1): 0 when lift <= 1 (no positive association) and
+    when it is not a finite number (NaN, infinity), as in Store.cooccurrence_totals."""
+    if not math.isfinite(lift) or lift <= 1.0:
         return 0.0
     return min(1.0 - math.exp(-LIFT_K * (lift - 1.0)), LIFT_NORM_CAP)
 
