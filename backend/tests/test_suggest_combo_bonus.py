@@ -282,17 +282,72 @@ def test_a_card_that_makes_the_list_anyway_does_not_count_against_the_cap():
 
 
 def test_the_no_bonus_rank_keeps_the_mined_engine_bonus():
-    # Piece 4 also completes a mined engine (0.3 of the 0.10 weight): that lifts it from
-    # 0.063 to 0.093, into the list without the Spellbook bonus, so it is not one of the
-    # three bonus-only cards.
+    # Piece 4 also completes a mined engine (0.3 of the 0.10 weight): its no-bonus score
+    # is 0.126 + 0.030 = 0.156, above Piece 0's 0.152 with the Spellbook bonus, so it wins
+    # the first position without the bonus and is not a promotion. (Without the mined
+    # bonus in its no-bonus score it would be one, and Piece 2 would miss the list.)
     fill = {f"Fill {i}": (0.3 - 0.01 * i, 0.0) for i in range(6)}
-    pieces = {f"Piece {i}": (0.10 - 0.01 * i, 0.0) for i in range(4)} | {"Piece 4": (0.2, 0.0)}
+    pieces = {f"Piece {i}": (0.10 - 0.01 * i, 0.0) for i in range(4)} | {"Piece 4": (0.4, 0.0)}
     store = FakeStore({**fill, **pieces},
                       combos=[combo(f"t{i}", ["Have", "Also", p]) for i, p in enumerate(pieces)],
                       engines=[mined("e4", ["Have", "Piece 4"])])
     got = run(store, ["Have", "Also"], limit=6)
-    assert {c for c in got if c.startswith("Piece")} == {"Piece 0", "Piece 1", "Piece 2",
-                                                         "Piece 4"}
+    assert list(got) == ["Piece 4", "Piece 0", "Piece 1", "Piece 2", "Fill 0", "Fill 1"]
+
+
+# ---- the cap does not depend on the requested length --------------------------------
+# 25 fillers with no-bonus scores 0.101 down to 0.051, and ten three-card completions
+# scoring 0.019 to 0.016 without the Spellbook bonus and 0.139 to 0.136 with it.
+LONG_FILL = {f"Fill {i:02d}": (0.32 - 0.0066 * i, 0.0) for i in range(25)}
+LONG_PIECES = {f"Piece {i}": (0.06 - 0.001 * i, 0.0) for i in range(10)}
+
+
+def long_store():
+    return FakeStore({**LONG_FILL, **LONG_PIECES},
+                     combos=[combo(f"t{i}", ["Have", "Also", p])
+                             for i, p in enumerate(LONG_PIECES)])
+
+
+def ranked(store, limit):
+    res = recommend(store, CMD, ["Have", "Also"], limit=limit, explain=True)
+    return [(s["card"]["id"], s["score"], combo_reason(s) is not None)
+            for s in res["suggestions"]]
+
+
+def test_a_longer_list_starts_with_the_shorter_one():
+    store = long_store()
+    deep = ranked(store, 200)
+    assert len(deep) == 35                                 # every candidate, once
+    for limit in (1, 3, 4, 12, 25, 34, 35):
+        assert ranked(store, limit) == deep[:limit], limit
+
+
+def test_never_more_than_three_promotions_at_any_depth():
+    deep = ranked(long_store(), 200)
+    with_bonus = [cid for cid, _, bonus in deep if bonus]
+    assert with_bonus == ["Piece 0", "Piece 1", "Piece 2"]
+    assert [cid for cid, _, _ in deep[:3]] == with_bonus
+    # the other seven compete on their no-bonus score: below every filler, no bonus shown
+    assert [cid for cid, _, _ in deep[3:28]] == list(LONG_FILL)
+    assert [cid for cid, _, _ in deep[28:]] == [f"Piece {i}" for i in range(3, 10)]
+    scores = [score for _, score, _ in deep]
+    assert scores == sorted(scores, reverse=True)
+
+
+def test_a_bonus_card_that_wins_its_place_anyway_is_not_a_promotion():
+    store = FakeStore({**LONG_FILL, **LONG_PIECES, "Strong": (0.9, 0.0)},
+                      combos=[combo(f"t{i}", ["Have", "Also", p])
+                              for i, p in enumerate([*LONG_PIECES, "Strong"])])
+    deep = ranked(store, 200)
+    assert [cid for cid, _, bonus in deep if bonus] == ["Strong", "Piece 0", "Piece 1",
+                                                        "Piece 2"]
+    assert [cid for cid, _, _ in deep[:4]] == ["Strong", "Piece 0", "Piece 1", "Piece 2"]
+
+
+def test_limit_zero_and_a_limit_past_the_candidates():
+    store = long_store()
+    assert ranked(store, 0) == []
+    assert ranked(store, 500) == ranked(store, 35)
 
 
 # ---- commanders without an EDHREC page ---------------------------------------------

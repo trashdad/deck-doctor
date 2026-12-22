@@ -44,8 +44,9 @@ NEIGHBOR_K = 30          # neighbors pulled per deck member per signal
 ENGINE_BONUS_ASSERTED = 1.0    # an asserted engines row: a combo, under the combo rules
 ENGINE_BONUS_CANDIDATE = 0.3   # a mined engines row (from card text): not a combo
 SPELLBOOK_BONUS = 1.2    # curated Commander Spellbook combos outrank both
-# At most this many cards per list may be there on a combo bonus alone (their rank
-# without it is outside the requested limit); the rest compete on their no-bonus score.
+# At most this many cards per list win their position on a combo bonus alone (with
+# their no-bonus score they would not have won it); after that every card competes on
+# its no-bonus score. Does not depend on the requested length (_rank_with_cap).
 SPELLBOOK_BONUS_ONLY_CAP = 3
 STAPLE_SCORE = 0.05      # below any signal-driven score; staples are a last resort
 # Interaction-record signal (app/interactions.py). OFF by default: weight 0 and no
@@ -271,7 +272,7 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
         if score <= 0.0:
             continue
         scored.append((score, cid, a, base))
-    scored = _cap_bonus_only(scored, limit)
+    scored = _rank_with_cap(scored, limit)
 
     # Tier 3: not enough signal-driven candidates — fill with format staples in-colors.
     staple_fill: list[tuple[float, str, dict]] = []
@@ -310,25 +311,58 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
     return {"tier": tier, "suggestions": suggestions}
 
 
-def _cap_bonus_only(scored: list, limit: int) -> list[tuple[float, str, dict]]:
-    """The top `limit`, with at most SPELLBOOK_BONUS_ONLY_CAP cards whose rank without
-    the combo bonus is outside the top `limit`; the others fall back to that score."""
+def _rank_with_cap(scored: list, limit: int) -> list[tuple[float, str, dict]]:
+    """The top `limit` of one ranking that does not depend on `limit`, so a longer list
+    always starts with the shorter one.
+
+    Built greedily from the top: each position goes to the best remaining card. A card
+    with a combo bonus (score > its no-bonus score `base`) competes with its score while
+    fewer than SPELLBOOK_BONUS_ONLY_CAP promotions are used, and with `base` after that.
+    A pick is a promotion when the card won the position with its bonus and would not
+    have won it with `base`. A card ranked on `base` shows that score and no combo bonus;
+    one whose `base` is not positive is left out, like any other card without a signal.
+
+    A merge of two sorted lists: the bonus cards by score, every card by `base`."""
     limit = max(limit, 0)
-    by_base = sorted((t for t in scored if t[3] > 0.0), key=lambda t: (-t[3], t[1]))
-    makes_it = {t[1] for t in by_base[:limit]}
-    bonus_only = sorted((t for t in scored if t[0] > t[3] and t[1] not in makes_it),
-                        key=lambda t: (-t[0], t[1]))
-    demoted = {t[1] for t in bonus_only[SPELLBOOK_BONUS_ONLY_CAP:]}
+    bonus = sorted((t for t in scored if t[0] > t[3]), key=lambda t: (-t[0], t[1]))
+    plain = sorted((t for t in scored if t[3] > 0.0), key=lambda t: (-t[3], t[1]))
+    taken: set[str] = set()
     out: list[tuple[float, str, dict]] = []
-    for score, cid, a, base in scored:
-        if cid in demoted:
-            a["combo"], a["combo_with"] = 0.0, None
-            score = base
-            if score <= 0.0:
+    i = j = promotions = 0
+
+    def next_free(lst: list, k: int, skip: str | None = None) -> int:
+        while k < len(lst) and (lst[k][1] in taken or lst[k][1] == skip):
+            k += 1
+        return k
+
+    while len(out) < limit:
+        i, j = next_free(bonus, i), next_free(plain, j)
+        if promotions < SPELLBOOK_BONUS_ONLY_CAP and i < len(bonus):
+            score, cid, a, base = bonus[i]
+            if j >= len(plain) or (-score, cid) < (-plain[j][3], plain[j][1]):
+                # Won with the bonus. Would `base` have won it too? Its rivals are the
+                # best other bonus card (on its score) and the best other card on base;
+                # a bonus card's base is never its best key, so mixing them is safe.
+                rivals = []
+                k = next_free(bonus, i + 1)
+                if k < len(bonus):
+                    rivals.append((-bonus[k][0], bonus[k][1]))
+                k = next_free(plain, j, skip=cid)
+                if k < len(plain):
+                    rivals.append((-plain[k][3], plain[k][1]))
+                if base <= 0.0 or (rivals and min(rivals) < (-base, cid)):
+                    promotions += 1
+                taken.add(cid)
+                out.append((score, cid, a))
                 continue
-        out.append((score, cid, a))
-    out.sort(key=lambda t: (-t[0], t[1]))
-    return out[:limit]
+        if j >= len(plain):
+            break
+        score, cid, a, base = plain[j]
+        if score > base:                                   # ranked without its bonus
+            a["combo"], a["combo_with"] = 0.0, None
+        taken.add(cid)
+        out.append((base, cid, a))
+    return out
 
 
 def _reasons(store: Store, a: dict, n: int, cmd_name: str) -> list[dict]:
