@@ -22,6 +22,7 @@ from collections import Counter
 from .doctor import (
     BASIC_FOR_COLOR,
     BANLIST,
+    DECK_SIZE,
     _WUBRG,
     _PIP,
     _emit_basic,
@@ -108,10 +109,10 @@ def fill_lands(
         partner_ids:  the other command-zone card (partner or Background): its colors
                       join the identity and its pips count; it is not a land slot.
     """
-    target_land = template.get("land", DEFAULT_LAND_TARGET)
+    command = command_zone(store, commander_id, partner_ids)
+    target_land = min(template.get("land", DEFAULT_LAND_TARGET), DECK_SIZE - len(command))
 
     # Count current lands (exclude commander)
-    command = command_zone(store, commander_id, partner_ids)
     current_land_count = sum(
         1 for cid in deck_ids
         if cid not in command and store.get(cid) is not None

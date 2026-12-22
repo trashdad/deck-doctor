@@ -304,3 +304,57 @@ def test_a_one_color_deck_is_offered_nykthos():
     res = client.post("/deck/lands", json={"commander_id": _id("Krenko, Mob Boss"),
                                            "cards": []}).json()
     assert {"Nykthos, Shrine to Nyx", "Three Tree City"} <= _names(res)
+
+
+# ---- odd templates (Neon's review of 4f88c98) --------------------------------
+
+@pytest.mark.parametrize("land, partners, cards, over", [
+    (100, [], [], (0, 0)),                               # more lands than the deck has slots
+    (99, ["Vial Smasher the Fierce"], [], (0, 0)),       # two commanders leave 98 slots
+    (250, [], [("Mountain", 40)], (0, 0)),
+])
+def test_a_land_quota_past_the_free_slots_means_all_of_them(land, partners, cards, over):
+    """`nonlands_over` said 1 for a deck without a single nonland card. The template panel
+    lets a person type any number."""
+    lead = "Thrasios, Triton Hero" if partners else "Krenko, Mob Boss"
+    body = {"commander_id": _id(lead), "template": {"land": land},
+            "cards": [{"id": _id(p), "zone": "Commanders"} for p in partners]
+            + [{"id": _id(n), "quantity": q} for n, q in cards]}
+    res = client.post("/deck/complete", json=body).json()
+    assert (res["lands_over"], res["nonlands_over"]) == over and res["final_size"] == 100
+    lands = client.post("/deck/lands", json=body).json()
+    assert lands["final_size"] == 100
+    assert all("Land" in a["card"]["type_line"] for a in res["added"] + lands["added"])
+
+
+@pytest.mark.parametrize("path", ["/deck/lands", "/deck/complete", "/deck/cuts?to_100=true"])
+@pytest.mark.parametrize("template, says", [
+    ({"land": -5}, "land"), ({"synergy": 0, "counters": 0, "tokens": 0}, "synergy")])
+def test_a_template_that_makes_no_sense_is_refused(path, template, says):
+    """-5 lands reported 5 lands too many in a deck without one; a quota for synergy, the
+    overflow, stopped the fill at 70 cards."""
+    r = client.post(path, json={"commander_id": _id("Krenko, Mob Boss"), "cards": [],
+                                "template": template})
+    assert r.status_code == 422 and says in r.json()["detail"]
+
+
+# ---- how much one request may send (Neon's review of ba179b0) -----------------
+
+@pytest.mark.parametrize("path", ["/deck/lands", "/deck/complete"])
+def test_the_land_tools_refuse_a_deck_of_more_than_300_cards(path):
+    """50,000 lines of 99 Mountains were expanded into 4,950,000 copies."""
+    ask = lambda q: client.post(path, json={  # noqa: E731
+        "commander_id": _id("Krenko, Mob Boss"),
+        "cards": [{"id": _id("Mountain"), "quantity": 99}] * 3 + [
+            {"id": _id("Mountain"), "quantity": q}]})
+    assert ask(3).status_code == 200
+    r = ask(4)
+    assert r.status_code == 400 and r.json()["detail"] == "deck has 301 cards; at most 300 allowed"
+
+
+@pytest.mark.parametrize("path", ["analyze", "diagnose", "graph", "upgrade-sweep", "combos",
+                                  "engines", "complete", "cuts", "recommend", "export"])
+def test_no_deck_request_may_have_more_than_1000_lines(path):
+    r = client.post(f"/deck/{path}", json={
+        "commander_id": _id("Krenko, Mob Boss"), "cards": [{"id": _id("Mountain")}] * 1001})
+    assert r.status_code == 422

@@ -55,7 +55,8 @@ _ROLE_LABEL = {
 
 
 def validate_template(template: dict | None) -> None:
-    """Raise ValueError naming any key that is not one of doctor.TEMPLATE's roles.
+    """Raise ValueError naming any key that is not one of doctor.TEMPLATE's roles, or a
+    role asked for less than zero times.
 
     category_of also yields counters / tokens / synergy, but those are not quota roles
     (templates.py presets only ever send the five TEMPLATE keys)."""
@@ -63,6 +64,9 @@ def validate_template(template: dict | None) -> None:
     if bad:
         raise ValueError(f"unknown template role(s) {', '.join(bad)}; "
                          f"allowed: {', '.join(TEMPLATE)}")
+    negative = sorted(k for k, v in (template or {}).items() if v < 0)
+    if negative:
+        raise ValueError(f"{', '.join(negative)} cannot be below 0")
 
 
 def _front_face(card: dict) -> dict:

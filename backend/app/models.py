@@ -150,7 +150,8 @@ class DeckEntry(BaseModel):
 
 class DeckRequest(BaseModel):
     commander_id: str | None = None
-    cards: list[DeckEntry]
+    # Far above any deck or pile: several endpoints read the database once per line.
+    cards: list[DeckEntry] = Field(max_length=1000)
     # Optional composition quotas (doctor keys: land/ramp/card_draw/removal/board_wipe)
     # set by the active template; /deck/complete fills toward these when present.
     template: dict[str, int] | None = None

@@ -69,6 +69,16 @@ def _command_zone(store, req: DeckRequest | ThemeSuggestRequest,
     return zone
 
 
+def _template(req: DeckRequest) -> dict[str, int]:
+    """The quotas asked for over the default ones; 422 on an unknown role or a negative
+    number."""
+    try:
+        validate_cut_template(req.template)
+    except ValueError as exc:
+        raise HTTPException(422, f"template: {exc}") from exc
+    return {**DOCTOR_TEMPLATE, **(req.template or {})}
+
+
 def _copies(req: DeckRequest, zone: list[str]) -> list[str]:
     """The deck outside the command zone, one id per copy (`quantity` of each entry): the
     land tools count basics by quantity, so a finished deck holds exactly 100 cards."""
@@ -709,12 +719,11 @@ def deck_complete(req: DeckRequest, explain: bool = False) -> dict:
     illegal commander. Every copy counts: 30 Mountains sent once with quantity 30 are 30
     cards and 30 lands, and the basics returned are copies to add to what the deck holds.
     `lands_over` and `nonlands_over` say what the deck already had too many of."""
+    _check_deck_size(req)
+    template = _template(req)
     store = get_store()
     zone = _command_zone(store, req)
     deck_ids = _copies(req, zone)
-    # The active template (if any) sets the quotas; merge over the default so a
-    # partial template still has every category complete_deck expects.
-    template = {**DOCTOR_TEMPLATE, **(req.template or {})}
     result = complete_deck(store, req.commander_id, deck_ids, template=template,
                            partner_ids=zone[1:])
     added = []
@@ -738,10 +747,11 @@ def deck_lands(req: DeckRequest, max_price: float = Query(0.0, ge=0)) -> dict:
     max_price=10 → skip lands with USD price > $10 (null-priced lands always pass).
     Every copy counts, as for /deck/complete: a basic sent with quantity N is N lands.
     """
+    _check_deck_size(req)
+    template = _template(req)
     store = get_store()
     zone = _command_zone(store, req)
     deck_ids = _copies(req, zone)
-    template = {**DOCTOR_TEMPLATE, **(req.template or {})}
     result = fill_lands(store, req.commander_id, deck_ids, template=template,
                         max_price=max_price, partner_ids=zone[1:])
     added = []
@@ -772,14 +782,11 @@ def deck_cuts(req: DeckRequest, limit: int = Query(10, le=30),
     partners = [e.id for e in req.cards
                 if e.zone == "Commanders" and e.id != req.commander_id]
     if to_100:
-        try:
-            validate_cut_template(req.template)
-        except ValueError as exc:
-            raise HTTPException(422, f"template: {exc}") from exc
+        template = _template(req)
         expanded = [e.id for e in req.cards if e.zone != "Commanders"
                     for _ in range(e.quantity)]
         res = cut_to_100(store, req.commander_id, expanded,
-                         template={**DOCTOR_TEMPLATE, **(req.template or {})}, target=target,
+                         template=template, target=target,
                          partner_ids=partners)
         cuts = []
         for c in res["cuts"]:
@@ -801,8 +808,9 @@ def deck_cuts(req: DeckRequest, limit: int = Query(10, le=30),
     return {"cuts": cuts[:limit]}
 
 
-# What one request may send: total copies for /deck/cuts and /deck/pivot, which score every
-# copy; different cards for /deck/recommend.
+# What one request may send: total copies for the endpoints that go through every copy
+# (/deck/cuts, /deck/pivot, /deck/complete, /deck/lands); different cards for
+# /deck/recommend. DeckRequest caps the lines of all the others.
 MAX_DECK_CARDS = 300
 
 

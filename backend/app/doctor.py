@@ -112,9 +112,10 @@ def complete_deck(store: Store, commander_id: str, deck_ids: list[str],
 
     added: list[dict] = []
     slots = DECK_SIZE - len(command)                       # 99 with one commander
-    lands_over = max(counts["land"] - template["land"], 0)
-    nonlands_over = max(nonland_count() - (slots - template["land"]), 0)
-    nonland_target = slots - max(template["land"], counts["land"])   # 62 with 37 lands
+    land_quota = min(template["land"], slots)              # a person may type any number
+    lands_over = max(counts["land"] - land_quota, 0)
+    nonlands_over = max(nonland_count() - (slots - land_quota), 0)
+    nonland_target = slots - max(land_quota, counts["land"])   # 62 with 37 lands
 
     def capped(cat: str) -> bool:
         # Quota categories are capped at their template; "synergy" is the uncapped overflow.
@@ -183,7 +184,7 @@ def complete_deck(store: Store, commander_id: str, deck_ids: list[str],
             refresh_pool()
             since_refresh = 0
 
-    land_deficit = min(template["land"], slots - nonland_count()) - counts["land"]
+    land_deficit = min(land_quota, slots - nonland_count()) - counts["land"]
     _add_lands(store, ci, present, added, land_deficit)
 
     final_size = len(command) + len(deck_ids) + sum(a["quantity"] for a in added)
