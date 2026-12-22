@@ -418,6 +418,9 @@ def run(args) -> dict:
     G.update(store=store, cards=cards, rate=rate, staples=staples, new=new, pop_order={},
              methods=methods, partial=not args.no_partial)
     decks = testset["decks"]
+    if args.fold:      # commander-disjoint halves: tune anything on "fit", report on "report"
+        want = 0 if args.fold == "fit" else 1
+        decks = [d for d in decks if h("fold", d["commander"])[0] % 2 == want]
     if args.max_decks and len(decks) > args.max_decks:     # a fixed sample, for a quick look
         decks = sorted(sorted(decks, key=lambda d: h("sample", d["deck_id"]))[:args.max_decks],
                        key=lambda d: d["deck_id"])
@@ -432,7 +435,7 @@ def run(args) -> dict:
     summary = aggregate(records, testset)
     return {
         "meta": {"label": args.label, "git": git_rev(), "split": args.split,
-                 "testset": f"{testset['id']}:{len(decks)}",
+                 "testset": f"{testset['id']}:{args.fold or 'all'}:{len(decks)}",
                  "parts": testset["parts"], "test_decks": len(decks),
                  "train_decks_mined": testset["train_decks_mined"], "pairs": testset["pairs"],
                  "filter": testset["filter"], "seconds": round(time.time() - t0, 1),
@@ -458,6 +461,9 @@ def main(argv=None) -> int:
     ap.add_argument("--cache", default=os.environ.get(
         "DECKDOCTOR_EVAL_CACHE", str(Path.home() / ".cache" / "deckdoctor-eval")))
     ap.add_argument("--workers", type=int, default=max(1, min(12, (os.cpu_count() or 2) - 2)))
+    ap.add_argument("--fold", choices=("fit", "report"),
+                    help="score one half of the commanders: choose weights on 'fit', then "
+                         "report them on 'report' (no commander is in both)")
     ap.add_argument("--max-decks", type=int, help="score a fixed sample of the test decks")
     ap.add_argument("--methods", nargs="*", help="engine lists to score (default: all)")
     ap.add_argument("--no-partial", action="store_true", help="skip the partial-deck scheme")
