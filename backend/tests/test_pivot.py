@@ -22,8 +22,8 @@ KARADOR = ("21c718f2-b7a2-4d3d-b5de-629347e6a45b", "Karador, Ghost Chieftain",
            ["B", "G", "W"], "Legendary Creature — Centaur Spirit")
 ATRAXA = ("20e44330-f880-455e-852c-16d0a985cdf0", "Atraxa, Praetors' Voice",
           ["B", "G", "U", "W"], "Legendary Creature — Phyrexian Angel Horror")
-LUTRI = ("08d24f3f-bff1-4424-a029-3221c4e395b3", "Lutri, the Spellchaser",
-         ["R", "U"], "Legendary Creature — Elemental Otter")  # Commander-banned
+ERAYO = ("0b61d772-2d8b-4acf-9dd2-b2e8b03538c8", "Erayo, Soratami Ascendant",
+         ["U"], "Legendary Creature — Moonfolk Monk")  # Commander-banned
 SOL_RING = ("8ae6d023-2945-47f1-bc9f-f9c5ff9f5282", "Sol Ring", [], "Artifact")
 STE = ("7a8b1c49-8594-426d-b585-41140235bb0e", "Sakura-Tribe Elder", ["G"],
        "Creature — Snake Shaman")
@@ -34,7 +34,7 @@ COUNTERSPELL = ("9cb2478c-1672-44eb-a9a1-a103fcdf3701", "Counterspell", ["U"], "
 FOREST = ("aea42376-97f6-4313-b139-7eeaf427b22b", "Forest", ["G"], "Basic Land — Forest")
 SWORDS = ("68ec2aed-7662-48ae-ab25-04f74ece1e41", "Swords to Plowshares", ["W"], "Instant")
 
-ALL = [MEREN, MULDROTHA, KARADOR, ATRAXA, LUTRI, SOL_RING, STE, EWIT, GRAVE_PACT,
+ALL = [MEREN, MULDROTHA, KARADOR, ATRAXA, ERAYO, SOL_RING, STE, EWIT, GRAVE_PACT,
        COUNTERSPELL, FOREST, SWORDS]
 
 
@@ -82,7 +82,7 @@ EDH = {
     MEREN[0]: {STE[0]: (0.25, 0.70), EWIT[0]: (0.05, 0.50)},
     KARADOR[0]: {EWIT[0]: (0.10, 0.60)},
     ATRAXA[0]: {SOL_RING[0]: (0.00, 0.95)},
-    LUTRI[0]: {COUNTERSPELL[0]: (0.30, 0.80), SOL_RING[0]: (0.0, 0.9)},
+    ERAYO[0]: {COUNTERSPELL[0]: (0.30, 0.80), SOL_RING[0]: (0.0, 0.9)},
 }
 
 
@@ -103,7 +103,8 @@ def test_score_commander_no_hits_gives_none_synergy():
     assert m.hits == 0 and m.synergy_mean is None and m.score == 0.0
 
 
-def test_ranks_commander_whose_page_covers_the_deck_and_omits_pageless():
+def test_ranks_commander_whose_page_covers_the_deck_and_omits_pageless(monkeypatch):
+    monkeypatch.setattr("app.pivot.BANLIST", frozenset({ERAYO[1]}))
     store = _Store(EDH)
     deck = _ids(STE, EWIT, GRAVE_PACT, SOL_RING, FOREST)
     out = find_pivots(store, None, deck, include_all=True)
@@ -113,7 +114,7 @@ def test_ranks_commander_whose_page_covers_the_deck_and_omits_pageless():
     names = [c["commander"]["name"] for c in out["candidates"]]
     assert names[0] == "Muldrotha, the Gravetide"
     assert names.index("Meren of Clan Nel Toth") < names.index("Karador, Ghost Chieftain")
-    assert "Lutri, the Spellchaser" not in names   # banned (and off-colour anyway)
+    assert "Erayo, Soratami Ascendant" not in names   # banned (and off-colour anyway)
     assert out["current"] is None
     top = out["candidates"][0]
     assert top["in_identity"] is True and top["better_than_current"] is None
@@ -159,11 +160,13 @@ def test_off_color_cards_are_listed_and_capped():
     assert atr["metrics"].score == 0.0
 
 
-def test_banned_in_identity_commander_is_excluded():
+def test_banned_in_identity_commander_is_excluded(monkeypatch):
+    # BANLIST is the manual override (Scryfall legality handles real bans upstream).
+    monkeypatch.setattr("app.pivot.BANLIST", frozenset({ERAYO[1]}))
     store = _Store(EDH)
     out = find_pivots(store, None, _ids(COUNTERSPELL, SOL_RING), include_all=True)
     names = [c["commander"]["name"] for c in out["candidates"]]
-    assert "Lutri, the Spellchaser" not in names
+    assert "Erayo, Soratami Ascendant" not in names
 
 
 def test_popularity_evidence_only_when_known():
