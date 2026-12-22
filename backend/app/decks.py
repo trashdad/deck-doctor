@@ -69,23 +69,29 @@ class UserDecks:
 
     def get(self, deck_id: str, user_id: int) -> dict | None:
         with db.cursor() as cur:
-            cur.execute(
-                "SELECT id, name, commander_id, created_at, updated_at "
-                "FROM decks WHERE id=%s AND user_id=%s", (deck_id, user_id))
-            row = cur.fetchone()
-            if row is None:
-                return None
-            cur.execute(
-                "SELECT card_id, zone, quantity FROM deck_cards WHERE deck_id=%s",
-                (deck_id,))
-            cards = cur.fetchall()
+            return self._read(cur, deck_id, user_id)
+
+    @staticmethod
+    def _read(cur, deck_id: str, user_id: int) -> dict | None:
+        cur.execute(
+            "SELECT id, name, commander_id, created_at, updated_at "
+            "FROM decks WHERE id=%s AND user_id=%s", (deck_id, user_id))
+        row = cur.fetchone()
+        if row is None:
+            return None
+        cur.execute(
+            "SELECT card_id, zone, quantity FROM deck_cards WHERE deck_id=%s",
+            (deck_id,))
         return {
             "id": row[0], "name": row[1], "commander_id": row[2],
             "created_at": row[3], "updated_at": row[4],
-            "cards": [{"card_id": c[0], "zone": c[1], "quantity": c[2]} for c in cards],
+            "cards": [{"card_id": c[0], "zone": c[1], "quantity": c[2]}
+                      for c in cur.fetchall()],
         }
 
     # ---- writes ----------------------------------------------------------
+    # create and update answer with the deck as saved, read inside the transaction: nothing
+    # that can fail comes after the commit, so an error means the deck was not saved.
     def _write_cards(self, cur, deck_id: str, cards: list[dict]) -> None:
         cur.execute("DELETE FROM deck_cards WHERE deck_id=%s", (deck_id,))
         if cards:
@@ -95,7 +101,7 @@ class UserDecks:
                   int(c.get("quantity", 1))) for c in cards])
 
     def create(self, user_id: int, name: str, commander_id: str | None,
-               cards: list[dict]) -> str:
+               cards: list[dict]) -> dict:
         deck_id = uuid.uuid4().hex
         ts = _now()
         with db.cursor(commit=True) as cur:
@@ -104,20 +110,21 @@ class UserDecks:
                 "VALUES (%s,%s,%s,%s,%s,%s)",
                 (deck_id, user_id, name, commander_id, ts, ts))
             self._write_cards(cur, deck_id, cards)
-        return deck_id
+            return self._read(cur, deck_id, user_id)
 
     def update(self, deck_id: str, user_id: int, name: str,
-               commander_id: str | None, cards: list[dict]) -> bool:
+               commander_id: str | None, cards: list[dict]) -> dict | None:
+        """The deck as saved, or None when this user has no such deck."""
         with db.cursor(commit=True) as cur:
             cur.execute("SELECT 1 FROM decks WHERE id=%s AND user_id=%s", (deck_id, user_id))
             if cur.fetchone() is None:
-                return False
+                return None
             cur.execute(
                 "UPDATE decks SET name=%s, commander_id=%s, updated_at=%s "
                 "WHERE id=%s AND user_id=%s",
                 (name, commander_id, _now(), deck_id, user_id))
             self._write_cards(cur, deck_id, cards)
-        return True
+            return self._read(cur, deck_id, user_id)
 
     def delete(self, deck_id: str, user_id: int) -> bool:
         with db.cursor(commit=True) as cur:

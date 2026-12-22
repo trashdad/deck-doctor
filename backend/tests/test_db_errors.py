@@ -245,19 +245,15 @@ def test_an_error_that_retrying_cannot_cure_stays_a_500(monkeypatch):
     assert client.get("/cards/commanders").status_code == 500
 
 
-def test_a_store_that_cannot_load_is_a_503_and_is_retried(monkeypatch):
-    """The Store is built on the first request. A database error then used to leave an
-    empty Store in the cache until a restart; now the request is a 503 and the next one
-    builds the Store again."""
-    import app.main as main_mod
-    calls = []
-
-    def failing_store():
-        calls.append(1)
-        raise psycopg2.OperationalError("could not connect to server")
-    monkeypatch.setattr(main_mod, "get_store", failing_store)
-    client = TestClient(main_mod.app, raise_server_exceptions=False)
-    body = {"commander_id": "anything", "cards": []}
-    assert client.post("/deck/recommend", json=body).status_code == 503
-    assert client.post("/deck/recommend", json=body).status_code == 503
-    assert len(calls) == 2
+def test_a_store_that_cannot_load_is_a_503_and_is_retried(fake_db, fresh_store_cache):
+    """The Store is built on the first request and cached (store.get_store). A database error
+    then used to leave an empty Store in the cache until a restart; now the request is a 503
+    and the next one builds the Store again."""
+    from app.main import app
+    fake = fake_db(broken=["card_cooccurrence"])
+    client = TestClient(app, raise_server_exceptions=False)
+    assert client.get("/health").status_code == 503
+    fake.broken.clear()
+    r = client.get("/health")
+    assert r.status_code == 200 and r.json()["cards"] > 0
+    assert get_store() is get_store()                    # and that one stays

@@ -7,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import jwt  # noqa: E402
+import psycopg2  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -166,3 +167,58 @@ def test_auth_me_shapes():
     client.cookies.clear()
     assert client.get("/auth/me").json() == {"user": None}
     _as(_USER_A)
+
+
+# ---- a save and a database error (review-H finding 4) -------------------------
+
+def _down(*_a, **_k):
+    raise psycopg2.OperationalError("server closed the connection unexpectedly")
+
+
+def _saved_names() -> list[str]:
+    with db.cursor() as cur:
+        cur.execute("SELECT name FROM decks ORDER BY name")
+        return [r[0] for r in cur.fetchall()]
+
+
+def _writes():
+    ur = _id("The Ur-Dragon")
+    body = {"name": "Second", "commander_id": ur,
+            "cards": [{"id": ur, "zone": "Commanders", "quantity": 1}]}
+    return {
+        "create": lambda c, _deck: c.post("/decks", json=body),
+        "update": lambda c, deck: c.put(f"/decks/{deck}", json=body),
+        "import": lambda c, _deck: c.post("/decks/import",
+                                          json={"name": "Second", "text": "1 Sol Ring"}),
+    }
+
+
+@pytest.mark.parametrize("write", ["create", "update", "import"])
+def test_a_saved_deck_is_never_answered_with_a_503(monkeypatch, write):
+    """The answer used to be read back after the commit: a connection dropped in between
+    gave a 503 for a deck that was saved, and trying again saved it twice."""
+    first = client.post("/decks", json={"name": "First", "cards": []}).json()["id"]
+    monkeypatch.setattr(decks_module.UserDecks, "get", _down)
+    r = _writes()[write](TestClient(app, cookies=client.cookies,
+                                    raise_server_exceptions=False), first)
+    assert r.status_code in (200, 201), r.text
+    deck = r.json().get("deck", r.json())
+    assert deck["name"] == "Second" and len(deck["cards"]) == 1
+    assert "Second" in _saved_names()
+
+
+@pytest.mark.parametrize("write", ["create", "update", "import"])
+def test_a_503_means_nothing_was_saved(monkeypatch, write):
+    """When the Store cannot be built the request fails before it writes."""
+    import app.main as main_mod
+    first = client.post("/decks", json={"name": "First", "cards": []}).json()["id"]
+    write_it = _writes()[write]
+    monkeypatch.setattr(main_mod, "get_store", _down)
+    r = write_it(TestClient(app, cookies=client.cookies, raise_server_exceptions=False), first)
+    assert r.status_code == 503 and r.json()["detail"] == main_mod.DATABASE_UNAVAILABLE
+    assert _saved_names() == ["First"]
+
+
+def test_the_503_sentence_is_true_for_a_save():
+    from app.main import DATABASE_UNAVAILABLE
+    assert "card database" not in DATABASE_UNAVAILABLE and "read" not in DATABASE_UNAVAILABLE

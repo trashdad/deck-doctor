@@ -35,7 +35,7 @@ from .models import (Card, CompleteResponse, CutsResponse, DeckAnalysis, DeckCom
                      UpgradeResponse, UpgradeSweepResponse)
 from . import brackets, db
 from .auth import current_user, require_local_or_admin, require_user
-from .store import MissingTables, get_store
+from .store import MissingTables, Store, get_store
 from .commanders import COMMANDER_RULE, command_zone_problem, commander_identity
 from .suggest import recommend
 from . import suggest as suggest_module
@@ -75,9 +75,9 @@ def _copies(req: DeckRequest, zone: list[str]) -> list[str]:
     return [e.id for e in req.cards if e.id not in zone for _ in range(e.quantity)]
 
 
-def _deck_detail(deck: dict) -> dict:
-    """Resolve a stored deck's card ids to Card objects (drop unresolvable)."""
-    store = get_store()
+def _deck_detail(store: Store, deck: dict) -> dict:
+    """Resolve a stored deck's card ids to Card objects (drop unresolvable). The caller gets
+    the Store before it writes: one that cannot be built must fail before a deck is saved."""
     cards = []
     for row in deck["cards"]:
         card = store.get(row["card_id"])
@@ -106,8 +106,8 @@ app.add_middleware(
 app.include_router(simmander_v1_router)
 
 log = logging.getLogger("deckdoctor")
-DATABASE_UNAVAILABLE = ("The card database could not be read just now, so this request "
-                        "was not answered. Please try again in a minute.")
+DATABASE_UNAVAILABLE = ("The database could not be reached just now, so nothing was loaded "
+                        "or saved. Please try again in a minute.")
 
 
 # The database errors that mean "could not read it now": no connection or a dropped one,
@@ -564,18 +564,17 @@ def decks_list(user: dict = Depends(require_user)) -> list[dict]:
 
 @app.post("/decks", response_model=DeckDetail, status_code=201)
 def decks_create(req: DeckSave, user: dict = Depends(require_user)) -> dict:
+    store = get_store()
     cards = [e.model_dump() for e in req.cards]
-    deck_id = get_userdecks().create(user["id"], req.name, req.commander_id, cards)
-    return _deck_detail(get_userdecks().get(deck_id, user["id"]))
+    return _deck_detail(store, get_userdecks().create(user["id"], req.name, req.commander_id, cards))
 
 
 @app.post("/decks/import", response_model=ImportResult)
 def decks_import(req: ImportRequest, user: dict = Depends(require_user)) -> dict:
     store = get_store()
     cards, unresolved, commander_id = parse_decklist(store, req.text)
-    deck_id = get_userdecks().create(user["id"], req.name, commander_id, cards)
-    return {"deck": _deck_detail(get_userdecks().get(deck_id, user["id"])),
-            "unresolved": unresolved}
+    deck = get_userdecks().create(user["id"], req.name, commander_id, cards)
+    return {"deck": _deck_detail(store, deck), "unresolved": unresolved}
 
 
 @app.get("/decks/{deck_id}", response_model=DeckDetail)
@@ -583,15 +582,17 @@ def decks_get(deck_id: str, user: dict = Depends(require_user)) -> dict:
     deck = get_userdecks().get(deck_id, user["id"])
     if deck is None:
         raise HTTPException(404, "deck not found")
-    return _deck_detail(deck)
+    return _deck_detail(get_store(), deck)
 
 
 @app.put("/decks/{deck_id}", response_model=DeckDetail)
 def decks_update(deck_id: str, req: DeckSave, user: dict = Depends(require_user)) -> dict:
+    store = get_store()
     cards = [e.model_dump() for e in req.cards]
-    if not get_userdecks().update(deck_id, user["id"], req.name, req.commander_id, cards):
+    deck = get_userdecks().update(deck_id, user["id"], req.name, req.commander_id, cards)
+    if deck is None:
         raise HTTPException(404, "deck not found")
-    return _deck_detail(get_userdecks().get(deck_id, user["id"]))
+    return _deck_detail(store, deck)
 
 
 @app.delete("/decks/{deck_id}", status_code=204)
