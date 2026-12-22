@@ -100,7 +100,7 @@ export function CommanderStrip({ commanders, onRemove, controls }: Props) {
 
       {commanders.length === 0 ? (
         <p className="text-sm italic text-[#c8b6ff]/70">
-          Pick a Legendary Creature from the commander list to set your commander
+          Pick a card from the commander list to set your commander
         </p>
       ) : (
         <>

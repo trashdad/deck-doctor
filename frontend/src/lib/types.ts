@@ -32,6 +32,9 @@ export interface Card {
   deck_count?: number | null;
   /** A Game Changer under the bracket rules: the card file's flag, else the dated list. */
   game_changer?: boolean;
+  /** May lead a deck on its own (backend app/commanders.is_commander). Absent on card
+   * objects saved before the API sent it: see lib/commander.ts. */
+  is_commander?: boolean;
 }
 
 export type CommanderSort = "popularity" | "name" | "ier";

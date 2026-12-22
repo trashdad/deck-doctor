@@ -1,6 +1,7 @@
 import type { Card } from "@/lib/types";
 import { ZONES, type Zone } from "@/lib/zones";
 import { canHavePartner, isValidPartner } from "@/lib/partners";
+import { canLead } from "@/lib/commander";
 import { amazonCardUrl, manapoolCardUrl, tcgplayerCardUrl } from "@/lib/affiliate";
 import type { CardContext } from "@/store/ui";
 import type { ReactNode } from "react";
@@ -60,8 +61,6 @@ export function scryfallUrl(name: string): string {
   return `https://scryfall.com/search?q=${encodeURIComponent(`!"${name}"`)}`;
 }
 
-const isLegendaryCreature = (card: Card) => (card.type_line ?? "").includes("Legendary Creature");
-
 /**
  * Context-dependent action list, in the order of plan §4.7.3. Hidden items are
  * omitted, not disabled. Pure — unit-testable against the gallery.
@@ -91,7 +90,7 @@ export function buildCardActions(ctx: CardContext, card: Card, deps: ActionDeps)
       onSelect: () => deps.deck.remove(card),
     });
   }
-  if (isLegendaryCreature(card) && !isCommander) {
+  if (canLead(card) && !isCommander) {
     primary.push({
       id: "set-commander",
       label: "Set as commander",

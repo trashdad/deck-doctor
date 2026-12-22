@@ -1,5 +1,5 @@
 {
- "_fixture": "FIXTURE for tests/live-mock.spec.ts. Cards are copied by id from data/cards.json (real Scryfall ids, names, oracle text, image URLs). mechanic_tags / wincon are FIXTURE annotations that only steer lane placement; ier is null. Regenerate with the gen_fixture.py snippet described in tests/fixtures/live/index.ts.",
+ "_fixture": "FIXTURE for tests/live-mock.spec.ts. Cards are copied by id from data/cards.json (real Scryfall ids, names, oracle text, image URLs). mechanic_tags / wincon are FIXTURE annotations that only steer lane placement; ier is null. Regenerate with the gen_fixture.py snippet described in tests/fixtures/live/index.ts. is_commander is the back end's rule (app/commanders.is_commander) on the card-file record, as the API sends it.",
  "commander": {
   "id": "824b2d73-2151-4e5e-9f05-8f63e2bdcaa9",
   "name": "Krenko, Mob Boss",
@@ -21,7 +21,8 @@
   "ier": null,
   "mechanic_tags": [
    "token_created"
-  ]
+  ],
+  "is_commander": true
  },
  "deck": [
   {
@@ -41,7 +42,8 @@
    "ier": null,
    "mechanic_tags": [
     "ramp"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "dc04f5a7-94cf-417d-a09b-972a1ca97ec8",
@@ -60,7 +62,8 @@
    "ier": null,
    "mechanic_tags": [
     "ramp"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "3935034b-611f-4ce7-9bba-14c3b31eb597",
@@ -79,7 +82,8 @@
    "ier": null,
    "mechanic_tags": [
     "ramp"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "385b9f5e-81dd-49f6-a644-59d53245e3dc",
@@ -98,7 +102,8 @@
    "ier": null,
    "mechanic_tags": [
     "ramp"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "ad881aa0-decc-447b-8c8a-983546a9a55a",
@@ -117,7 +122,8 @@
    "ier": null,
    "mechanic_tags": [
     "ramp"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "5c617d99-354a-4586-9a09-1671c0e88754",
@@ -136,7 +142,8 @@
    "ier": null,
    "mechanic_tags": [
     "ramp"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "7bc508b3-8b38-4cf0-89a7-a2cb247ed083",
@@ -159,7 +166,8 @@
    "ier": null,
    "mechanic_tags": [
     "ramp"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "4e5d5649-3e30-4aca-80f8-5a7522d366da",
@@ -180,7 +188,8 @@
    "ier": null,
    "mechanic_tags": [
     "card_draw"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "fc019ffa-4461-4f3d-ab8d-e4d20e77ca0c",
@@ -205,7 +214,8 @@
    "ier": null,
    "mechanic_tags": [
     "card_draw"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "e7c4556f-652b-4df0-a501-d413d32e7a91",
@@ -228,7 +238,8 @@
    "ier": null,
    "mechanic_tags": [
     "card_draw"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "988134ec-2610-4245-968c-52ddb1f4e62a",
@@ -251,7 +262,8 @@
    "ier": null,
    "mechanic_tags": [
     "card_draw"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "e3bca51a-b9be-4be2-a256-b15853fde433",
@@ -274,7 +286,8 @@
    "ier": null,
    "mechanic_tags": [
     "card_draw"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "3a21478b-aa47-442d-b04b-33db3f9fe529",
@@ -297,7 +310,8 @@
    "ier": null,
    "mechanic_tags": [
     "card_draw"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "fba83c0d-f72b-442c-ae30-6cf557bd157d",
@@ -322,7 +336,8 @@
    "ier": null,
    "mechanic_tags": [
     "card_draw"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "bde26955-6de3-4212-9e1a-5e11f73ebf44",
@@ -345,7 +360,8 @@
    "ier": null,
    "mechanic_tags": [
     "removal"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "2a6c3d3b-93ec-43df-a0cd-ea12ab047d51",
@@ -368,7 +384,8 @@
    "ier": null,
    "mechanic_tags": [
     "removal"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "9b5a8df2-2bc0-408c-a9d2-e70c0f56642d",
@@ -393,7 +410,8 @@
    "ier": null,
    "mechanic_tags": [
     "removal"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "31af49a8-e655-4670-b035-58171a6a57b9",
@@ -416,7 +434,8 @@
    "ier": null,
    "mechanic_tags": [
     "removal"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "18cb5303-de57-4aff-a068-9701ebe19869",
@@ -439,7 +458,8 @@
    "ier": null,
    "mechanic_tags": [
     "counter_spell"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "2dea1e46-9786-429f-ad57-d608c006f508",
@@ -462,7 +482,8 @@
    "ier": null,
    "mechanic_tags": [
     "counter_spell"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "175eb155-7262-4c2e-85c3-e0cc9be855e5",
@@ -485,7 +506,8 @@
    "ier": null,
    "mechanic_tags": [
     "board_wipe"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "85d431c2-e4fa-426d-83cb-ecb782e7e87d",
@@ -509,7 +531,8 @@
    "mechanic_tags": [
     "removal",
     "board_wipe"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "a2d3ddb9-ddfb-4ca9-ae77-cf691d385a4a",
@@ -532,7 +555,8 @@
    "ier": null,
    "mechanic_tags": [
     "token_created"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "fd170aa1-18be-470e-aa36-bfb11e9f92c1",
@@ -557,7 +581,8 @@
    "ier": null,
    "mechanic_tags": [
     "token_created"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "699295ea-edf4-46f4-972e-82359c80bb2e",
@@ -580,7 +605,8 @@
    "ier": null,
    "mechanic_tags": [
     "token_created"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "5183ca53-dc90-4971-a610-38b4ba85dc83",
@@ -603,7 +629,8 @@
    "ier": null,
    "mechanic_tags": [
     "token_created"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "2d19a474-b008-4088-8a31-333c0b2d9d65",
@@ -626,7 +653,8 @@
    "ier": null,
    "mechanic_tags": [
     "token_created"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "18a9fb7b-780c-46c7-9a5f-f9abb3c353df",
@@ -647,7 +675,8 @@
     "normal": "https://cards.scryfall.io/normal/front/1/8/18a9fb7b-780c-46c7-9a5f-f9abb3c353df.jpg?1783904248"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": false
   },
   {
    "id": "75cebafe-00e5-478d-b34e-35b1b3f02e50",
@@ -670,7 +699,8 @@
     "normal": "https://cards.scryfall.io/normal/front/7/5/75cebafe-00e5-478d-b34e-35b1b3f02e50.jpg?1783904338"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": false
   },
   {
    "id": "8567a329-9e3a-4c3d-b74d-2a2d2d4c8c41",
@@ -691,7 +721,8 @@
     "normal": "https://cards.scryfall.io/normal/front/8/5/8567a329-9e3a-4c3d-b74d-2a2d2d4c8c41.jpg?1783918937"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": false
   },
   {
    "id": "5e02cf82-0cab-42fb-b323-2e87193a4fc4",
@@ -712,7 +743,8 @@
     "normal": "https://cards.scryfall.io/normal/front/5/e/5e02cf82-0cab-42fb-b323-2e87193a4fc4.jpg?1783910075"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": false
   },
   {
    "id": "6eca7ad8-73e3-489d-90b7-aff9d4b0a0d9",
@@ -733,7 +765,8 @@
     "normal": "https://cards.scryfall.io/normal/front/6/e/6eca7ad8-73e3-489d-90b7-aff9d4b0a0d9.jpg?1783904338"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": false
   },
   {
    "id": "c925965e-3788-4abb-b671-1b61ece27895",
@@ -752,7 +785,8 @@
     "normal": "https://cards.scryfall.io/normal/front/c/9/c925965e-3788-4abb-b671-1b61ece27895.jpg?1783910589"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": false
   },
   {
    "id": "4a78413f-8b7a-460f-ad9c-1074deaf2e70",
@@ -774,7 +808,8 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "wincon": true
+   "wincon": true,
+   "is_commander": false
   },
   {
    "id": "fbd25e79-d29b-4b51-9653-3932c980b931",
@@ -798,7 +833,8 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "wincon": true
+   "wincon": true,
+   "is_commander": true
   }
  ],
  "basic": {
@@ -818,7 +854,8 @@
    "normal": "https://cards.scryfall.io/normal/front/2/a/2a7b2779-92dd-455d-920f-684276608244.jpg?1783903501"
   },
   "ier": null,
-  "mechanic_tags": []
+  "mechanic_tags": [],
+  "is_commander": false
  },
  "basicQuantity": 67,
  "find": [
@@ -843,7 +880,8 @@
     "normal": "https://cards.scryfall.io/normal/front/9/b/9b920dbc-0a61-43b2-9571-dc9d726842eb.jpg?1783931622"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": false
   },
   {
    "id": "3d726dff-2904-4a82-adaa-29c57a5c2aed",
@@ -868,7 +906,8 @@
    "ier": null,
    "mechanic_tags": [
     "token_created"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "e9a1920f-43a9-456f-bc3e-517fee9023df",
@@ -891,7 +930,8 @@
    "ier": null,
    "mechanic_tags": [
     "token_created"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "fb673948-a6fd-4dbf-9239-6f67c2b6b8d0",
@@ -912,7 +952,8 @@
     "normal": "https://cards.scryfall.io/normal/front/f/b/fb673948-a6fd-4dbf-9239-6f67c2b6b8d0.jpg?1783910561"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": false
   },
   {
    "id": "b96b0b4d-ad94-4f1d-b72a-44559c51c76a",
@@ -934,7 +975,8 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "wincon": true
+   "wincon": true,
+   "is_commander": true
   },
   {
    "id": "20c9477a-7d7e-4ba7-adcc-6f103d242427",
@@ -955,7 +997,8 @@
     "normal": "https://cards.scryfall.io/normal/front/2/0/20c9477a-7d7e-4ba7-adcc-6f103d242427.jpg?1783909927"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": false
   },
   {
    "id": "136d69b2-92c1-4f0c-8b1d-1da3f9a596dd",
@@ -976,7 +1019,8 @@
     "normal": "https://cards.scryfall.io/normal/front/1/3/136d69b2-92c1-4f0c-8b1d-1da3f9a596dd.jpg?1783910561"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": false
   },
   {
    "id": "0c7d8714-a0ef-4ae8-909b-60f3319c646c",
@@ -999,7 +1043,8 @@
    "ier": null,
    "mechanic_tags": [
     "token_created"
-   ]
+   ],
+   "is_commander": true
   },
   {
    "id": "71c818eb-3846-471f-967a-76e1cb809b9f",
@@ -1022,7 +1067,8 @@
    "ier": null,
    "mechanic_tags": [
     "token_created"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "a62b7671-efde-40b2-9cb1-76339d614d29",
@@ -1045,7 +1091,8 @@
    "ier": null,
    "mechanic_tags": [
     "token_created"
-   ]
+   ],
+   "is_commander": true
   },
   {
    "id": "6257c8a2-4756-40d2-a61d-9fd2ea3a2a92",
@@ -1063,7 +1110,8 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "wincon": true
+   "wincon": true,
+   "is_commander": false
   },
   {
    "id": "1bd77ae9-c5ba-44af-80e9-7c852722ef6c",
@@ -1085,7 +1133,8 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "wincon": true
+   "wincon": true,
+   "is_commander": false
   },
   {
    "id": "aa1e5db0-4cd8-4d42-bde1-3e3d0041339f",
@@ -1106,7 +1155,8 @@
     "normal": "https://cards.scryfall.io/normal/front/a/a/aa1e5db0-4cd8-4d42-bde1-3e3d0041339f.jpg?1783903921"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": false
   },
   {
    "id": "3bce6015-a7df-43d4-849b-0f306d501658",
@@ -1127,7 +1177,8 @@
     "normal": "https://cards.scryfall.io/normal/front/3/b/3bce6015-a7df-43d4-849b-0f306d501658.jpg?1783904751"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": false
   }
  ],
  "reserve": [
@@ -1150,7 +1201,8 @@
     "normal": "https://cards.scryfall.io/normal/front/4/3/43531409-e086-481a-b718-a01a45b13d10.jpg?1783906071"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": false
   },
   {
    "id": "c427b231-3419-407c-803f-d6bcc37efb1d",
@@ -1171,7 +1223,8 @@
     "normal": "https://cards.scryfall.io/normal/front/c/4/c427b231-3419-407c-803f-d6bcc37efb1d.jpg?1783911487"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": false
   },
   {
    "id": "a05441a9-9603-4a35-90cc-85e24eef09b8",
@@ -1192,7 +1245,8 @@
     "normal": "https://cards.scryfall.io/normal/front/a/0/a05441a9-9603-4a35-90cc-85e24eef09b8.jpg?1783925156"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": false
   },
   {
    "id": "64b67170-1602-4050-80c0-ade2a6cac211",
@@ -1215,7 +1269,8 @@
     "normal": "https://cards.scryfall.io/normal/front/6/4/64b67170-1602-4050-80c0-ade2a6cac211.jpg?1783906024"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": false
   },
   {
    "id": "21775491-53e7-4654-8d23-54d0acd89299",
@@ -1240,7 +1295,8 @@
    "ier": null,
    "mechanic_tags": [
     "card_draw"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "1c3509c6-2ae7-45be-8ac9-4d14d69db32f",
@@ -1265,7 +1321,8 @@
    "ier": null,
    "mechanic_tags": [
     "card_draw"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "a0d50603-e31f-4cd7-b4b6-49847d99eb2e",
@@ -1284,7 +1341,8 @@
    "ier": null,
    "mechanic_tags": [
     "ramp"
-   ]
+   ],
+   "is_commander": false
   },
   {
    "id": "c2cb5a93-d2f9-4df6-9488-c57b6f18ae2b",
@@ -1307,7 +1365,8 @@
    "ier": null,
    "mechanic_tags": [
     "counter_spell"
-   ]
+   ],
+   "is_commander": false
   }
  ],
  "pivotCommanders": [
@@ -1332,7 +1391,8 @@
     "normal": "https://cards.scryfall.io/normal/front/5/0/508b1442-bf2c-4ad6-9bcf-bd894e081ab6.jpg?1783907026"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": true
   },
   {
    "id": "21c718f2-b7a2-4d3d-b5de-629347e6a45b",
@@ -1357,7 +1417,60 @@
     "normal": "https://cards.scryfall.io/normal/front/2/1/21c718f2-b7a2-4d3d-b5de-629347e6a45b.jpg?1783912005"
    },
    "ier": null,
-   "mechanic_tags": []
+   "mechanic_tags": [],
+   "is_commander": true
+  }
+ ],
+ "commanderRule": [
+  {
+   "id": "04fe475d-5f84-41e5-b2b3-10005dce74f0",
+   "name": "Shorikai, Genesis Engine",
+   "cmc": 4.0,
+   "type_line": "Legendary Artifact — Vehicle",
+   "oracle_text": "{1}, {T}: Draw two cards, then discard a card. Create a 1/1 colorless Pilot creature token with \"This token crews Vehicles as though its power were 2 greater.\"\nCrew 8 (Tap any number of creatures you control with total power 8 or more: This Vehicle becomes an artifact creature until end of turn.)",
+   "colors": [
+    "U",
+    "W"
+   ],
+   "color_identity": [
+    "U",
+    "W"
+   ],
+   "power": "8",
+   "toughness": "8",
+   "keywords": [
+    "Crew"
+   ],
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/0/4/04fe475d-5f84-41e5-b2b3-10005dce74f0.jpg?1783907928"
+   },
+   "ier": null,
+   "mechanic_tags": [],
+   "is_commander": true
+  },
+  {
+   "id": "5fbc6091-a161-45b0-9932-543b569caaee",
+   "name": "Westvale Abbey // Ormendahl, Profane Prince",
+   "cmc": 0.0,
+   "type_line": "Land // Legendary Creature — Demon",
+   "oracle_text": "",
+   "colors": [],
+   "color_identity": [
+    "B"
+   ],
+   "power": null,
+   "toughness": null,
+   "keywords": [
+    "Flying",
+    "Lifelink",
+    "Indestructible",
+    "Transform",
+    "Haste"
+   ],
+   "image_uris": null,
+   "ier": null,
+   "mechanic_tags": [],
+   "is_commander": false
   }
  ]
 }

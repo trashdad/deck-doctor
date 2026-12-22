@@ -23,7 +23,8 @@
  *
  * Regenerate cards.json: load data/cards.json, pick the names listed in the deck / find /
  * reserve groups, copy id/name/cmc/type_line/oracle_text/colors/color_identity/power/
- * toughness/keywords/image_uris.normal, set ier=null and the fixture mechanic_tags.
+ * toughness/keywords/image_uris.normal, set ier=null and the fixture mechanic_tags, and set
+ * is_commander to backend app/commanders.is_commander of the card-file record.
  */
 import type { Page, Route } from "@playwright/test";
 import fx from "./cards.json";
@@ -45,6 +46,8 @@ export interface Card {
   mechanic_tags: string[];
   wincon?: boolean;
   game_changer?: boolean;
+  /** The back end's rule (app/commanders.is_commander), as the API sends it. */
+  is_commander?: boolean;
 }
 
 export const FX = fx as unknown as {
@@ -57,6 +60,9 @@ export const FX = fx as unknown as {
   reserve: Card[];
   /** Real commanders copied from data/cards.json. Not part of the seeded deck. */
   pivotCommanders: Card[];
+  /** Real cards the old "Legendary Creature" text test got wrong: Shorikai, Genesis Engine
+   * (a Vehicle; may lead) and Westvale Abbey // Ormendahl (creature on the back; may not). */
+  commanderRule: Card[];
 };
 
 export const API_PREFIX = "/deck-doctor/api";

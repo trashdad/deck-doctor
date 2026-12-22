@@ -38,6 +38,9 @@ class Card(BaseModel):
     # A Game Changer under the bracket rules (app/brackets.py): the card file's Scryfall
     # flag, or the rules file's dated list when the card file predates the flag.
     game_changer: bool = False
+    # May lead a deck on its own (app/commanders.is_commander). The front end reads this
+    # instead of keeping its own copy of the rule.
+    is_commander: bool = False
 
 
 class PairScore(BaseModel):

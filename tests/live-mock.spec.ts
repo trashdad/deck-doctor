@@ -1129,3 +1129,56 @@ test.describe("Bracket floor (mocked /deck/analyze)", () => {
     await expect(page.locator(`${FIND} [data-card-id="${plain.id}"] .dd-badge-gc`)).toHaveCount(0);
   });
 });
+
+// ---------------------------------------------------------------- Who may lead (one rule)
+test.describe("Set as commander follows the API's is_commander (backend app/commanders.py)", () => {
+  const menuLabels = (page: Page) =>
+    page.locator(`${MENU} [role^="menuitem"]`).evaluateAll((els) =>
+      els.map((e) => (e.querySelector(".dd-menu-label")?.textContent ?? e.textContent ?? "").replace("↗", "").trim()),
+    );
+  /** The Find grid answers with `cards`, whatever the query. */
+  const findServes = (cards: unknown[]) => async (p: Page) => {
+    await p.route(new RegExp(`${API_PREFIX}/cards(\\?.*)?$`), (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(cards) }));
+  };
+  const menuOf = async (page: Page, selector: string) => {
+    const el = page.locator(selector).first();
+    await el.scrollIntoViewIfNeeded();
+    await el.focus();
+    await page.keyboard.press("Shift+F10");
+    await expect(page.locator(MENU)).toBeVisible();
+    const got = await menuLabels(page);
+    await page.keyboard.press("Escape");
+    return got;
+  };
+  const [shorikai, westvale] = FX.commanderRule;
+
+  test("CR1 the flag decides, not the words 'Legendary Creature'", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "keyboard/menu path");
+    expect([shorikai.is_commander, westvale.is_commander]).toEqual([true, false]);
+    await gotoDeck(page, { before: findServes(FX.commanderRule) });
+    await openFind(page);
+    // A legendary Vehicle may lead; its type line has no "Legendary Creature".
+    expect(await menuOf(page, `${FIND} [data-card-id="${shorikai.id}"]`)).toContain("Set as commander");
+    // "Land // Legendary Creature — Demon": only the front face counts.
+    expect(await menuOf(page, `${FIND} [data-card-id="${westvale.id}"]`)).not.toContain("Set as commander");
+  });
+
+  test("CR2 an in-deck legendary enchantment creature is offered as commander", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "keyboard/menu path");
+    const purphoros = FX.deck.find((c) => c.name === "Purphoros, God of the Forge")!;
+    expect(purphoros.is_commander).toBe(true);
+    await gotoDeck(page);
+    expect(await menuOf(page, `[data-card-id="${purphoros.id}"][data-context="deck"]`)).toContain("Set as commander");
+  });
+
+  test("CR3 a card object without the flag (saved before the API sent it) keeps the old test", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "keyboard/menu path");
+    const kingpin = FX.find.find((c) => c.name === "Krenko, Tin Street Kingpin")!;
+    const bare = [kingpin, shorikai].map(({ is_commander: _drop, ...c }) => c);
+    await gotoDeck(page, { before: findServes(bare) });
+    await openFind(page);
+    expect(await menuOf(page, `${FIND} [data-card-id="${kingpin.id}"]`)).toContain("Set as commander");
+    expect(await menuOf(page, `${FIND} [data-card-id="${shorikai.id}"]`)).not.toContain("Set as commander");
+  });
+});

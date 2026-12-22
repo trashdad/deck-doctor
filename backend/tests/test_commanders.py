@@ -181,6 +181,37 @@ def test_store_commanders_uses_the_same_rule(card):
     assert got == {"Krenko, Mob Boss", "Shorikai, Genesis Engine", "Daretti, Scrap Savant"}
 
 
+COMMANDER_FLAG_CASES = [
+    ("Krenko, Mob Boss", True),                           # legendary creature
+    ("Shorikai, Genesis Engine", True),                   # legendary Vehicle with P/T
+    ("Daretti, Scrap Savant", True),                      # says it can be your commander
+    ("Jace, the Mind Sculptor", False),                   # planeswalker without that text
+    ("Westvale Abbey // Ormendahl, Profane Prince", False),  # creature on the back face only
+    ("Raised by Giants", False),                          # Background: never alone
+    ("Llanowar Elves", False),
+]
+
+
+@pytest.mark.parametrize("name,expected", COMMANDER_FLAG_CASES)
+def test_every_api_card_carries_the_one_rule_as_is_commander(card, name, expected):
+    # The front end decides "Set as commander" and the Commanders lane from this flag,
+    # so it never keeps a copy of the rule (the old copy matched "Legendary Creature").
+    from fastapi.testclient import TestClient
+    from app.main import app
+    client = TestClient(app)
+    got = client.get(f"/cards/{card(name)['id']}").json()
+    assert got["is_commander"] is expected is is_commander(card(name))
+    by_name = {c["name"]: c for c in client.get("/cards", params={"q": name}).json()}
+    assert by_name[name]["is_commander"] is expected
+
+
+def test_the_commander_list_is_all_flagged():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    listed = TestClient(app).get("/cards/commanders", params={"q": "krenko"}).json()
+    assert listed and all(c["is_commander"] for c in listed)
+
+
 def test_suggest_and_pivot_reexport_the_one_rule():
     from app import commanders, pivot, suggest, templates
     assert suggest.is_commander is commanders.is_commander

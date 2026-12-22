@@ -1,4 +1,5 @@
 import type { Card } from "./types";
+import { canLead } from "./commander";
 import { matchingZones } from "./functions";
 
 // The designated category "zones" of the builder board.
@@ -24,7 +25,7 @@ export type Zone = (typeof ZONES)[number];
 // Delegates to matchingZones (lib/functions.ts) so both autoZone and the Engine
 // Board use the same priority list and can never drift.
 export function autoZone(card: Card): Zone {
-  if (card.type_line.includes("Legendary Creature")) return "Commanders";
+  if (canLead(card)) return "Commanders";
   if (card.wincon) return "Win Conditions";
   return matchingZones(card)[0];
 }
