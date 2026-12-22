@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pytest  # noqa: E402
 
 from app import brackets, suggest  # noqa: E402
-from app.suggest import INCLUSION_WEIGHT, SPELLBOOK_BONUS, WEIGHTS, recommend  # noqa: E402
+from app.suggest import (INCLUSION_WEIGHT, SPELLBOOK_BONUS, WEIGHTS, _rank_with_cap,  # noqa: E402
+                         recommend)
 
 CMD = "Cmd"
 FAST_MANA = "Chrome Mox"          # on the rules file's Permanent Fast Mana list
@@ -368,3 +369,20 @@ def test_with_an_edhrec_page_inclusion_still_takes_its_share():
     got = run(store, [], limit=5)
     expected = (1 - INCLUSION_WEIGHT) * WEIGHTS["edh"] * 0.4 + INCLUSION_WEIGHT * 0.5
     assert got["Plain"]["score"] == pytest.approx(expected, abs=1e-6)
+
+
+def test_a_bonus_card_that_beats_every_plain_card_on_base_is_not_a_promotion():
+    """Review of A2: X beats every card without a bonus on its no-bonus score alone, but
+    a second bonus card's boosted score is above X's base. That used to count X as a
+    promotion and leave one fewer for cards that need one. Only the plain rivals decide."""
+    def card(cid, score, base):
+        return (score, cid, {"combo": 1.0 if score > base else 0.0, "combo_with": "w"}, base)
+    scored = [card("X", 0.55, 0.43), card("Y", 0.51, 0.39), card("P", 0.42, 0.42),
+              card("Z1", 0.50, 0.01), card("Z2", 0.49, 0.01), card("Z3", 0.48, 0.01),
+              card("F1", 0.30, 0.30), card("F2", 0.29, 0.29), card("F3", 0.28, 0.28)]
+    out = _rank_with_cap(scored, 20)
+    assert [cid for _s, cid, _a in out] == ["X", "Y", "Z1", "Z2", "P", "F1", "F2", "F3", "Z3"]
+    shown = {cid: s for s, cid, _a in out}
+    assert shown["X"] == 0.55 and shown["Z2"] == 0.49 and shown["Z3"] == 0.01
+    for k in range(len(out) + 1):
+        assert _rank_with_cap(scored, k) == out[:k]

@@ -318,8 +318,8 @@ def _rank_with_cap(scored: list, limit: int) -> list[tuple[float, str, dict]]:
     Built greedily from the top: each position goes to the best remaining card. A card
     with a combo bonus (score > its no-bonus score `base`) competes with its score while
     fewer than SPELLBOOK_BONUS_ONLY_CAP promotions are used, and with `base` after that.
-    A pick is a promotion when the card won the position with its bonus and would not
-    have won it with `base`. A card ranked on `base` shows that score and no combo bonus;
+    A pick is a promotion when the card won the position with its bonus and some card
+    not yet placed has a higher no-bonus score than its `base`. A card ranked on `base` shows that score and no combo bonus;
     one whose `base` is not positive is left out, like any other card without a signal.
 
     A merge of two sorted lists: the bonus cards by score, every card by `base`."""
@@ -340,17 +340,12 @@ def _rank_with_cap(scored: list, limit: int) -> list[tuple[float, str, dict]]:
         if promotions < SPELLBOOK_BONUS_ONLY_CAP and i < len(bonus):
             score, cid, a, base = bonus[i]
             if j >= len(plain) or (-score, cid) < (-plain[j][3], plain[j][1]):
-                # Won with the bonus. Would `base` have won it too? Its rivals are the
-                # best other bonus card (on its score) and the best other card on base;
-                # a bonus card's base is never its best key, so mixing them is safe.
-                rivals = []
-                k = next_free(bonus, i + 1)
-                if k < len(bonus):
-                    rivals.append((-bonus[k][0], bonus[k][1]))
+                # Won with the bonus. Would `base` have won it too? It is a promotion
+                # only when some other card beats `base` on its own no-bonus score: the
+                # best remaining card on base. Another bonus card's boosted score does
+                # not count, so a card that leads on base alone keeps the slot free.
                 k = next_free(plain, j, skip=cid)
-                if k < len(plain):
-                    rivals.append((-plain[k][3], plain[k][1]))
-                if base <= 0.0 or (rivals and min(rivals) < (-base, cid)):
+                if base <= 0.0 or (k < len(plain) and (-plain[k][3], plain[k][1]) < (-base, cid)):
                     promotions += 1
                 taken.add(cid)
                 out.append((score, cid, a))

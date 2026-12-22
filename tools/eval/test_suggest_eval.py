@@ -133,11 +133,17 @@ def _synthetic(tmp_path):
     return cards_path, decks_db, edhrec_db
 
 
+def _keep_db(monkeypatch) -> None:
+    """Have `monkeypatch` put back, after the test, every app.db function
+    SqliteBackend.install() replaces."""
+    from app import db
+    for attr in ("query", "has_column", "init_pool", "connection", "cursor"):
+        monkeypatch.setattr(db, attr, getattr(db, attr))
+
+
 @pytest.fixture
 def tiny(tmp_path, monkeypatch):
-    from app import db
-    for attr in ("query", "init_pool", "connection", "cursor"):
-        monkeypatch.setattr(db, attr, getattr(db, attr))        # restored after the test
+    _keep_db(monkeypatch)                                       # restored after the test
     monkeypatch.setattr(suggest_eval, "G", {})
     cards_path, decks_db, edhrec_db = _synthetic(tmp_path)
     backend, testset, cards = evaldb.prepare(cards_path, decks_db, edhrec_db, SPLIT,
@@ -210,7 +216,8 @@ def test_cache_is_reused(tiny):
     assert sorted(p.name for p in (tmp / "cache").iterdir()) == before
 
 
-def test_backend_has_column_across_its_parts(tmp_path):
+def test_backend_has_column_across_its_parts(tmp_path, monkeypatch):
+    _keep_db(monkeypatch)
     sqlite3.connect(tmp_path / "a.sqlite").executescript("CREATE TABLE t (a TEXT);")
     sqlite3.connect(tmp_path / "b.sqlite").executescript("CREATE TABLE u (b TEXT, c TEXT);")
     backend = evaldb.SqliteBackend([tmp_path / "a.sqlite", tmp_path / "b.sqlite"])
@@ -219,3 +226,17 @@ def test_backend_has_column_across_its_parts(tmp_path):
     backend.install()
     from app import db
     assert db.has_column("u", "b") and not db.has_column("u", "a")
+
+
+def test_install_is_undone_after_a_test(tmp_path):
+    """Review of A2: install() also sets db.has_column, which the tests did not put back,
+    so later code in the same process asked a deleted SQLite file (and init_pool,
+    connection, cursor stayed refusing when a test installed without monkeypatch)."""
+    from app import db
+    sqlite3.connect(tmp_path / "a.sqlite").executescript("CREATE TABLE t (a TEXT);")
+    before = {k: v for k, v in vars(db).items() if callable(v)}
+    with pytest.MonkeyPatch.context() as mp:
+        _keep_db(mp)
+        evaldb.SqliteBackend([tmp_path / "a.sqlite"]).install()
+    after = {k: v for k, v in vars(db).items() if callable(v)}
+    assert {k for k in before if after.get(k) is not before[k]} == set()

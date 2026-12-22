@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import psycopg2  # noqa: E402
 import pytest  # noqa: E402
 
-from app import brackets, db  # noqa: E402
+from app import brackets, config, db  # noqa: E402
 from app.store import Store  # noqa: E402
 from tests.fixtures.sqlite_db import use_sqlite  # noqa: E402
 
@@ -130,3 +130,35 @@ def test_has_column_raises_when_it_cannot_ask(monkeypatch):
     monkeypatch.setattr(db, "cursor", broken)
     with pytest.raises(psycopg2.OperationalError):
         db.has_column("engines", "engine_id")
+
+
+def test_has_column_follows_the_unqualified_lookup(monkeypatch):
+    """Review of A2: with search_path = "<empty schema>", public, an unqualified
+    "SELECT ... FROM engines" reads public.engines, but current_schema() is the empty
+    schema, so has_column answered False and the loader would read nothing. It must
+    answer for the table an unqualified name resolves to (pg_table_is_visible), and a
+    table of the same name earlier on the path hides public's. All in one transaction
+    that is rolled back."""
+    import contextlib
+
+    conn = psycopg2.connect(config.DATABASE_URL)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("CREATE SCHEMA b2_has_column_shadow")
+            cur.execute("SET search_path = b2_has_column_shadow, public")
+
+        @contextlib.contextmanager
+        def one_cursor(commit=False):
+            with conn.cursor() as cur:
+                yield cur
+
+        monkeypatch.setattr(db, "cursor", one_cursor)
+        assert db.has_column("engines", "engine_id") is True
+        assert db.has_column("engines", "no_such_column") is False
+        with conn.cursor() as cur:
+            cur.execute("CREATE TABLE b2_has_column_shadow.engines (shadow_only int)")
+        assert db.has_column("engines", "shadow_only") is True
+        assert db.has_column("engines", "engine_id") is False
+    finally:
+        conn.rollback()
+        conn.close()

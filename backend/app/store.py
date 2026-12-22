@@ -252,7 +252,9 @@ class Store:
         return {"co_count": row[0], "lift": row[1], "jaccard": row[2], "support": row[3]}
 
     def deck_engines(self, ids: list[str]) -> dict:
-        """Return engines and combos (from the in-memory index) fully contained in ids."""
+        """Return engines and combos (from the in-memory index) fully contained in ids.
+        An asserted row with fewer than two distinct cards (data/scores.sqlite has two:
+        Persistent Petitioners, Skullclamp) is not a combo and is left out."""
         idset = set(ids)
         engines: list[dict] = []
         combos: list[dict] = []
@@ -262,6 +264,8 @@ class Store:
                 eng = self._engines[idx]
                 if eng["engine_id"] in seen:
                     continue
+                if eng["asserted"] and len(set(eng["members"])) < 2:
+                    continue        # a one-card row is no combo: it protects nothing
                 if set(eng["members"]) <= idset:
                     seen.add(eng["engine_id"])
                     entry = {

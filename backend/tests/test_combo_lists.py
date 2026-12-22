@@ -271,3 +271,56 @@ def test_asserted_rows_spellbook_lacks_still_protect_and_draw_edges(sb_engines):
     assert {c["card_id"] for c in doctor.suggest_cuts(store, ur, deck, limit=10)} == {spell}
     assert {c["card_id"] for c in cut_to_100(store, ur, deck, target=3)["cuts"]} == {spell}
     assert _combo_edges(graph.deck_graph(store, ur, deck)) == {frozenset((elves, vault))}
+
+
+# ---- review of A2 (2026-12-22): asserted rows Spellbook covers, one-card rows --------
+@pytest.fixture
+def sb_one(tmp_path, monkeypatch):
+    """sb_engines' rows plus a one-card asserted row, as data/scores.sqlite has for
+    Persistent Petitioners and Skullclamp."""
+    raw = RAW + [_raw("513-5034--46", [_use("Hullbreaker Horror"), _use("Sol Ring")],
+                      templates=[HULL_SLOT], popularity=40)]
+    hull = ["Hullbreaker Horror", "Sol Ring"]
+    engines = [("513-5034--46", hull, True), ("hand-made", hull, True),
+               ("not-in-spellbook", ["Llanowar Elves", "Mana Vault"], True),
+               ("mined", ["Counterspell", "Mana Vault"], False),
+               ("one-card", ["Counterspell"], True)]
+    return _store_with(tmp_path, monkeypatch, raw, engines)
+
+
+def _engine_ids(rows):
+    return {r["engine_id"] for r in rows}
+
+
+def test_card_combos_engines_leaves_out_rows_spellbook_covers_and_one_card_rows(sb_one):
+    """The Explorer's Combos tab shows Spellbook's record (with its template slot) above
+    this list; the asserted rows naming the same combo were shown again as bare combos."""
+    _store, i = sb_one
+
+    def rows(name):
+        r = client.get(f"/cards/{i[name]}/combos-engines?limit=100")
+        assert r.status_code == 200
+        return _engine_ids(r.json())
+    assert rows("Sol Ring") == set() and rows("Hullbreaker Horror") == set()
+    assert rows("Mana Vault") == {"not-in-spellbook", "mined"}
+    assert rows("Counterspell") == {"mined"}
+
+
+def test_deck_engines_lists_no_covered_or_one_card_combo(sb_one):
+    _store, i = sb_one
+    names = ["Sol Ring", "Hullbreaker Horror", "Llanowar Elves", "Mana Vault", "Counterspell"]
+    r = client.post("/deck/engines", json={"cards": [{"id": i[n]} for n in names]})
+    assert r.status_code == 200
+    assert _engine_ids(r.json()["combos"]) == {"not-in-spellbook"}
+    assert _engine_ids(r.json()["engines"]) == {"mined"}
+
+
+def test_a_one_card_asserted_row_protects_nothing(sb_one):
+    store, i = sb_one
+    # (Not Lightning Bolt: with Counterspell it is RAW's complete "pair" combo.)
+    ur, spell, elves = i["The Ur-Dragon"], i["Counterspell"], i["Llanowar Elves"]
+    assert store.deck_engines([spell, elves])["combos"] == []
+    assert {c["card_id"] for c in doctor.suggest_cuts(store, ur, [spell, elves], limit=10)} \
+        == {spell, elves}
+    assert {c["card_id"] for c in cut_to_100(store, ur, [spell, elves], target=2)["cuts"]} \
+        == {spell, elves}

@@ -358,10 +358,14 @@ def deck_parse_import(req: ParseImportRequest) -> dict:
 
 @app.post("/deck/engines")
 def deck_engines(req: DeckRequest) -> dict:
-    """Return engines and combos from the prebuilt engines table that are fully present in the deck."""
+    """Return engines and combos from the prebuilt engines table that are fully present in
+    the deck. An asserted row whose combo Commander Spellbook has is left out: that
+    record decides (it may need a template slot or a commander), as on /deck/combos."""
     store = get_store()
     ids = [e.id for e in req.cards]
-    return store.deck_engines(ids)
+    res = store.deck_engines(ids)
+    return {"engines": res["engines"],
+            "combos": [c for c in res["combos"] if not brackets.in_spellbook(store, c)]}
 
 
 @app.post("/deck/analyze", response_model=DeckAnalysis)
@@ -774,7 +778,14 @@ def card_combos_engines(card_id: str, limit: int = Query(30, le=100)) -> list[di
     if not store.get(card_id):
         raise HTTPException(404, "card not found")
     out = []
-    for eng in store.engines_with(card_id)[:limit]:
+    for eng in store.engines_with(card_id):
+        # Spellbook's own record (shown above this list, with any template slot) decides
+        # for an asserted row it has; a row of fewer than two cards is no combo or engine.
+        if len(set(eng["members"])) < 2 or (eng["asserted"]
+                                             and brackets.in_spellbook(store, eng)):
+            continue
+        if len(out) >= limit:
+            break
         members = [store.get(m) for m in eng["members"]]
         out.append({
             "engine_id": eng["engine_id"], "kind": eng["kind"],
