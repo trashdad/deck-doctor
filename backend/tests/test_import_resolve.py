@@ -212,3 +212,26 @@ class TestParseImportEndpoint:
         # TestClient doesn't send a session cookie by default
         r = client.post("/deck/parse-import", json={"text": "1 Sol Ring\n"})
         assert r.status_code == 200  # not 401/403
+
+
+# ---------------------------------------------------------------------------
+# No Commander: line: the first card that may lead a deck (app/commanders.is_commander)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("first, expected", [
+    ("Shorikai, Genesis Engine", "Shorikai, Genesis Engine"),         # legendary Vehicle
+    ("Breya, Etherium Shaper", "Breya, Etherium Shaper"),             # Legendary Artifact Creature
+    ("Daretti, Scrap Savant", "Daretti, Scrap Savant"),               # "can be your commander"
+    ("Westvale Abbey // Ormendahl, Profane Prince", "Krenko, Mob Boss"),   # legendary on the back only
+    ("Brisela, Voice of Nightmares", "Krenko, Mob Boss"),             # a meld result
+    ("Raised by Giants", "Krenko, Mob Boss"),                         # a Background alone
+])
+def test_unmarked_commander_is_the_first_card_that_may_lead(first, expected):
+    from app.importer import parse_decklist
+    for name in (first, expected):
+        if store._name_to_id.get(name.lower()) is None:
+            pytest.skip(f"{name} is not in the test database")
+    text = f"1 {first}\n1 Sol Ring\n1 Krenko, Mob Boss"
+    _cards, _unknown, plain = parse_decklist(store, text)
+    rich = parse_decklist_rich(store, text)
+    assert plain == rich["commander_id"] == _name_to_id(expected)

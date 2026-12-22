@@ -19,6 +19,7 @@ from __future__ import annotations
 import difflib
 import re
 
+from .commanders import is_commander
 from .store import Store
 
 _LINE = re.compile(r"^\s*(?:(\d+)\s*[xX]?\s+)?(.+?)\s*$")
@@ -129,11 +130,13 @@ def parse_decklist(store: Store, text: str) -> tuple[list[dict], list[str], str 
             row["zone"] = "Commanders"
             commander_id = cid
 
-    # No explicit commander designation: adopt the first Legendary Creature seen.
+    # No explicit commander designation: adopt the first card that may lead a deck
+    # on its own (app/commanders.is_commander: front face, Vehicles, "can be your
+    # commander", never a lone Background or a meld result).
     if commander_id is None:
         for cid, row in cards.items():
             card = store.get(cid)
-            if "Legendary Creature" in (card.get("type_line") or ""):
+            if is_commander(card):
                 commander_id = cid
                 row["zone"] = "Commanders"
                 break
@@ -219,11 +222,13 @@ def parse_decklist_rich(store: Store, text: str) -> dict:
             row["zone"] = "Commanders"
             commander_id = cid
 
-    # No explicit commander designation: adopt the first Legendary Creature seen.
+    # No explicit commander designation: adopt the first card that may lead a deck
+    # on its own (app/commanders.is_commander: front face, Vehicles, "can be your
+    # commander", never a lone Background or a meld result).
     if commander_id is None:
         for cid, row in resolved.items():
             card = store.get(cid)
-            if "Legendary Creature" in (card.get("type_line") or ""):
+            if is_commander(card):
                 commander_id = cid
                 row["zone"] = "Commanders"
                 break
