@@ -22,8 +22,21 @@ def norm(name: str) -> str:
 
 def name_map_from_rows(rows) -> dict:
     """norm(card name) -> card id from (id, name) rows. The one place the miner decides
-    which names resolve; tools/eval/evaldb.py calls it too, so a change here is measured."""
-    return {norm(name): cid for cid, name in rows}
+    which names resolve; tools/eval/evaldb.py calls it too, so a change here is measured.
+
+    A double-faced card "A // B" also resolves by its front face "A", since deck lists
+    often name it so (review item Q12 of 2026-12-22: those rows were dropped). A front
+    face never takes a key that is some card's full name, whatever the row order; two
+    cards with one front face keep the first row's."""
+    rows = list(rows)
+    full = {norm(name): cid for cid, name in rows}
+    front: dict = {}
+    for cid, name in rows:
+        if " // " in (name or ""):
+            key = norm(name.split(" // ", 1)[0])
+            if key not in full:
+                front.setdefault(key, cid)
+    return {**front, **full}
 
 
 def name_to_id_map(scores_db_path: str) -> dict:

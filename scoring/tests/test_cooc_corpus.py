@@ -46,3 +46,41 @@ def test_name_map_from_rows_is_what_name_to_id_map_uses(tmp_path):
     con.close()
     assert name_map_from_rows(rows) == {"lim-dul's vault": "id1", "sol ring": "id2"}
     assert name_to_id_map(str(db)) == name_map_from_rows(rows)
+
+
+def test_name_map_resolves_a_double_faced_card_by_its_front_face():
+    """Review item Q12 of 2026-12-22: a deck list often names an "A // B" card by its front
+    face alone; the miner dropped those rows. The front face now resolves too."""
+    from cooccurrence.corpus import name_map_from_rows
+    rows = [("esika", "Esika, God of the Tree // The Prismatic Bridge"),
+            ("ring", "Sol Ring")]
+    m = name_map_from_rows(rows)
+    assert m["esika, god of the tree // the prismatic bridge"] == "esika"
+    assert m["esika, god of the tree"] == "esika"
+    assert m["sol ring"] == "ring"
+
+
+def test_a_front_face_key_never_overrides_a_full_name():
+    """Synthetic names: if a card's full name equals another card's front face, the full
+    name wins whichever row comes first; two cards with one front face keep the first."""
+    from cooccurrence.corpus import name_map_from_rows
+    m = name_map_from_rows([("dfc", "Alpha // Beta"), ("plain", "Alpha"),
+                            ("dfc2", "Gamma // Delta"), ("dfc3", "Gamma // Epsilon")])
+    assert m["alpha"] == "plain" and m["alpha // beta"] == "dfc"
+    assert m["gamma"] == "dfc2"
+    assert name_map_from_rows([("plain", "Alpha"), ("dfc", "Alpha // Beta")])["alpha"] == "plain"
+
+
+def test_decks_from_db_keeps_front_face_rows(tmp_path):
+    import sqlite3
+    from cooccurrence.corpus import decks_from_db, name_map_from_rows
+    db = tmp_path / "decks.sqlite"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE deck_cards (deck_id TEXT, card_name TEXT)")
+    con.executemany("INSERT INTO deck_cards VALUES (?,?)",
+                    [("d1", "Esika, God of the Tree"), ("d1", "Sol Ring")])
+    con.commit()
+    con.close()
+    m = name_map_from_rows([("esika", "Esika, God of the Tree // The Prismatic Bridge"),
+                            ("ring", "Sol Ring")])
+    assert decks_from_db(str(db), m) == [frozenset({"esika", "ring"})]
