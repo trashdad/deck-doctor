@@ -370,8 +370,15 @@ def deck_engines(req: DeckRequest) -> dict:
 
 @app.post("/deck/analyze", response_model=DeckAnalysis)
 def deck_analyze(req: DeckRequest) -> dict:
+    """Stats and the bracket floor. The floor judges must-be-commander combos by the
+    command zone; a zone the other endpoints refuse (400) still gets its stats, judged by
+    commander_id alone."""
     store = get_store()
-    return analyze(store, [e.model_dump() for e in req.cards], req.commander_id)
+    try:
+        zone = _command_zone(store, req, required=False)
+    except HTTPException:
+        zone = [req.commander_id] if store.get(req.commander_id or "") else []
+    return analyze(store, [e.model_dump() for e in req.cards], zone)
 
 
 @app.post("/deck/diagnose", response_model=DeckDiagnosis)

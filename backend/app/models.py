@@ -35,6 +35,9 @@ class Card(BaseModel):
     wincon: bool = False
     # Commander popularity = number of corpus decks led by this card (commanders only).
     deck_count: int | None = None
+    # A Game Changer under the bracket rules (app/brackets.py): the card file's Scryfall
+    # flag, or the rules file's dated list when the card file predates the flag.
+    game_changer: bool = False
 
 
 class PairScore(BaseModel):
@@ -344,6 +347,42 @@ class DeckDiagnosis(BaseModel):
     vitals: list[Vital]
 
 
+class BracketCombo(BaseModel):
+    combo_id: str
+    cards: list[str]
+    produces: list[str] = []
+
+
+class BracketRulesSource(BaseModel):
+    effective: str
+    source: str
+    source_url: str = ""
+
+
+class BracketFloor(BaseModel):
+    """brackets.DeckFacts.as_dict: the lowest bracket whose card limits the deck fits.
+    A floor, never a verdict: speed and intent are not checked, nor is anything in
+    `not_checked`."""
+    floor: int
+    floor_name: str
+    label: str                 # "fits the card limits of Bracket N or higher"
+    reasons: list[str]
+    game_changers: list[str]
+    fast_mana: list[str]
+    two_card_combos: list[BracketCombo]
+    not_checked: list[str]
+    game_changers_source: str  # "card file" | "list saved <date>"
+    rules: BracketRulesSource
+
+
+class BracketHandCheck(BaseModel):
+    """Cards whose wording matches something the floor does not count. Not part of the
+    floor and never moves it."""
+    topic: str                 # "extra turns" | "mass land denial"
+    cards: list[str]
+    note: str
+
+
 class DeckAnalysis(BaseModel):
     card_count: int
     mana_curve: list[CurveBucket]
@@ -354,8 +393,11 @@ class DeckAnalysis(BaseModel):
     impact: float              # 0–10 (top-end synergy density)
     average_playability: float  # 0–100 %
     score: int                 # 0–1000
-    bracket: int               # 1–5 (Moxfield-style)
+    # Kept for old clients: bracket_floor.floor and bracket_floor.reasons.
+    bracket: int               # 1–5, a floor: "fits the card limits of Bracket N or higher"
     bracket_reasons: list[str]
+    bracket_floor: BracketFloor | None = None
+    bracket_check_by_hand: list[BracketHandCheck] = []
     top_synergies: list[SynergyEdge]
     # Deckstats-style probability that you draw >=1 of a key category by a turn.
     keepable_hand_pct: float

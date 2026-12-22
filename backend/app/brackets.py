@@ -157,9 +157,11 @@ def _ids(store, names) -> frozenset:
     return frozenset(cid for cid in (lookup.get(n.lower()) for n in names) if cid)
 
 
-def index(store) -> Index:
-    """Per-Store lookup tables, built on first use (a reloaded Store builds its own)."""
-    cached = getattr(store, "_bracket_index", None)
+def _game_changers(store) -> tuple[frozenset, frozenset, str]:
+    """(Game Changer ids, Permanent Fast Mana ids, where the Game Changers came from),
+    from the card file and the rules file only, so Store.get can ask before the Store has
+    loaded its combos. Built on first use, per Store."""
+    cached = getattr(store, "_bracket_game_changers", None)
     if cached is not None:
         return cached
     data = rules()
@@ -173,6 +175,16 @@ def index(store) -> Index:
         snap = data["game_changers_snapshot"]
         gc = _ids(store, snap["names"])
         source = f"list saved {snap['as_of']}"
+    store._bracket_game_changers = (gc, fast, source)            # noqa: SLF001
+    return gc, fast, source
+
+
+def index(store) -> Index:
+    """Per-Store lookup tables, built on first use (a reloaded Store builds its own)."""
+    cached = getattr(store, "_bracket_index", None)
+    if cached is not None:
+        return cached
+    gc, fast, source = _game_changers(store)
     pairs: dict[str, list] = {}
     for combo in store._spellbook:                               # noqa: SLF001
         if is_two_card(combo):
@@ -186,11 +198,11 @@ def index(store) -> Index:
 
 
 def is_game_changer(store, card_id: str) -> bool:
-    return card_id in index(store).game_changers
+    return card_id in _game_changers(store)[0]
 
 
 def is_fast_mana(store, card_id: str) -> bool:
-    return card_id in index(store).fast_mana
+    return card_id in _game_changers(store)[1]
 
 
 # --------------------------------------------------------------------------- decks

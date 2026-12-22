@@ -5,23 +5,47 @@ Combines, in one pass over a decklist:
   * a hypergeometric "playability" probability (Deckstats style)
   * DeckCheck-style gauges: Efficiency (0-10), Impact (0-10), Average Playability
     (%), and a Score out of 1000
-  * a Moxfield-style minimum Bracket (1-5) with the reasons that set it
+  * the bracket floor of app/brackets.py: the lowest bracket whose card limits (Game
+    Changers, Permanent Fast Mana, two-card combos) the deck fits, with its reasons and
+    what it did not check
+  * cards to check by hand for what the floor does not count (extra turns, mass land
+    denial), found by their wording and kept apart from the floor
 All inputs come from the precomputed store, so this stays cheap and deterministic.
 """
 
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 
+from . import brackets
 from .store import Store
 
-# Heuristic flags that push the minimum bracket up (Moxfield-style detection).
-_BRACKET_FLAGS = {
-    "mass land denial": ["destroy all lands", "each player sacrifices a land"],
-    "extra turns": ["take an extra turn"],
-    "fast mana": ["sol ring", "mana crypt", "add {c}{c}"],
-    "infinite combo marker": ["infinite"],
+# Cards to check by hand. brackets.deck_facts counts card limits only and names extra
+# turns and mass land denial in `not_checked`. These patterns are NOT bracket inputs:
+# they point a person at cards whose rules text reads like one of those two, and never
+# move the floor. Matched on lower-cased rules text; cards worded otherwise are missed.
+_HAND_CHECK_PATTERNS = {
+    "extra turns": (
+        re.compile(r"\btakes? an extra turn\b"),
+    ),
+    "mass land denial": (
+        # "Destroy all lands." / "Destroy all artifacts, creatures, and lands." /
+        # "Return all lands to their owners' hands."
+        re.compile(r"\b(?:destroy|exile|return) all (?:[a-z]+, )*(?:[a-z]+,? (?:and|or) )?"
+                   r"(?:nonbasic )?lands\b"),
+        re.compile(r"\beach player sacrifices (?:all|x|half|two|three|four|five|six|seven)"
+                   r" lands\b"),
+        re.compile(r"\bcan't untap more than (?:one|two) lands?\b"),
+        re.compile(r"\bnonbasic lands are [a-z]+s\b"),
+    ),
+}
+HAND_CHECK_NOTES = {
+    "extra turns": "Rules text says a player takes an extra turn. The floor does not count "
+                   "extra turns; check these by hand. Cards worded otherwise are not listed.",
+    "mass land denial": "Rules text reads like mass land denial. The floor does not count "
+                        "it; check these by hand. Cards worded otherwise are not listed.",
 }
 
 
@@ -42,7 +66,8 @@ def _hypergeometric_at_least_one(successes: int, deck_size: int, draws: int) -> 
     return round((1.0 - p_zero) * 100, 1)
 
 
-def analyze(store: Store, entries: list[dict], commander_id: str | None) -> dict:
+def analyze(store: Store, entries: list[dict], commander_ids=()) -> dict:
+    """`commander_ids`: the command zone (a commander and any partner or Background)."""
     cards = []
     for e in entries:
         card = store.get(e["id"])
@@ -93,8 +118,8 @@ def analyze(store: Store, entries: list[dict], commander_id: str | None) -> dict
     average_playability = _hypergeometric_at_least_one(enablers, max(card_count, 1), 7)
     score = int(min(1000, round(efficiency * 40 + impact * 50 + average_playability * 1.0 + lift_hits * 10)))
 
-    # --- Moxfield-style minimum bracket ---
-    bracket, reasons = _estimate_bracket(cards, lift_hits)
+    # --- bracket floor: card limits only (app/brackets.py) ---
+    floor = brackets.deck_facts(store, ids, commander_ids).as_dict(store)
 
     # --- keepable-hand proxy: P(>=3 lands in opening 7) ---
     land_count = sum(1 for c in cards if "land" in (c.get("type_line") or "").lower())
@@ -109,29 +134,28 @@ def analyze(store: Store, entries: list[dict], commander_id: str | None) -> dict
         "impact": impact,
         "average_playability": average_playability,
         "score": score,
-        "bracket": bracket,
-        "bracket_reasons": reasons,
+        # `bracket` and `bracket_reasons` stay for old clients: the floor and its reasons.
+        "bracket": floor["floor"],
+        "bracket_reasons": floor["reasons"],
+        "bracket_floor": floor,
+        "bracket_check_by_hand": bracket_hand_checks(cards),
         "top_synergies": edges,
         "keepable_hand_pct": keepable,
     }
 
 
-def _estimate_bracket(cards: list[dict], lift_hits: int) -> tuple[int, list[str]]:
-    reasons: list[str] = []
-    bracket = 2  # core / precon-ish baseline
+def bracket_hand_checks(cards: list[dict]) -> list[dict]:
+    """[{topic, cards, note}] for each topic in _HAND_CHECK_PATTERNS with a matching card:
+    names once each, in deck order. Not a bracket input (see _HAND_CHECK_PATTERNS)."""
+    found: dict[str, list[str]] = {}
     for c in cards:
-        text = (c.get("oracle_text") or "").lower() + " " + c.get("name", "").lower()
-        for label, needles in _BRACKET_FLAGS.items():
-            if any(n in text for n in needles) and label not in reasons:
-                reasons.append(label)
-    if "fast mana" in reasons:
-        bracket = max(bracket, 3)
-    if "extra turns" in reasons or "mass land denial" in reasons:
-        bracket = max(bracket, 4)
-    if lift_hits >= 1:
-        bracket = max(bracket, 3)
-        reasons.append(f"{lift_hits} flagged synergy/combo pair(s)")
-    return bracket, reasons
+        text = (c.get("oracle_text") or "").lower()
+        for topic, patterns in _HAND_CHECK_PATTERNS.items():
+            names = found.setdefault(topic, [])
+            if c.get("name") not in names and any(p.search(text) for p in patterns):
+                names.append(c.get("name"))
+    return [{"topic": t, "cards": found[t], "note": HAND_CHECK_NOTES[t]}
+            for t in _HAND_CHECK_PATTERNS if found.get(t)]
 
 
 def _p_at_least_k(successes: int, deck: int, draws: int, k: int) -> float:

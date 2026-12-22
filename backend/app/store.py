@@ -165,6 +165,7 @@ class Store:
         enriched["mechanic_tags"] = self._tags.get(card_id, [])
         enriched["semantic_tags"] = self._flat_tags_sem.get(card_id, [])
         enriched["wincon"] = is_wincon(card)
+        enriched["game_changer"] = brackets.is_game_changer(self, card_id)
         return enriched
 
     def search(self, q: str = "", colors: str = "", type_q: str = "",

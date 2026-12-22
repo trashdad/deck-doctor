@@ -166,6 +166,7 @@ def test_short_name_in_the_commander_text_counts():
 def _store_with(cards: dict) -> Store:
     s = Store.__new__(Store)            # no DB, no card file
     s._cards = cards
+    s._name_to_id = {c["name"].lower(): cid for cid, c in cards.items()}
     s._ier, s._tags, s._flat_tags_sem = {}, {}, {}
     s._commander_decks = {}
     return s
