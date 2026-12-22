@@ -231,3 +231,42 @@ def test_graph_endpoint_takes_the_commanders_zone(sb):
     assert combo_edges({"commander_id": ur, "cards": [{"id": anzrag}, {"id": anara}]}) == []
     assert combo_edges({"commander_id": ur, "cards": [{"id": anzrag, "zone": "Commanders"},
                                                       {"id": anara}]}) == [pair]
+
+
+# ---- asserted engines rows in the cut guard and the graph ---------------------------
+# Commander Spellbook 513-5034--46 as data/spellbook_raw.jsonl has it, and the
+# data/scores.sqlite engines rows that name the same combo (asserted_combo = 1).
+HULL_SLOT = "Permanent that can be cast using {C}"
+
+
+@pytest.fixture
+def sb_engines(tmp_path, monkeypatch):
+    raw = RAW + [_raw("513-5034--46", [_use("Hullbreaker Horror"), _use("Sol Ring")],
+                      templates=[HULL_SLOT], popularity=40)]
+    hull = ["Hullbreaker Horror", "Sol Ring"]
+    engines = [("513-5034--46", hull, True),              # same id as the Spellbook record
+               ("hand-made", hull, True),                  # same cards, another id
+               ("not-in-spellbook", ["Llanowar Elves", "Mana Vault"], True),
+               ("mined", ["Counterspell", "Mana Vault"], False)]
+    return _store_with(tmp_path, monkeypatch, raw, engines)
+
+
+def test_asserted_rows_spellbook_has_follow_its_record_in_cuts(sb_engines):
+    # Review input: The Ur-Dragon; Sol Ring, Hullbreaker Horror, Lightning Bolt. The
+    # Spellbook record still needs a permanent cast with {C}: nothing is protected.
+    store, i = sb_engines
+    ur = i["The Ur-Dragon"]
+    deck = [i["Sol Ring"], i["Hullbreaker Horror"], i["Lightning Bolt"]]
+    assert {c["card_id"] for c in doctor.suggest_cuts(store, ur, deck, limit=10)} == set(deck)
+    assert {c["card_id"] for c in cut_to_100(store, ur, deck, target=3)["cuts"]} == set(deck)
+    assert _combo_edges(graph.deck_graph(store, ur, deck)) == set()
+
+
+def test_asserted_rows_spellbook_lacks_still_protect_and_draw_edges(sb_engines):
+    store, i = sb_engines
+    ur = i["The Ur-Dragon"]
+    elves, vault, spell = i["Llanowar Elves"], i["Mana Vault"], i["Counterspell"]
+    deck = [elves, vault, spell]
+    assert {c["card_id"] for c in doctor.suggest_cuts(store, ur, deck, limit=10)} == {spell}
+    assert {c["card_id"] for c in cut_to_100(store, ur, deck, target=3)["cuts"]} == {spell}
+    assert _combo_edges(graph.deck_graph(store, ur, deck)) == {frozenset((elves, vault))}

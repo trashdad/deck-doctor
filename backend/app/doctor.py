@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from collections import Counter, defaultdict
 
+from . import brackets
 from .store import Store
 from .suggest import (BANLIST, NEIGHBOR_K, WEIGHTS, command_zone, edhrec_for_zone,
                       lift_to_norm, recommend, zone_identity)
@@ -286,14 +287,16 @@ def suggest_cuts(store: Store, commander_id: str, deck_ids: list[str],
 
     # Protect every member of a complete combo / asserted engine within the deck. A
     # Spellbook combo is complete only when nothing else is needed (no template slot)
-    # and a must-be-commander card is the commander (Store.deck_spellbook).
+    # and a must-be-commander card is the commander (Store.deck_spellbook). An asserted
+    # engines row whose combo Spellbook has adds nothing: that record decides.
     protected: set[str] = set()
     sb = store.deck_spellbook(list(deckset), commander_ids=command)
     for combo in sb["complete"]:
         protected.update(combo["members"])
     eng = store.deck_engines(list(deckset))
     for e in eng["combos"]:
-        protected.update(e["members"])
+        if not brackets.in_spellbook(store, e):
+            protected.update(e["members"])
 
     total_w = sum(WEIGHTS.values())
     cuts: list[dict] = []

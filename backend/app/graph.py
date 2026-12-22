@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from . import brackets
 from .doctor import category_of
 from .store import Store
 from .suggest import lift_to_norm
@@ -62,12 +63,13 @@ def deck_graph(store: Store, commander_id: str | None, deck_ids: list[str],
             if other in valid and synergy >= SYNERGY_EDGE_MIN:
                 consider(d, other, "synergy", synergy)
 
-    # Combo edges: every pair within a complete spellbook combo / asserted engine.
+    # Combo edges: every pair within a complete spellbook combo / asserted engine. An
+    # asserted engines row whose combo Spellbook has adds nothing: that record decides.
     groups: list[list[str]] = []
     sb = store.deck_spellbook(list(valid), commander_ids=command or None)
     groups += [c["members"] for c in sb["complete"]]
     eng = store.deck_engines(list(valid))
-    groups += [e["members"] for e in eng["combos"]]
+    groups += [e["members"] for e in eng["combos"] if not brackets.in_spellbook(store, e)]
     for members in groups:
         ms = [m for m in members if m in valid]
         for i in range(len(ms)):

@@ -24,6 +24,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 
+from . import brackets
 from .doctor import DECK_SIZE, TEMPLATE, category_of, suggest_cuts
 from .store import Store
 
@@ -122,13 +123,15 @@ def _protected_ids(store, deckset: set[str], command: set[str]) -> set[str]:
     here, not inherited from suggest_cuts, because suggest_cuts skips lands before its
     own protected set is consulted (a land combo piece would otherwise be cuttable).
     `command` is the command zone: a combo whose must-be-commander card is in the 99
-    is not complete (Store.deck_spellbook)."""
+    is not complete (Store.deck_spellbook). An asserted engines row whose combo
+    Spellbook has adds nothing: that record decides (brackets.in_spellbook)."""
     protected: set[str] = set()
     ids = sorted(deckset)
     for combo in store.deck_spellbook(ids, commander_ids=sorted(command)).get("complete") or []:
         protected.update(combo.get("members") or [])
     for eng in store.deck_engines(ids).get("combos") or []:
-        protected.update(eng.get("members") or [])
+        if not brackets.in_spellbook(store, eng):
+            protected.update(eng.get("members") or [])
     return protected
 
 
