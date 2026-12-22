@@ -4,11 +4,10 @@
 editor with a recommendation engine that finds synergies, combos, and card relationships
 *before* you do.**
 
-You pick a commander, drop cards into category lanes, and the app instantly tells you: *which
-cards to add next, which to cut, which two-card combos you're one card away from completing, and
-how the whole deck hangs together as a web of synergies.* Every answer comes back in
-**microseconds** because all the heavy thinking is done **offline, ahead of time** — the live
-website just looks up pre-computed numbers.
+You pick a commander, drop cards into category lanes, and the app tells you: *which cards to add
+next, which to cut, which combos you're one card away from completing, and how the whole deck hangs
+together as a web of synergies.* The numbers for pairs of cards are worked out **offline, ahead of
+time**; the live website reads them and scores the cards for your deck on every request.
 
 This README explains the whole machine in plain language, with the exact math and diagrams behind
 the recommendation engine, and shows how non-LLM acquisition tools feed real human decklists into
@@ -66,7 +65,7 @@ Think of the app as a **library with a card-recommendation librarian**.
   request time.
 
 ```
-   SLOW & OFFLINE                         FAST & ONLINE (microseconds)
+   SLOW & OFFLINE                         ONLINE (on every request)
    ┌───────────────────┐                  ┌────────────────────────┐
    │  read everything  │  ── writes ──▶   │  look up index cards   │
    │  compute synergy  │   index cards    │  blend a few numbers   │
@@ -121,16 +120,17 @@ The key databases (all gitignored, rebuilt from the pipelines; sizes as of this 
 
 ## 3. The four signals
 
-The engine forms an opinion about "should I add card *c* to this deck?" by blending **four
-independent signals**. Each answers a different question. Here's what each one is and how it's
-computed.
+Suggestions are ranked on **co-occurrence, structural synergy, EDHREC and combos** (signals 2 to 4
+and the combo bonus below). Signal 1, the efficiency score, is shown on the cards and used by
+Tune-up; suggestions do not read it. Here's what each one is and how it's computed.
 
 ### Signal 1 — IER (Isolated Efficiency Rating): "is this card good *on its own*?"
 
 A single number, roughly 1–20, for each card's raw power in a vacuum — derived from its mana cost,
-the card advantage it generates, and its stats. It is **not** used to rank suggestions directly
-(a powerful card isn't necessarily right for *your* deck), but it shows on every card tile and
-breaks ties.
+the card advantage it generates, and its stats. It is **not** used to rank suggestions or cuts
+(a powerful card isn't necessarily right for *your* deck). It shows on the card tiles, the commander
+list can be sorted by it, and Tune-up and the Card Upgrade Finder use it to compare a card with its
+replacement.
 
 ### Signal 2 — Co-occurrence lift: "do real decks actually run these together?"
 
@@ -170,80 +170,123 @@ Lift only knows what humans have already built. Structural synergy is computed f
 has paired them yet. This catches brand-new cards and off-meta gems that lift can't see. Stored as
 a directional `synergy_ab` / `synergy_ba` (A-enables-B may differ from B-enables-A).
 
-### Signal 4 — EDHREC synergy: "what does the community say defines this commander?"
+### Signal 4 — EDHREC: "what do decks of this commander play?"
 
-EDHREC publishes, per commander, a "synergy" score for each card: how much more often that card
-shows up in *this commander's* decks versus decks in general. It's the single best signal for "what
-are the signature cards for my commander," so it gets the heaviest weight when available.
+EDHREC publishes two numbers per commander and card, and the engine uses both:
+
+- **inclusion**: the share of this commander's decks that play the card. Plain popularity.
+- **synergy**: how much more often the card shows up in *this commander's* decks than in decks in
+  general.
+
+Together they are the **largest input** of the blended score (§4), so popular cards rank high.
 
 > This signal is **pending permission from EDHREC** and is gated by `DECKDOCTOR_EDHREC_SIGNAL`
 > (`off` ⇒ `Store.edhrec_for()` returns nothing, `w_edh` drops out, and every commander uses the
 > §5 Tier 2/3 path). No new EDHREC data is being collected.
 
-### Bonus signal — Combos: "does this card *finish* a known game-winning interaction?"
+### Bonus signal — Combos: "is this the one card missing from a known combo?"
 
-From Commander Spellbook (§7): if your deck already has all-but-one piece of a known combo, the
-missing piece gets a large bonus. This is the difference between "a fine card" and "the card that
-wins you the game."
+If your deck has every card of a known combo but one (Commander Spellbook, §7, and 96 rows of our own
+`engines` table), the missing card gets a bonus, under the rules in §4. Loops and chains mined from
+card texts, which nobody has checked, give a smaller one.
 
 ---
 
 ## 4. The recommendation formula
 
-When you ask for suggestions, the engine scores every *candidate* card `c` against your current
-deck `D` (commander included) and ranks them. The score is a weighted blend of the four signals:
+`POST /deck/recommend` (`backend/app/suggest.py`) scores every candidate card against your deck,
+commander included, and returns **three lists**. Each is ranked for its own question:
+
+| List | On screen | Ranked by |
+|---|---|---|
+| `core` | Core for this commander | EDHREC **inclusion alone**: what most decks of this commander play and yours lacks. Without an EDHREC page: the most-played cards in your colors, labelled as generic staples (`core_source: "color_staple"`). |
+| `fits` | Fits your deck | Your deck: co-occurrence with your cards first, then EDHREC synergy, card texts, the combo bonus. **No inclusion**, so popularity with the commander does not count. Never repeats a card shown in `core`. |
+| `lands` | Lands | Non-basic lands (by the front face), kept out of the other two, on the blended score below. Topped up with the most-played lands in your colors. |
+
+`core` gets half of the requested length (24 on the page), `fits` the rest. The response also still
+has `suggestions`, one list on the blended score with lands mixed in. Older clients read it, and
+"Complete my deck" (§6) picks from it.
+
+### The blended score (`suggestions`, `lands`)
 
 ```
-                w_edh · edhrec(cmd, c)        ← signature card for your commander
-              + w_cooc · mean_liftnorm(c, D)  ← real decks run it with your cards
-   score(c) = ─────────────────────────────────────────────────────────────────────
-              + w_struct · mean_synergy(c, D) ← its mechanics fit your cards
-              + w_engine · combo_bonus(c, D)  ← it completes a combo/engine
-                                  └─ all divided by (w_edh+w_cooc+w_struct+w_engine) to keep 0–1
+   blend(c) =   0.45 · EDHREC synergy(cmd, c)
+              + 0.30 · mean liftnorm(c, your cards)
+              + 0.15 · mean structural synergy(c, your cards)
 
-   default weights:   w_edh = 0.45   w_cooc = 0.30   w_struct = 0.15   w_engine = 0.10
+   score(c) =   0.70 · blend(c)
+              + 0.30 · EDHREC inclusion(cmd, c)
+              + 0.10 · bonus(c)
 ```
 
-Two design choices make this both *correct* and *fast*:
+EDHREC is the largest input: 0.30 for inclusion plus 0.70 × 0.45 for synergy makes **0.615**, against
+0.21 for co-occurrence, 0.105 for card texts and 0.10 for the bonus. The 0.30 for inclusion was
+measured (the note at `INCLUSION_WEIGHT`), the other weights are set by hand. For a commander without
+EDHREC rows both EDHREC terms drop out, and the rest, bonus included, is divided by its own weights (0.55).
 
-**(a) The means are computed by accumulation, not pairwise.** The naive reading of
-`mean_liftnorm(c, D)` is "for every candidate, look up its lift with every deck card" — that's
-`candidates × |D|` database queries (hundreds of thousands). Instead we walk it the other way:
-
-```
-   for each card d already in your deck:                 ← |D| iterations (≈ 60)
-       for each of d's top-30 lift neighbours (c, lift): ← one indexed DB read per deck card
-           accumulator[c].cooc  += liftnorm(lift)        ← c banks d's contribution
-           accumulator[c].hits  += 1
-   ...later: each candidate's mean = accumulator[c].cooc / |D|
-```
-
-This is **O(|D| × 30)** total reads — a few thousand, not a few hundred thousand. A card never
-looked up contributes 0, which is exactly what the mean would give it anyway. Same math, ~100×
-fewer queries. The result: suggestions return in ~20–70 ms for a full deck.
-
-**(b) Candidates come from neighbour lookups, never the whole card pool.** We only ever score cards
-that are *somebody's* neighbour (an EDHREC card for your commander, a lift/synergy neighbour of a
-deck card, or a combo piece). We never iterate 31,000 cards.
-
-### A worked example
-
-You're playing **The Ur-Dragon** with *Sol Ring*, *Command Tower*, *Arcane Signet* in the deck.
-The engine considers **Dragon Tempest** as a candidate:
+### The `fits` score
 
 ```
-   edhrec(Ur-Dragon, Dragon Tempest) = 0.69   (a top signature card)
-   mean_liftnorm over your 4 cards    = 0.25   (decent real-deck overlap)
-   mean_synergy over your 4 cards     = 0.05   (modest mechanical tie)
-   combo_bonus                        = 0.00   (not finishing a combo here)
-
-   score = (0.45·0.69 + 0.30·0.25 + 0.15·0.05 + 0.10·0.00) / 1.00
-         = (0.3105 + 0.075 + 0.0075 + 0) / 1.0
-         = 0.393                                ← ranks near the top of the list
+   fits(c) =   0.45 · mean liftnorm(c, your cards)
+             + 0.27 · EDHREC synergy(cmd, c)
+             + 0.18 · mean structural synergy(c, your cards)
+             + 0.10 · bonus(c)
 ```
 
-Each suggestion can be returned **with its reasons** (`?explain=true`), which is what the
-Suggestions panel shows as little chips: `EDHREC 0.69 · played with 0.25 · …`.
+These weights were fitted with `tools/eval/fit_two_lists.py` on real decks with cards hidden; the note
+at `FITS_WEIGHTS` has the numbers. Without EDHREC rows the synergy term drops out here too, and the
+rest is divided by 0.73.
+
+### The combo bonus
+
+| `bonus(c)` | when `c` is the one missing card of |
+|---|---|
+| 1.2 | a Commander Spellbook combo |
+| 1.0 | a combo of our own `engines` table that Spellbook does not have |
+| 0.3 | a loop or chain mined from card texts (not a known combo) |
+
+The rules for the first two:
+
+- The combo must name every card it needs. One that also needs "any sacrifice outlet" (a template
+  slot) gives no bonus, and a card that must be the commander has to be your commander.
+- A card that would complete a **two-card combo** gets no bonus unless the deck already fits
+  **Bracket 4 or higher**.
+- At most **three cards per list** hold their place through the bonus alone. After that every card is
+  ranked without it.
+
+### The bracket label is a floor
+
+An entry that would raise the deck's bracket floor carries `raises_floor_to` and `floor_reason`, shown
+as a small label ("Bracket 4+"). It changes no rank. The floor (`backend/app/brackets.py`) is the
+lowest bracket whose **card limits** the deck fits: Game Changers, permanent fast mana, two-card
+combos. It does not check extra turns, mass land denial, a third combo piece that is easy to find, or
+how fast the deck wins, so a deck may belong higher than its floor.
+
+### What suggestions do not do
+
+They do not look at roles: nothing here knows you are short on ramp or removal ("Complete my deck"
+does, §6). They do not hold back a card because it does the same job as another one on the list. They
+do not read the efficiency score.
+
+### How it is computed
+
+Pair numbers are read from tables built ahead of time; the score is computed on every request. Each
+mean divides by the number of cards in the deck, and a pair without a number counts as 0.
+
+- **Co-occurrence** is one query that adds up, for every card stored as a partner of any of your cards
+  with lift above 1, its liftnorm over all of them.
+- **Structural synergy** adds up over each of your cards' 30 strongest partners.
+- Only cards that some signal names are scored, never the whole card file. Banned cards, basic lands
+  and cards outside the command zone's colors are left out.
+
+With two commanders the colors are both cards' together. The EDHREC rows are the pair's own page when
+there is one, else the larger number of the two pages for each card.
+
+### Reasons
+
+With `?explain=true` every entry has its reasons, in the order of what they added to its place in that
+list; the page shows them in that order and makes its sentence from the first. In `suggestions` the
+reasons keep a fixed order.
 
 ---
 
@@ -253,14 +296,15 @@ Suggestions panel shows as little chips: `EDHREC 0.69 · played with 0.25 · …
 gracefully through three tiers so **every legal commander gets useful advice**:
 
 ```
-   ┌─ Tier 1: EDHREC ─────────────┐   commander has EDHREC rows → full 4-signal blend.
+   ┌─ Tier 1: EDHREC ─────────────┐   commander has EDHREC rows → the full blend (§4).
    │                              │
-   ├─ Tier 2: CO-OCCURRENCE ──────┤   no EDHREC → drop w_edh; seed candidates from the
-   │                              │   commander's OWN lift/synergy neighbours + deck neighbours.
+   ├─ Tier 2: CO-OCCURRENCE ──────┤   no EDHREC → both EDHREC terms drop out; candidates are the
+   │                              │   partners of the commander and of your cards. Core shows staples.
    │                              │
-   └─ Tier 3: COLOR STAPLES ──────┘   too few candidates (brand-new/empty deck) → fall back to
-                                      the most-played cards in your colour identity. Clearly
-                                      labelled "staple" so you know the signal is generic.
+   └─ Tier 3: COLOR STAPLES ──────┘   a list that comes out short is filled with the most-played
+                                      cards in your colour identity. Labelled "staple" so you
+                                      know the signal is generic. With no candidate at all this
+                                      is the tier.
 ```
 
 The active tier is returned with the response and shown as a badge (`EDHREC` / `CO-OCCURRENCE` /
@@ -282,7 +326,7 @@ short on** and **caps the categories you've already filled**:
    TEMPLATE (of 100):  37 lands · 10 ramp · 10 draw · 9 removal · 3 wipes · ~30 synergy/strategy
 
    repeat until you have 62 non-land cards:
-       pool = top 120 suggestions (the §4 engine)
+       pool = the top 120 of `suggestions` (the blended score of §4)
        for each candidate, boosted = score × (1.5 if its category is under quota else 1.0)
        pick the highest boosted score   ← deficit categories jump the queue
        (skip a candidate whose quota is already full; "synergy" is uncapped overflow)
@@ -310,14 +354,18 @@ The mirror image of §4: instead of scoring outside cards *against* your deck, i
 already *in* your deck against the rest of it, and lists the **lowest contributors** first:
 
 ```
-   contribution(c) = w_edh·max(synergy(cmd,c), inclusion(cmd,c))
+   contribution(c) = w_edh·max(synergy(cmd,c), inclusion(cmd,c), staple popularity(c))
                    + w_cooc·mean_lift(c, deck∖c) + w_struct·mean_syn(c, deck∖c)
 
    cards that real decks rarely run alongside the rest of YOUR deck sink to the bottom.
    (Lands, your commander, and any card that's part of a complete combo are protected from cuts.)
 ```
 
-The EDHREC term takes the stronger of *synergy* and *inclusion*. Synergy alone scores format
+Each cut says why it is weak **in this deck**: its reasons start with the one of the three terms on
+which it falls furthest below the average of the deck's nonland cards, and `reason` is that as a
+sentence, with how many of your other cards rate higher.
+
+The first term takes the strongest of *synergy*, *inclusion* and overall popularity. Synergy alone scores format
 staples (*Sol Ring*, *Arcane Signet*) near zero because every deck plays them, which used to put
 them at the top of the cut list; inclusion — how often players keep the card with this commander —
 is the opposite of a cut. Since 2026-10-04 a deck's first cut candidates are its genuinely
@@ -349,10 +397,9 @@ against your deck:
    └──────────────────────────────────────────────────────────────────────┘
 ```
 
-Combos also feed the recommendation engine: a card that completes a known combo gets the **biggest
-single bonus** (`w_engine` with a 1.2 multiplier — higher than any mined engine), so "the card that
-wins the game" floats to the very top of your suggestions with a reason chip explaining what it
-does.
+Combos also feed suggestions: the one card missing from a known combo gets a bonus, with a reason
+that names the combo. The rules (no unnamed pieces, two-card combos only from Bracket 4 up, at most
+three cards per list) are in §4.
 
 ---
 
@@ -610,7 +657,7 @@ spec → plan → build cycle under `docs/superpowers/`:
 | SP3 | Decklist co-occurrence | lift/jaccard from 5,263 real decks, fused with structural synergy |
 | — | Semantic Finder | tag-based card search over machine-read abilities |
 | SP4 | Relationship explorer UI | five-axis side panel: similar / synergizes / played-with / combos / tags |
-| SP5 | Suggestion engine | the four-signal blend (§4) with tiered cold-start |
+| SP5 | Suggestion engine | the blended score (§4) with tiered cold-start; since 2026-12 three lists: core, fits, lands |
 | SP6 | Deck persistence | save/load/import/export decks (Moxfield/Archidekt/MTGO/Arena formats) |
 | SP7 | Commander Spellbook | 87,980 curated combos → completion bonus + Combos panel |
 | SP8 | Deck Doctor | type-aware completion to 100 + cut suggestions |

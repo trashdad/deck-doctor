@@ -1,10 +1,40 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
+
+function Part({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h3 className="mb-1.5 font-display text-base font-semibold text-accent">{title}</h3>
+      <div className="space-y-2">{children}</div>
+    </section>
+  );
+}
+
+function Points({ items }: { items: { name?: string; text: ReactNode }[] }) {
+  return (
+    <ul className="space-y-1.5 pl-1">
+      {items.map((it, i) => (
+        <li key={i} className="flex gap-2">
+          <span className="text-accent" aria-hidden="true">
+            •
+          </span>
+          <span>
+            {it.name && <strong className="font-semibold text-zinc-100">{it.name}. </strong>}
+            {it.text}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /**
- * "HOW WE CALC": a plain-language overlay explaining how Deck Doctor rates
- * efficiency and makes its recommendations. Process, not formulas.
+ * "HOW WE CALC": what the code does, in plain words. Every sentence here is checked
+ * against the back end: suggest.py (the lists, the weights, the combo rules), brackets.py
+ * (the floor), doctor.py, cut_to_100.py and manabase.py (complete, cuts, lands), upgrade.py
+ * (Tune-up). Change those and this text goes with them; the weights are pinned by
+ * backend/tests/test_suggest_two_lists.py.
  */
 export function HowWeCalcModal({
   isOpen,
@@ -54,169 +84,117 @@ export function HowWeCalcModal({
         <div className="space-y-5 overflow-y-auto px-6 py-5 text-[13px] leading-relaxed text-zinc-300 scrollbar-thin">
           <section className="rounded-lg border border-accent/30 bg-accent/5 p-4">
             <p>
-              <span className="font-semibold text-accent">Short version:</span> we worked out all the
-              numbers before you ever showed up. There&apos;s a mountain of real Magic data behind this
-              thing, and we chew through it in the background and write the answers down. By the time
-              you&apos;re dropping cards on the board, the site isn&apos;t calculating anything. It&apos;s
-              reading what we already figured out. That&apos;s why it&apos;s fast, and why it runs fine on
-              your phone.
+              <span className="font-semibold text-accent">Short version:</span> suggestions are read from
+              four places: what decks of your commander play on EDHREC, which cards real decklists play
+              together, what the card texts do for each other, and known combos. EDHREC counts for the
+              most: it alone decides Core, and it weighs the most in Lands, so expect popular cards there.
+              Only Fits your deck goes by your own cards first. Nothing here plays your deck or knows your
+              table.
             </p>
           </section>
 
-          <div>
-            <h3 className="mb-1.5 font-display text-base font-semibold text-accent">
-              What efficiency actually means
-            </h3>
-            <p className="mb-2">
-              An efficiency number answers one thing: what a card gives you back versus what it costs to
-              play it.
+          <Part title="The three lists of suggestions">
+            <Points
+              items={[
+                {
+                  name: "Core for this commander",
+                  text: "Cards that decks of this commander play and yours does not, in the order of how many of those decks on EDHREC play them. Nothing else counts here. If EDHREC has no page for your commander, this list shows generic staples in your colors instead, and says so.",
+                },
+                {
+                  name: "Fits your deck",
+                  text: "Cards ranked against the ones you already have. What counts for the most is how often real decks play the card together with yours, beyond what chance would give. Then come how much more this commander's decks play it than other decks do, whether the card texts work together (one makes what the other uses), and combos. How popular the card is with your commander does not count here. A card shown in Core is not repeated.",
+                },
+                {
+                  name: "Lands",
+                  text: "Non-basic lands, ranked on all four places at once, EDHREC the largest. If there are too few, the most-played lands in your colors fill the list.",
+                },
+              ]}
+            />
+            <p>The first line under a card names what added the most to its place in that list.</p>
+            <p>
+              Suggestions do not use the efficiency score. They do not check whether you have enough ramp,
+              card draw or removal, and they can offer you several cards that do the same job. For a deck
+              with two commanders, a card gets the better of its two EDHREC numbers, unless EDHREC has a page
+              for the pair.
             </p>
-            <p className="mb-2">
-              Every card is a trade. You spend mana, usually a card out of your hand too, and you get
-              something for it. More cards, a body on the board, a dead removal spell, some damage, a bit of
-              ramp. When the payoff is clearly bigger than the price, the card scores well. When you&apos;re
-              overpaying for a small effect, it doesn&apos;t.
-            </p>
-            <p className="mb-2">
-              We weigh up the whole card and drop the result onto one scale, so a one-mana rock and a
-              six-mana bomb sit side by side and you can actually compare them.
-            </p>
-            <p>A couple of things people get wrong about this number:</p>
-            <ul className="mt-1.5 space-y-1.5 pl-1">
-              <li className="flex gap-2">
-                <span className="text-accent">•</span>
-                <span>
-                  It rates the card on its own, with zero knowledge of your deck. Plenty of high-scoring
-                  cards are completely wrong for what you&apos;re building, and plenty of low-scoring ones
-                  are the exact glue your deck needs.
-                </span>
-              </li>
-              <li className="flex gap-2">
-                <span className="text-accent">•</span>
-                <span>
-                  We don&apos;t rank suggestions by it. It&apos;s one input, not the answer. Mostly it sits
-                  there to break ties and tell you a card&apos;s ceiling at a glance.
-                </span>
-              </li>
-            </ul>
-          </div>
+          </Part>
 
-          <div>
-            <h3 className="mb-1.5 font-display text-base font-semibold text-accent">
-              How we pick cards for you
-            </h3>
-            <p className="mb-2">
-              Rating power and picking the right card are two different jobs. For the second one we read
-              your card pool four ways at once.
-            </p>
-            <p className="mb-2">
-              First, is the card any good on its own? That&apos;s the efficiency score, a quick sanity
-              check so we&apos;re not handing you junk.
-            </p>
-            <p className="mb-2">
-              Second, and this is the big one: do real decks actually run these cards together? We&apos;ve
-              been through thousands of decklists that real people built and played. When two cards keep
-              turning up in the same deck far more than chance would explain, that&apos;s everyone who plays
-              the format telling us they belong together. We lean on that hard. It came from real games, not
-              from somebody&apos;s opinion.
-            </p>
-            <p className="mb-2">
-              Third, are two cards just doing the same job? We track which cards are swappable. The five
-              &ldquo;destroy target creature&rdquo; spells, the pile of mana rocks, the draw engines that
-              all do roughly the same thing. That keeps us from offering you eight versions of one effect,
-              and it lets us suggest real swaps.
-            </p>
-            <p className="mb-2">
-              Fourth, do any of these cards go off together? We check your pool against a big catalog of
-              known combos and interactions. If you&apos;re one card short of a wincon, you should hear it
-              from us.
+          <Part title="When a combo moves a card up">
+            <p>
+              A card gets a bonus when it is the one card you are missing for a known combo, and the combo
+              names every card it needs. If the combo is only two cards, the bonus counts only
+              when your deck already fits Bracket 4 or higher. At most three cards per list hold their place
+              through the bonus alone.
             </p>
             <p>
-              Then we mix those four together and weight the whole thing by your commander and what&apos;s
-              already on the board. A card that&apos;s strong, shows up in decks like yours, covers a job
-              you&apos;re missing, and plays nice with your other cards floats to the top. One that only
-              manages a single one of those doesn&apos;t.
+              A smaller bonus goes to a card that closes a loop or chain we read from card texts. Those are
+              not known combos, and the line under the card says so.
             </p>
-          </div>
+          </Part>
 
-          <div>
-            <h3 className="mb-1.5 font-display text-base font-semibold text-accent">
-              Where this all comes from
-            </h3>
-            <p className="mb-2">We didn&apos;t make any of it up. It&apos;s built on:</p>
-            <ul className="mb-2 space-y-1.5 pl-1">
-              <li className="flex gap-2">
-                <span className="text-accent">•</span>
-                <span>a big pile of real decklists, and it keeps growing</span>
-              </li>
-              <li className="flex gap-2">
-                <span className="text-accent">•</span>
-                <span>format-wide stats on what gets played with which commanders</span>
-              </li>
-              <li className="flex gap-2">
-                <span className="text-accent">•</span>
-                <span>a hand-checked catalog of combos</span>
-              </li>
-            </ul>
+          <Part title="The bracket number">
             <p>
-              We pull that in, scrub it, and keep it current, so the advice doesn&apos;t go stale. New sets
-              land, the format moves, the patterns shift with it, and your recommendations get a little
-              sharper on their own.
-            </p>
-          </div>
-
-          <div>
-            <h3 className="mb-1.5 font-display text-base font-semibold text-accent">
-              Why nothing&apos;s &ldquo;thinking&rdquo; when you click
-            </h3>
-            <p className="mb-2">
-              The reason this feels instant is that the slow part already happened. Working out how every
-              card relates to every other card is a mountain of math, so we run it offline, once, and save
-              the results. The live site never touches that math again. You add a card, it grabs the numbers
-              it needs and blends a few of them right there.
+              &ldquo;≥ Bracket 3&rdquo; means your deck breaks no card limit of Bracket 3 but breaks one of
+              every bracket below it. It is a floor: the deck may belong higher. We count Game Changers,
+              permanent fast mana and two-card combos. We do not count extra turns or mass land denial, a
+              third combo piece that is easy to find, or how fast the deck wins.
             </p>
             <p>
-              So you get an answer immediately, it works on a phone, and it doesn&apos;t cost a fortune to
-              keep running. We just did the homework early.
+              A label like &ldquo;Bracket 4+&rdquo; on a suggestion means that adding the card would raise that
+              floor. Point at the label to see why. It does not move the card up or down.
             </p>
-          </div>
+          </Part>
 
-          <div>
-            <h3 className="mb-1.5 font-display text-base font-semibold text-accent">
-              Finishing a deck, and trimming one down
-            </h3>
-            <p className="mb-2">
-              When you hit &ldquo;complete my deck,&rdquo; we&apos;re not jamming in the most powerful cards
-              we can find. We fill toward a shape that actually works: enough lands, ramp, draw, removal,
-              wipes, the usual. For each open slot we grab the card that does the most for the cards
-              you&apos;ve already got, using that same four-way read.
-            </p>
+          <Part title="The efficiency score">
             <p>
-              Cuts run backwards. We take what&apos;s already in the deck and rank it by how little each card
-              is doing for the rest, then put the weakest stuff in front of you so you can call it.
+              Efficiency rates a card by itself: what it gives you for what it costs, from its mana cost, the
+              cards it gets you and its stats. It knows nothing about your deck, so a high score can still be
+              the wrong card for you. Tune-up and &ldquo;Swap for a better card&rdquo; use it. Suggestions and
+              cuts do not.
             </p>
-          </div>
+          </Part>
 
-          <div>
-            <h3 className="mb-1.5 font-display text-base font-semibold text-accent">Your lands</h3>
-            <p>
-              Lands get the same treatment. We start from the fixing and utility lands that real decks in
-              your colors actually run, duals included, with a price cap if you want to keep it cheap. Then
-              we fill the rest with basics in the right amounts for the colors your deck leans on, instead of
-              splitting them evenly and calling it a day. The point is a mana base that casts your spells.
-            </p>
-          </div>
+          <Part title="Completing a deck, cutting, and lands">
+            <Points
+              items={[
+                {
+                  name: "Complete my deck",
+                  text: "Fills toward a number of lands, ramp, card draw, removal and board wipes (your template, if you picked one). It takes the best card from one ranked list in which EDHREC counts for the most, scores a card half as much again while its role is short, and stops adding to a role that is full. Then it adds up to 12 of the most-played non-basic lands in your colors, and basics split by the mana symbols in your cards.",
+                },
+                {
+                  name: "Cuts",
+                  text: "Rates each card on three things: popularity, being played with your other cards, and texts that work together. The lowest come first, and the first line says where the card falls furthest below your deck's average. Your commander and the cards of a complete combo are never listed. The Cuts tab also looks at roles you have too much of and at crowded mana costs.",
+                },
+                {
+                  name: "Fill in my lands",
+                  text: "Adds the most-played lands that suit your colors, skips those priced above your cap, leaves room for basics, and splits the basics the same way.",
+                },
+              ]}
+            />
+          </Part>
 
-          <div className="rounded-lg border border-cyan/30 bg-cyan/5 p-4">
-            <h3 className="mb-1.5 font-display text-base font-semibold text-accent">One honest note</h3>
+          <Part title="Where the data comes from">
+            <Points
+              items={[
+                { text: "Card texts, colors and what is legal in Commander: Scryfall." },
+                { text: "Which cards are played together: decklists real people built." },
+                { text: "How often a commander's decks play a card: EDHREC." },
+                { text: "Combos: Commander Spellbook, and a short list of our own." },
+              ]}
+            />
             <p>
-              This is a strong starting point and a good second opinion. It&apos;s read more decklists than
-              you ever could and it remembers all of them. But it&apos;s showing you the consensus, so it
-              plays it safe sometimes. The weird, personal, deck-defining picks are still on you. You build
-              the deck. We just make sure you don&apos;t miss an obvious synergy, a combo you&apos;re one
-              card away from, or some dead weight you should&apos;ve cut ages ago.
+              The links between cards are worked out ahead of time. The lists are put together again each time
+              your deck changes.
             </p>
-          </div>
+          </Part>
+
+          <section className="rounded-lg border border-cyan/30 bg-cyan/5 p-4">
+            <h3 className="mb-1.5 font-display text-base font-semibold text-accent">What to keep in mind</h3>
+            <p>
+              Most of this measures what other people play. A new card, a rare one or an odd idea scores low
+              because few decks have it, not because it is bad.
+            </p>
+          </section>
         </div>
 
         {/* Footer */}

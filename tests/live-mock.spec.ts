@@ -1723,6 +1723,24 @@ test.describe("Suggestions: Core, Fits your deck, Lands", () => {
     await expect(panel.locator("[data-reason-sentence]")).toHaveText([why, "Real decks run it with 0 of your cards."]);
   });
 
+  test("SG8 How We Calc describes the lists on screen and claims nothing the code does not do", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "desktop composition");
+    await gotoDeck(page);
+    await page.locator('[data-testid="open-how-we-calc"]').click();
+    const how = page.locator('[data-testid="how-we-calc"]');
+    for (const said of [
+      "EDHREC counts for the most",
+      "Core for this commander", "Fits your deck", "Lands",            // the headings of the lists
+      "generic staples in your colors",                                 // a commander without a page
+      "fits Bracket 4 or higher", "At most three cards per list",       // the combo rules
+      "It is a floor", "extra turns", "mass land denial",               // the bracket floor
+      "do not use the efficiency score", "do not check whether you have enough ramp",
+      "several cards that do the same job",
+    ]) await expect(how, said).toContainText(said);
+    for (const gone of [/sanity check/i, /eight versions/i, /covers a job/i, /four-way/i, /break ties/i, /isn.t calculating/i])
+      await expect(how).not.toContainText(gone);
+  });
+
   test("SG6 phone: the Suggest sheet shows the three lists", async ({ page, isMobile }) => {
     test.skip(!isMobile, "phone composition");
     await gotoDeck(page, { workbench: true, before: answer(sectionsRecommendResponse()) });

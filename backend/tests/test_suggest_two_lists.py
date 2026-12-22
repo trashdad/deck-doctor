@@ -399,3 +399,16 @@ def test_a_deck_already_at_the_floor_is_told_nothing():
     res = recommend(floor_store(), CMD, [*DECK, FAST_MANA], limit=12)
     assert notes(res)["Cyclonic Rift"] == (None, None)
     assert notes(res)["Pair Piece"] == (None, None)
+
+
+# ---- what How We Calc and the README say about the weights ---------------------------------
+def test_the_weights_are_what_how_we_calc_says():
+    """HowWeCalcModal.tsx and README section 4 say: EDHREC counts for the most in the one
+    blended list (and so in Lands); in Fits your deck, being played with your cards does."""
+    w, inc = suggest.WEIGHTS, suggest.INCLUSION_WEIGHT
+    blended = {"EDHREC": inc + (1 - inc) * w["edh"], "played with": (1 - inc) * w["cooc"],
+               "texts": (1 - inc) * w["struct"], "combo": w["engine"]}
+    assert {k: round(v, 3) for k, v in blended.items()} == {
+        "EDHREC": 0.615, "played with": 0.21, "texts": 0.105, "combo": 0.1}
+    assert FITS_WEIGHTS == {"cooc": 0.45, "edh": 0.27, "struct": 0.18, "engine": 0.10}
+    assert suggest.SPELLBOOK_BONUS_ONLY_CAP == 3
