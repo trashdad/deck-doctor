@@ -103,7 +103,8 @@ export function DeckHeader({
         .join(" ")}
     >
       <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1">
-        <div className="flex min-w-[128px] flex-1 items-center gap-2 lg:max-w-[220px]">
+        {/* 144 px: the 40 px art, a gap and five color pips. */}
+        <div className="flex min-w-[144px] flex-1 items-center gap-2 lg:max-w-[220px]">
           {commander && art ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={art} alt="" className="h-14 w-10 shrink-0 rounded-[3px] object-cover" />
@@ -121,7 +122,7 @@ export function DeckHeader({
                 {(pips.length ? pips : ["C"]).map((c) => (
                   <span
                     key={c}
-                    className="inline-flex h-4 w-4 items-center justify-center rounded-full text-[11px] font-bold"
+                    className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[11px] font-bold"
                     style={{ background: MANA_COLORS[c] ?? "#444", color: "#0c0a14" }}
                     title={c}
                   >

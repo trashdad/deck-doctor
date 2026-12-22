@@ -11,8 +11,8 @@ test deck, the signals app.suggest._signals gives each candidate of `fits`: comm
 synergy, co-occurrence sum, text-pair sum, engine and combo bonus, corpus frequency.
 `grid` and `score` then rank `fits` for any setting from that file, with the product's own
 _rank_with_cap (combo cap included), and report what suggest_eval.py would for the
-adapters `fits` and `split`, and for `beside` (fits as displayed beside the core cards a
-user sees, which it never repeats). `grid` picks by `fits` non-staple recall at 25.
+adapters `fits` and `split`, and for `beside`: the first 25 of fits without the core cards
+a user sees, which it never repeats (a screen shows fewer than 25). `grid` picks by `fits` non-staple recall at 25.
 Confirm a winner with one real suggest_eval.py run per fold.
 
 A setting is c,e,s,p: the shares of co-occurrence, commander synergy (EDHREC) and text

@@ -1481,6 +1481,25 @@ test.describe("Promoting a partner from the 99 asks the back end again", () => {
     });
   }
 
+  test("QK card upgrade panel: a changed 99", async ({ page }) => {
+    // The back end leaves out what the deck holds and rates against the rest of it.
+    const sent: number[] = [];
+    await gotoDeck(page, {
+      state: partnerDeckState(),
+      before: (p) =>
+        p.route(`**${API_PREFIX}/deck/card-upgrade**`, (route) => {
+          sent.push((route.request().postDataJSON() as { cards: unknown[] }).cards.length);
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ target: null, options: [] }) });
+        }),
+    });
+    await upgradeSolRing(page);
+    await expect.poll(() => sent.length).toBe(1);
+    await page.keyboard.press("Escape");
+    await menuPick(page, dargo.id, "Remove from deck");
+    await upgradeSolRing(page);
+    await expect.poll(() => sent.at(-1), { timeout: 5000 }).toBe(sent[0] - 1);
+  });
+
   for (const workbench of [false, true]) {
     test(`BF9 the new floor is shown (${workbench ? "workbench" : "classic"})`, async ({ page }) => {
       const before = async (p: Page) => {
@@ -1622,6 +1641,17 @@ test.describe("Partners and colors follow the API (backend app/commanders.py)", 
     expect(await offered(page, old(atreus), [kratos, ellie])).toEqual(names(kratos));
   });
 
+  test("PR7 five pips stay round in the workbench header", async ({ page }) => {
+    for (const width of [1024, 1280, 1440, 1536, 1600]) {
+      await page.setViewportSize({ width, height: 900 });
+      await gotoDeck(page, { workbench: true, state: deckLedBy([faceless]) });
+      const pips = page.locator('[data-testid="deck-header-pips"] > span');
+      await expect(pips).toHaveCount(5);
+      const widths = await pips.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)));
+      expect(widths, `at ${width}`).toEqual([16, 16, 16, 16, 16]);
+    }
+  });
+
   test("PR5 the pips show the colors the API gives the command zone", async ({ page }) => {
     const headerPips = page.locator('[data-testid="deck-header-pips"] > span');
     const stripPips = page.locator('[data-testid="commander-pips"] > span');
@@ -1746,6 +1776,27 @@ test.describe("Suggestions: Core, Fits your deck, Lands", () => {
     await panel.getByRole("button", { name: "Cuts", exact: true }).click();
     await panel.locator('[data-testid="doctor-cuts"]').click();
     await expect(panel.locator("[data-reason-sentence]")).toHaveText([why, "Real decks run it with 0 of your cards."]);
+  });
+
+  test("SG9 a row whose only reasons are empty EDHREC numbers offers no empty \"why\" list", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "desktop composition");
+    const row = (card: Card, value: number) => ({
+      card, contribution: 0.05, reasons: [{ signal: "edhrec", detail: "EDHREC: in 0% of this commander's decks (synergy +0.00)", value }],
+      reason: "Fixture sentence.", role: "ramp", role_before: 10, quota: 10, quota_after: 9, breaks_quota: false,
+      curve_bin: 2, curve_before: 8, curve_after: 7, curve_ideal: 6.5,
+    });
+    await gotoDeck(page, {
+      workbench: true,
+      before: (p) =>
+        p.route(`**${API_PREFIX}/deck/cuts**`, (route) =>
+          route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+            cuts: [row(FX.deck[0], 0), row(FX.deck[1], 0.4)], over_by: 2, target: 2, shortfall: 0, unknown_ids: [] }) })),
+    });
+    await page.locator('[data-testid="rail-tabs"] [data-tab="cuts"]').click();
+    const rows = page.locator('[data-testid="rail-row"]');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(1).getByRole("button", { name: /why/ })).toHaveCount(1);
+    await expect(rows.nth(0).getByRole("button", { name: /why/ })).toHaveCount(0);
   });
 
   test("SG8 How We Calc describes the lists on screen and claims nothing the code does not do", async ({ page, isMobile }) => {

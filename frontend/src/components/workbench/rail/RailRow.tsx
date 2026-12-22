@@ -158,7 +158,7 @@ function EvidenceSentence({
   const shown = shownReasons(reasons);
   const chips = shown.slice(0, 2);
   const overflow = shown.length - chips.length;
-  const canExpand = reasons.length > 0;
+  const canExpand = shown.length > 0; // as in ReasonLine: nothing left to list, nothing to open
   return (
     <div data-reason-line className={["min-w-0", className].filter(Boolean).join(" ")}>
       <div className="flex items-start gap-2">

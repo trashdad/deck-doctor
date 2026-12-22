@@ -73,6 +73,7 @@ export function CardUpgradePanel() {
       target?.id,
       commanderId,
       commandZoneKey(entries),
+      entries.map((e) => e.id).sort().join(","),
       efficiency,
       favorSynergy,
       favorFlexibility,
