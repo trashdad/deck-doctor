@@ -208,12 +208,14 @@ def cut_to_100(store: Store, commander_id: str, deck_ids: list[str],
     # Never proposed: the commander(s) and every combo / engine member (lands too).
     protected = command | _protected_ids(store, set(deck) | command)
 
-    # Weakness scores. Nonlands: suggest_cuts (partners passed as deck cards so their
-    # co-play still counts for the others). Lands: staple popularity only; basics are
-    # interchangeable so they rank as the cheapest land cut.
+    # Weakness scores. Nonlands: suggest_cuts, given the partners as command-zone cards
+    # (their co-play and EDHREC rows count for the others; they are never scored as
+    # cuts). Lands: staple popularity only; basics are interchangeable so they rank as
+    # the cheapest land cut.
     base: dict[str, dict] = {}
     scored = deck + partners
-    for c in suggest_cuts(view, commander_id, scored, limit=len(scored) + 1):
+    for c in suggest_cuts(view, commander_id, scored, limit=len(scored) + 1,
+                          partner_ids=partners):
         if c["card_id"] not in protected:
             base.setdefault(c["card_id"], c)
     for cid, card in cards.items():

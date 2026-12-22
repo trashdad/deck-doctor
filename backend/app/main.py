@@ -31,7 +31,8 @@ from .models import (Card, CompleteResponse, CutsResponse, DeckAnalysis, DeckCom
 from . import brackets, db
 from .auth import current_user, require_local_or_admin, require_user
 from .store import get_store
-from .suggest import is_commander, recommend
+from .commanders import COMMANDER_RULE, command_zone_problem
+from .suggest import recommend
 from . import suggest as suggest_module
 from .upgrade import find_upgrades, upgrade_sweep
 from .templates import TEMPLATES, THEMES, theme_suggest
@@ -41,18 +42,25 @@ from .pivot import PivotResponse, find_pivots
 from .v1_simmander.router import router as simmander_v1_router
 
 
-_COMMANDER_RULE = ("a legendary creature, a legendary Vehicle, a legendary Spacecraft with "
-                   "power and toughness, or a card that says it can be your commander")
-
-
-def _require_commander(store, commander_id: str | None) -> None:
-    """400 unless `commander_id` names a card that may lead a deck (app/commanders.py)."""
-    card = store.get(commander_id) if commander_id else None
-    if card is None:
-        raise HTTPException(400, f"commander_id must name a commander: {_COMMANDER_RULE}")
-    if not is_commander(card):
-        raise HTTPException(400, f"{card.get('name', commander_id)} can't be a commander; "
-                                 f"a commander is {_COMMANDER_RULE}")
+def _command_zone(store, req: DeckRequest, required: bool = True) -> list[str]:
+    """The command zone as [commander_id, *partners]: `commander_id` plus every other card
+    the body puts in the "Commanders" zone (a partner or a Background); ids the Store does
+    not know are left out. 400 unless they may lead a deck together (app/commanders.py).
+    Without a commander_id: 400 when `required`, else []."""
+    if not req.commander_id:
+        if required:
+            raise HTTPException(400, f"commander_id is required; {COMMANDER_RULE}")
+        return []
+    ids = [req.commander_id] + [e.id for e in req.cards if e.zone == "Commanders"]
+    zone = [cid for cid in dict.fromkeys(ids)
+            if cid == req.commander_id or store.get(cid) is not None]
+    cards = [store.get(cid) for cid in zone]
+    if cards[0] is None:
+        raise HTTPException(400, f"commander_id {req.commander_id!r} is not a known card")
+    problem = command_zone_problem(cards)
+    if problem:
+        raise HTTPException(400, problem)
+    return zone
 
 
 def _deck_detail(deck: dict) -> dict:
@@ -375,9 +383,10 @@ def deck_recommend(req: DeckRequest, limit: int = Query(12, le=60),
     """SP5 commander-scoped suggestions: EDHREC synergy + co-occurrence lift +
     structural synergy + engine completion, with tiered cold-start."""
     store = get_store()
-    _require_commander(store, req.commander_id)
+    zone = _command_zone(store, req)
     deck_ids = [e.id for e in req.cards]
-    return recommend(store, req.commander_id, deck_ids, limit=limit, explain=explain)
+    return recommend(store, zone[0], deck_ids, limit=limit, explain=explain,
+                     partner_ids=zone[1:])
 
 
 @app.post("/deck/card-upgrade", response_model=UpgradeResponse)
@@ -398,11 +407,12 @@ def deck_card_upgrade(
     store = get_store()
     if store.get(target_id) is None:
         raise HTTPException(404, "card not found")
+    zone = _command_zone(store, req, required=False)
     deck_ids = [e.id for e in req.cards]
     return find_upgrades(
         store, target_id, req.commander_id, deck_ids,
         efficiency=efficiency, favor_synergy=favor_synergy,
-        favor_flexibility=favor_flexibility, limit=limit,
+        favor_flexibility=favor_flexibility, limit=limit, partner_ids=zone[1:],
     )
 
 
@@ -419,13 +429,13 @@ def deck_upgrade_sweep(
     """Deck-wide tune-up: the weakest cards (e.g. precon filler that gets cut) each
     paired with similar-but-better replacements in the commander's colors."""
     store = get_store()
-    _require_commander(store, req.commander_id)
+    zone = _command_zone(store, req)
     deck_ids = [e.id for e in req.cards]
     return upgrade_sweep(
         store, req.commander_id, deck_ids,
         weak=weak, per_card=per_card, max_swaps=max_swaps,
         efficiency=efficiency, favor_synergy=favor_synergy,
-        favor_flexibility=favor_flexibility,
+        favor_flexibility=favor_flexibility, partner_ids=zone[1:],
     )
 
 
@@ -624,12 +634,13 @@ def card_spellbook_combos(card_id: str, limit: int = Query(20, le=60)) -> list[d
 def deck_complete(req: DeckRequest, explain: bool = False) -> dict:
     """Complete the deck to 100 (doctor.complete_deck); 400 on missing/illegal commander."""
     store = get_store()
-    _require_commander(store, req.commander_id)
-    deck_ids = [e.id for e in req.cards if e.id != req.commander_id]
+    zone = _command_zone(store, req)
+    deck_ids = [e.id for e in req.cards if e.id not in zone]
     # The active template (if any) sets the quotas; merge over the default so a
     # partial template still has every category complete_deck expects.
     template = {**DOCTOR_TEMPLATE, **(req.template or {})}
-    result = complete_deck(store, req.commander_id, deck_ids, template=template)
+    result = complete_deck(store, req.commander_id, deck_ids, template=template,
+                           partner_ids=zone[1:])
     added = []
     for a in result["added"]:
         card = store.get(a["card_id"])
@@ -651,11 +662,11 @@ def deck_lands(req: DeckRequest, max_price: float = Query(0.0, ge=0)) -> dict:
     max_price=10 → skip lands with USD price > $10 (null-priced lands always pass).
     """
     store = get_store()
-    _require_commander(store, req.commander_id)
-    deck_ids = [e.id for e in req.cards if e.id != req.commander_id]
+    zone = _command_zone(store, req)
+    deck_ids = [e.id for e in req.cards if e.id not in zone]
     template = {**DOCTOR_TEMPLATE, **(req.template or {})}
     result = fill_lands(store, req.commander_id, deck_ids, template=template,
-                        max_price=max_price)
+                        max_price=max_price, partner_ids=zone[1:])
     added = []
     for a in result:
         card = store.get(a["card_id"])
@@ -663,7 +674,7 @@ def deck_lands(req: DeckRequest, max_price: float = Query(0.0, ge=0)) -> dict:
             continue
         added.append({"card": card, "zone": a["zone"], "quantity": a["quantity"],
                       "reason": a["reason"]})
-    final_size = 1 + len(deck_ids) + sum(a["quantity"] for a in result)
+    final_size = len(zone) + len(deck_ids) + sum(a["quantity"] for a in result)
     return {"added": added, "final_size": final_size}
 
 
@@ -677,10 +688,10 @@ def deck_cuts(req: DeckRequest, limit: int = Query(10, le=30),
     `target` cuts (default: cards over 100) against `req.template`'s quotas; `limit`
     is ignored in that mode. Default mode is unchanged."""
     store = get_store()
-    _require_commander(store, req.commander_id)
+    zone = _command_zone(store, req)
     _check_deck_size(req)
     # Every other Commanders-zone card (partner, background) is a commander too:
-    # it counts toward 100 but is never a cut.
+    # it counts toward 100 but is never a cut. cut_to_100 also lists unknown ids.
     partners = [e.id for e in req.cards
                 if e.zone == "Commanders" and e.id != req.commander_id]
     if to_100:
@@ -702,7 +713,8 @@ def deck_cuts(req: DeckRequest, limit: int = Query(10, le=30),
                 "shortfall": res["shortfall"], "unknown_ids": res["unknown_ids"]}
     deck_ids = [e.id for e in req.cards]
     cuts = []
-    for c in suggest_cuts(store, req.commander_id, deck_ids, limit=limit + len(partners)):
+    for c in suggest_cuts(store, req.commander_id, deck_ids, limit=limit,
+                          partner_ids=zone[1:]):
         card = store.get(c["card_id"])
         if card is None or c["card_id"] in partners:
             continue
@@ -731,13 +743,13 @@ def deck_pivot(
     but not a legal commander (same rule as /deck/cuts). Commanders-zone cards are
     not scored; `quantity` copies are. No EDHREC page → candidate omitted."""
     store = get_store()
-    if req.commander_id:
-        _require_commander(store, req.commander_id)
+    zone = _command_zone(store, req, required=False)
     _check_deck_size(req)
     deck_ids = [e.id for e in req.cards if e.zone != "Commanders"
                 for _ in range(e.quantity)]
     return find_pivots(store, req.commander_id, deck_ids, limit=limit,
-                       max_off_color=max_off_color, include_all=include_all)
+                       max_off_color=max_off_color, include_all=include_all,
+                       partner_ids=zone[1:])
 
 
 # ---- SP9: synergy graph (scaffold — roadmap §9.1) --------------------------

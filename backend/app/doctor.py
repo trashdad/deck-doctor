@@ -12,7 +12,8 @@ import re
 from collections import Counter, defaultdict
 
 from .store import Store
-from .suggest import (BANLIST, NEIGHBOR_K, WEIGHTS, lift_to_norm, recommend)
+from .suggest import (BANLIST, NEIGHBOR_K, WEIGHTS, command_zone, edhrec_for_zone,
+                      lift_to_norm, recommend, zone_identity)
 
 CATEGORIES = ("commander", "land", "ramp", "card_draw", "removal",
               "board_wipe", "counters", "tokens", "synergy")
@@ -84,11 +85,16 @@ def _zone(category: str) -> str:
 
 
 def complete_deck(store: Store, commander_id: str, deck_ids: list[str],
-                  template: dict = TEMPLATE) -> dict:
-    """Deterministically fill the deck toward a 100-card template. See module docstring."""
-    cmd = store.get(commander_id)
-    ci = set(cmd.get("color_identity") or [])
-    present: set[str] = set(deck_ids) | {commander_id}
+                  template: dict = TEMPLATE, partner_ids: list[str] | None = None) -> dict:
+    """Deterministically fill the deck toward a 100-card template. See module docstring.
+
+    `partner_ids`: the other command-zone card. It takes one of the 100 slots, widens
+    the colors to the union and is never added."""
+    command = command_zone(store, commander_id, partner_ids)
+    partners = command[1:]
+    ci = zone_identity(store, command)
+    deck_ids = [c for c in deck_ids if c not in command]
+    present: set[str] = set(deck_ids) | set(command)
     counts: Counter[str] = Counter()
     for cid in deck_ids:
         c = store.get(cid)
@@ -96,7 +102,7 @@ def complete_deck(store: Store, commander_id: str, deck_ids: list[str],
             counts[category_of(c)] += 1
 
     added: list[dict] = []
-    nonland_target = DECK_SIZE - 1 - template["land"]   # 62
+    nonland_target = DECK_SIZE - len(command) - template["land"]   # 62 with one commander
 
     def nonland_count() -> int:
         return sum(v for k, v in counts.items() if k != "land")
@@ -109,8 +115,9 @@ def complete_deck(store: Store, commander_id: str, deck_ids: list[str],
 
     def refresh_pool() -> None:
         nonlocal pool
-        cur = [c for c in present if c != commander_id]
-        recs = recommend(store, commander_id, cur, limit=120, explain=False)["suggestions"]
+        cur = [c for c in present if c not in command]
+        recs = recommend(store, commander_id, cur, limit=120, explain=False,
+                         partner_ids=partners)["suggestions"]
         pool = [(r["score"], r["card"]) for r in recs
                 if r["card"]["id"] not in present and category_of(r["card"]) != "land"]
 
@@ -168,7 +175,7 @@ def complete_deck(store: Store, commander_id: str, deck_ids: list[str],
 
     _add_lands(store, ci, present, counts, added, template)
 
-    final_size = 1 + len(deck_ids) + sum(a["quantity"] for a in added)
+    final_size = len(command) + len(deck_ids) + sum(a["quantity"] for a in added)
     return {"added": added, "final_size": final_size}
 
 
@@ -249,15 +256,20 @@ def _emit_basic(store: Store, added: list[dict], name: str, qty: int) -> None:
 
 
 def suggest_cuts(store: Store, commander_id: str, deck_ids: list[str],
-                 limit: int = 10) -> list[dict]:
-    """Rank the weakest nonland cards by synergy contribution to the rest of the deck."""
-    deck = [c for c in deck_ids if c != commander_id]
-    deckset = set(deck) | {commander_id}
+                 limit: int = 10, partner_ids: list[str] | None = None) -> list[dict]:
+    """Rank the weakest nonland cards by synergy contribution to the rest of the deck.
+
+    `partner_ids`: the other command-zone card. It is part of the deck (its co-play
+    counts, a combo that needs it as commander is complete) but never a cut, and its
+    EDHREC page is read with the commander's (suggest.edhrec_for_zone)."""
+    command = command_zone(store, commander_id, partner_ids)
+    deck = [c for c in deck_ids if c not in command]
+    deckset = set(deck) | set(command)
     members = sorted(deckset)
     n = len(members)
     denom = max(n - 1, 1)
 
-    edh = store.edhrec_for(commander_id)
+    edh = edhrec_for_zone(store, command)
     cooc: dict[str, float] = defaultdict(float)
     cooc_hits: dict[str, int] = defaultdict(int)
     struct: dict[str, float] = defaultdict(float)
@@ -276,7 +288,7 @@ def suggest_cuts(store: Store, commander_id: str, deck_ids: list[str],
     # Spellbook combo is complete only when nothing else is needed (no template slot)
     # and a must-be-commander card is the commander (Store.deck_spellbook).
     protected: set[str] = set()
-    sb = store.deck_spellbook(list(deckset), commander_ids=[commander_id])
+    sb = store.deck_spellbook(list(deckset), commander_ids=command)
     for combo in sb["complete"]:
         protected.update(combo["members"])
     eng = store.deck_engines(list(deckset))

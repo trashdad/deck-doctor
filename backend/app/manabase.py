@@ -1,6 +1,6 @@
 """SP12 — Fill-in-my-lands manabase optimizer.
 
-fill_lands(store, commander_id, deck_ids, template, max_price) -> list[dict]
+fill_lands(store, commander_id, deck_ids, template, max_price, partner_ids) -> list[dict]
 
 Each returned dict: {"card_id", "zone": "Lands", "quantity", "reason"}.
 The function is fill-only: it counts current land cards in deck_ids and only
@@ -28,6 +28,7 @@ from .doctor import (
     category_of,
 )
 from .store import Store
+from .suggest import command_zone, zone_identity
 
 DEFAULT_LAND_TARGET = 37
 
@@ -100,6 +101,7 @@ def fill_lands(
     deck_ids: list[str],
     template: dict,
     max_price: float = 0.0,
+    partner_ids: list[str] | None = None,
 ) -> list[dict]:
     """Fill the deck's manabase to the template's land quota.
 
@@ -113,21 +115,24 @@ def fill_lands(
         template:     Dict with at least a "land" key for the quota.
         max_price:    0 or negative = no price cap; positive = skip lands with
                       usd > max_price (null-priced lands always pass).
+        partner_ids:  the other command-zone card (partner or Background): its colors
+                      join the identity and its pips count; it is not a land slot.
     """
     target_land = template.get("land", DEFAULT_LAND_TARGET)
 
     # Count current lands (exclude commander)
+    command = command_zone(store, commander_id, partner_ids)
     current_land_count = sum(
         1 for cid in deck_ids
-        if cid != commander_id and store.get(cid) is not None
+        if cid not in command and store.get(cid) is not None
         and category_of(store.get(cid)) == "land"  # type: ignore[arg-type]
     )
     deficit = max(target_land - current_land_count, 0)
     if deficit <= 0:
         return []
 
-    ci: set[str] = set((store.get(commander_id) or {}).get("color_identity") or [])
-    present: set[str] = set(deck_ids) | {commander_id}
+    ci: set[str] = zone_identity(store, command)
+    present: set[str] = set(deck_ids) | set(command)
     added: list[dict] = []
 
     # Nonbasic cap: leave room for at least some basics.

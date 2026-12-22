@@ -22,8 +22,9 @@ Candidates come from the Store's commander list (app/commanders.is_commander: th
 cards that may lead a deck), minus the banlist, the
 current commander and anything WITHOUT an EDHREC page (no page → no evidence →
 omitted, never guessed). Basic lands are ignored on the deck side: they carry no
-commander signal. Partner / background pairs are not modelled (v1 — single
-commander only).
+commander signal. The current command zone may be a pair (partner or Background):
+it is scored on its union identity and its EDHREC rows (suggest.edhrec_for_zone) and
+neither card is a candidate; candidates are single commanders.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 from .models import Card
-from .suggest import BANLIST, is_commander
+from .suggest import BANLIST, command_zone, edhrec_for_zone, is_commander, zone_identity
 
 # Backtested 2026-11-24 (docs/plans/2026-11-24-ranking-eval.md, tools/eval/backtest_pivot.py:
 # recover each corpus deck's own commander from its 99 / from 30 of its cards, 600 decks,
@@ -207,14 +208,16 @@ def _evidence(name: str, m: PivotMetrics, deck_size: int, off: list[str],
 
 def find_pivots(store, commander_id: str | None, deck_ids: list[str],
                 limit: int = 10, max_off_color: int = 8,
-                include_all: bool = False) -> dict:
+                include_all: bool = False, partner_ids: list[str] | None = None) -> dict:
     """Rank alternative commanders for the deck. See module docstring.
 
     * `max_off_color` — skip candidates that would force more than this many cuts.
     * `include_all`   — also return candidates scoring no better than the current
                         commander (default: only improvements).
+    * `partner_ids`   — the current zone's other card (partner or Background).
     """
-    exclude = {commander_id} if commander_id else set()
+    command = command_zone(store, commander_id, partner_ids) if commander_id else []
+    exclude = set(command)
     deck = _deck_cards(store, deck_ids, exclude)
     deck_size = len(deck)
     deck_ci: set[str] = set()
@@ -226,11 +229,11 @@ def find_pivots(store, commander_id: str | None, deck_ids: list[str],
     if commander_id:
         cmd = store.get(commander_id)
         if cmd is not None:
-            cmd_edh = store.edhrec_for(commander_id)
+            cmd_edh = edhrec_for_zone(store, command)
             cur_metrics = None
             if cmd_edh and deck_size:
                 cur_metrics, _ = score_commander(
-                    cmd_edh, deck, set(cmd.get("color_identity") or []))
+                    cmd_edh, deck, zone_identity(store, command))
                 current_score = cur_metrics.score
             current = {"commander": cmd, "metrics": cur_metrics}
 

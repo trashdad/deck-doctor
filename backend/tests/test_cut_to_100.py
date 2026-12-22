@@ -370,10 +370,17 @@ def _client(monkeypatch, store):
     return TestClient(main_mod.app, raise_server_exceptions=False)
 
 
+def _partners():
+    """Commander and second card that may share the command zone (both have Partner)."""
+    return ({**CMD, "oracle_text": "Partner"},
+            {**_card("partner", "Partner", 3.0, "Legendary Creature — Human"),
+             "oracle_text": "Partner"})
+
+
 def test_route_never_cuts_a_commanders_zone_partner(monkeypatch):
     """Review H2 on the route: partner in zone Commanders, target=1."""
-    cards = {"cmd": CMD,
-             "partner": _card("partner", "Partner", 3.0, "Legendary Creature — Human"),
+    cmd, partner = _partners()
+    cards = {"cmd": cmd, "partner": partner,
              "u1": _card("u1", "Bear", 2.0), "u2": _card("u2", "Bear 2", 2.0)}
     client = _client(monkeypatch, _Store(cards, {"u1": (0.0, 0.4), "u2": (0.0, 0.5)}))
     body = {"commander_id": "cmd", "template": TPL,
@@ -436,8 +443,8 @@ def test_route_corrupt_cmc_is_not_a_500(monkeypatch, cmc):
 
 
 def test_route_default_mode_never_lists_a_commanders_zone_partner(monkeypatch):
-    cards = {"cmd": CMD,
-             "partner": _card("partner", "Partner", 3.0, "Legendary Creature — Human"),
+    cmd, partner = _partners()
+    cards = {"cmd": cmd, "partner": partner,
              "u1": _card("u1", "Bear", 2.0)}
     client = _client(monkeypatch, _Store(cards, {"u1": (0.0, 0.4)}))
     body = {"commander_id": "cmd",

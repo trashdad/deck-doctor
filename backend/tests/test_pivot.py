@@ -233,8 +233,7 @@ def _client(monkeypatch, store):
 def test_route_pivot_filters_commanders_zone_expands_quantity_and_validates(monkeypatch):
     client = _client(monkeypatch, _Store(EDH))
     body = {"commander_id": MEREN[0], "cards": [
-        {"id": MEREN[0], "zone": "Commanders"},
-        {"id": KARADOR[0], "zone": "Commanders"},          # partner: not scored
+        {"id": MEREN[0], "zone": "Commanders"},            # Commanders zone: not scored
         {"id": STE[0], "zone": "Ramp", "quantity": 3},
         {"id": EWIT[0], "zone": "Utility"},
         {"id": "not-a-card", "zone": "Utility", "quantity": 4},
@@ -242,11 +241,15 @@ def test_route_pivot_filters_commanders_zone_expands_quantity_and_validates(monk
     r = client.post("/deck/pivot?include_all=true", json=body)
     assert r.status_code == 200
     out = r.json()
-    assert out["deck_size"] == 4                     # STE x3 + EWIT; Karador, Forest, unknown out
+    assert out["deck_size"] == 4                     # STE x3 + EWIT; Meren, Forest, unknown out
     assert out["current"]["commander"]["name"] == "Meren of Clan Nel Toth"
     assert out["current"]["metrics"]["hits"] == 4
     names = [c["commander"]["name"] for c in out["candidates"]]
     assert "Meren of Clan Nel Toth" not in names and names[0] == "Muldrotha, the Gravetide"
+    # Meren and Karador have no partner ability (CR 702.124): not one command zone.
+    # A legal pair is tested on real data in tests/test_partners.py.
+    body["cards"].insert(1, {"id": KARADOR[0], "zone": "Commanders"})
+    assert client.post("/deck/pivot?include_all=true", json=body).status_code == 400
 
 
 def test_route_pivot_rejects_non_commander_and_oversize(monkeypatch):

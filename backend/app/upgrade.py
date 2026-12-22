@@ -201,28 +201,29 @@ def _signal(category_of, card: dict) -> dict:
 def find_upgrades(store, target_id: str, commander_id: str | None,
                   deck_ids: list[str], *, efficiency: float = 0.5,
                   favor_synergy: bool = False, favor_flexibility: bool = False,
-                  limit: int = 12, upgrades_only: bool = False) -> dict:
+                  limit: int = 12, upgrades_only: bool = False,
+                  partner_ids: list[str] | None = None) -> dict:
     """Orchestrator: pull candidate signals from the Store and rank them.
 
     Candidate pool = the target's functional neighbours (TF-IDF similar_cards),
-    gated to the commander's colour identity (or the target's own if no commander),
-    excluding the target and cards already in the deck.
+    gated to the command zone's colour identity (the union with `partner_ids`; the
+    target's own if no commander), excluding the target and cards already in the deck.
+    A command-zone card is never replaced: no options.
     """
     # Lazy imports keep the pure ranking path (rank_upgrades) free of psycopg2.
     from .doctor import category_of
-    from .suggest import _suggestable
+    from .suggest import _suggestable, command_zone, edhrec_for_zone, zone_identity
 
     target = store.get(target_id)
     if target is None:
         return {"target": None, "options": []}
 
-    ci = set((store.get(commander_id) or {}).get("color_identity") or []) if commander_id else None
-    if ci is None:
-        ci = set(target.get("color_identity") or [])
+    command = command_zone(store, commander_id, partner_ids) if commander_id else []
+    if target_id in command:
+        return {"target": target, "options": []}
+    ci = zone_identity(store, command) if command else set(target.get("color_identity") or [])
 
-    in_deck = set(deck_ids) | {target_id}
-    if commander_id:
-        in_deck.add(commander_id)
+    in_deck = set(deck_ids) | {target_id} | set(command)
 
     target_sig = _signal(category_of, target)
 
@@ -239,7 +240,7 @@ def find_upgrades(store, target_id: str, commander_id: str | None,
         seen.add(cid)
         cand_sigs.append(_signal(category_of, card))
 
-    edh = store.edhrec_for(commander_id) if commander_id else {}
+    edh = edhrec_for_zone(store, command)
     synergy = {cid: max(0.0, min(1.0, edh[cid][0])) for cid in edh}
 
     options = rank_upgrades(
@@ -255,7 +256,7 @@ def upgrade_sweep(store, commander_id: str, deck_ids: list[str], *,
                   weak: int = 12, per_card: int = 3, max_swaps: int = 10,
                   efficiency: float = 0.4, favor_synergy: bool = True,
                   favor_flexibility: bool = False,
-                  _cuts=None, _upgrades=None) -> dict:
+                  _cuts=None, _upgrades=None, partner_ids: list[str] | None = None) -> dict:
     """Deck-wide "tune-up": the weakest cards in the deck, each with replacements.
 
     This is the precon-cut idea — load a precon, see which cards the data says are
@@ -265,14 +266,19 @@ def upgrade_sweep(store, commander_id: str, deck_ids: list[str], *,
     Composes two tested pieces: `suggest_cuts` (which cards to cut) and
     `find_upgrades` (what to put in their place). The `_cuts`/`_upgrades` params are
     injection seams for unit tests; production uses the real implementations.
+    `partner_ids` (the other command-zone card) go to both, only when there are any, so
+    the seams' older fakes (no partner_ids argument) keep working.
     """
     if _cuts is None:
         from .doctor import suggest_cuts as _cuts  # noqa: PLW0642
     if _upgrades is None:
         _upgrades = find_upgrades
 
-    cuts = _cuts(store, commander_id, deck_ids, limit=weak)
-    edh = store.edhrec_for(commander_id) if hasattr(store, "edhrec_for") else {}
+    from .suggest import edhrec_for_zone
+    zone = {"partner_ids": list(partner_ids)} if partner_ids else {}
+    cuts = _cuts(store, commander_id, deck_ids, limit=weak, **zone)
+    edh = (edhrec_for_zone(store, [commander_id, *(partner_ids or [])])
+           if hasattr(store, "edhrec_for") else {})
 
     def _syn(cid: str) -> float:
         return max(0.0, min(1.0, (edh.get(cid) or (0.0, 0.0))[0]))
@@ -291,6 +297,7 @@ def upgrade_sweep(store, commander_id: str, deck_ids: list[str], *,
             store, cut["card_id"], commander_id, deck_ids,
             efficiency=efficiency, favor_synergy=favor_synergy,
             favor_flexibility=favor_flexibility, limit=per_card, upgrades_only=True,
+            **zone,
         )
         t_syn = _syn(cut["card_id"])
         options = [o for o in res.get("options", [])

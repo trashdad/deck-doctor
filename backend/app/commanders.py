@@ -95,3 +95,89 @@ def _may_lead(card: dict | None) -> bool:
 def is_commander(card: dict | None) -> bool:
     """Can this card be a deck's only commander? See the module docstring."""
     return bool(card) and _may_lead(card) and not is_background(card)
+
+
+# ---- two commanders (702.124) -------------------------------------------------
+
+COMMANDER_RULE = ("a commander is a legendary creature, a legendary Vehicle, a legendary "
+                  "Spacecraft with power and toughness, or a card that says it can be your "
+                  "commander")
+PAIR_RULE = ("two commanders must share a partner ability (partner, the same "
+             "\"partner—\" text, or \"partner with\" each other), or be a commander with "
+             "\"Choose a Background\" and a Background, or a commander with "
+             "\"Doctor's companion\" and a Time Lord Doctor")
+
+
+def partner_abilities(card: dict | None) -> frozenset[tuple[str, str]]:
+    """The front face's partner abilities as (kind, detail) pairs:
+    ("partner", ""), ("partner_text", "Friends forever"), ("with", "<other card's name>"),
+    ("choose_background", ""), ("doctors_companion", "")."""
+    out: set[tuple[str, str]] = set()
+    for line in _lines(front_face(card)["oracle_text"]):
+        if line == "Partner":
+            out.add(("partner", ""))
+        elif line.startswith("Partner with "):
+            out.add(("with", line[len("Partner with "):].strip().lower()))
+        elif line.startswith("Partner" + _DASH):
+            out.add(("partner_text", line[len("Partner" + _DASH):].strip().lower()))
+        elif line == "Choose a Background":
+            out.add(("choose_background", ""))
+        elif line == "Doctor's companion":
+            out.add(("doctors_companion", ""))
+    return frozenset(out)
+
+
+def _legendary_creature(card: dict | None) -> bool:
+    types, _ = _types(front_face(card)["type_line"])
+    return {"Legendary", "Creature"} <= types
+
+
+def is_time_lord_doctor(card: dict | None) -> bool:
+    """A legendary Time Lord Doctor creature card with no other creature types (702.124m)."""
+    _, sub = _types(front_face(card)["type_line"])
+    return _legendary_creature(card) and sub == "Time Lord Doctor"
+
+
+def _takes(a: dict, b: dict) -> bool:
+    """Does `a`'s partner ability let `b` be the second commander?"""
+    ka, kb = partner_abilities(a), partner_abilities(b)
+    if ("choose_background", "") in ka and _may_lead(a) and is_background(b):
+        return True
+    if ("doctors_companion", "") in ka and _legendary_creature(a) and is_time_lord_doctor(b):
+        return True
+    if not (is_commander(a) and is_commander(b)):
+        return False
+    if ("partner", "") in ka and ("partner", "") in kb:
+        return True
+    if any(kind == "partner_text" and (kind, text) in kb for kind, text in ka):
+        return True
+    name_a, name_b = front_face(a)["name"].lower(), front_face(b)["name"].lower()
+    return ("with", name_b) in ka and ("with", name_a) in kb
+
+
+def is_partner_pair(a: dict | None, b: dict | None) -> bool:
+    """May these two cards be a deck's two commanders, in either order? (702.124)"""
+    if not a or not b:
+        return False
+    if (a.get("id") or a.get("name")) == (b.get("id") or b.get("name")):
+        return False
+    return _takes(a, b) or _takes(b, a)
+
+
+def command_zone_problem(cards: list[dict]) -> str | None:
+    """Why these cards can't be a deck's command zone, or None when they can."""
+    names = [c.get("name") or c.get("id") or "?" for c in cards]
+    if not cards:
+        return f"no commander given; {COMMANDER_RULE}"
+    if len(cards) == 1:
+        if is_commander(cards[0]):
+            return None
+        if is_background(cards[0]):
+            return (f"{names[0]} is a Background: it can only be the second commander, "
+                    f"beside a commander with \"Choose a Background\"")
+        return f"{names[0]} can't be a commander; {COMMANDER_RULE}"
+    if len(cards) == 2:
+        if is_partner_pair(cards[0], cards[1]):
+            return None
+        return f"{names[0]} and {names[1]} can't be commanders together; {PAIR_RULE}"
+    return f"a deck has at most two commanders (got {len(cards)}: {', '.join(names)})"

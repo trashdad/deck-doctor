@@ -86,6 +86,58 @@ def lift_to_norm(lift: float) -> float:
     return min(1.0 - math.exp(-LIFT_K * (lift - 1.0)), 0.999999)
 
 
+def command_zone(store: Store, commander_id: str,
+                 partner_ids: list[str] | None = None) -> list[str]:
+    """[commander_id, *partners]: the partner ids the Store knows, once each."""
+    zone = [commander_id]
+    for pid in partner_ids or []:
+        if pid and pid not in zone and store.get(pid) is not None:
+            zone.append(pid)
+    return zone
+
+
+def zone_identity(store: Store, command: list[str]) -> set[str]:
+    """Union of the command zone's color identities (702.124c)."""
+    ci: set[str] = set()
+    for cid in command:
+        ci |= set((store.get(cid) or {}).get("color_identity") or [])
+    return ci
+
+
+def edhrec_for_zone(store: Store, command_ids) -> dict[str, tuple[float, float]]:
+    """{card_id: (synergy, inclusion)} for the command zone. One commander: its page.
+    Two: the pair's own page when the Store has one (Store.edhrec_pair), else per card
+    the larger synergy and the larger inclusion of the two pages."""
+    ids = [cid for cid in dict.fromkeys(command_ids) if cid]
+    if not ids:
+        return {}
+    if len(ids) == 1:
+        return store.edhrec_for(ids[0])
+    pair = getattr(store, "edhrec_pair", None)
+    if pair is not None and len(ids) == 2:
+        rows = pair(ids[0], ids[1])
+        if rows:
+            return rows
+    merged: dict[str, tuple[float, float]] = {}
+    for cid in ids:
+        for card, (syn, inc) in store.edhrec_for(cid).items():
+            if card in merged:
+                s0, i0 = merged[card]
+                merged[card] = (max(s0, syn), max(i0, inc))
+            else:
+                merged[card] = (syn, inc)
+    return merged
+
+
+def _zone_label(store: Store, command: list[str]) -> str:
+    names = [(store.get(c) or {}).get("name", c) for c in command]
+    if len(names) == 1:
+        return names[0]
+    pair = getattr(store, "edhrec_pair", None)
+    joined = " + " if pair is not None and len(command) == 2 and pair(*command) else " or "
+    return joined.join(names)
+
+
 def _suggestable(card: dict, ci: set[str]) -> bool:
     if card["name"] in BANLIST:
         return False
@@ -97,13 +149,18 @@ def _suggestable(card: dict, ci: set[str]) -> bool:
 def recommend(store: Store, commander_id: str, deck_ids: list[str],
               limit: int = 12, explain: bool = False,
               interactions: list | None = None,
-              interaction_weight: float = INTERACTION_WEIGHT) -> dict:
-    """Rank the best next cards for the commander + partial deck. See module docstring."""
+              interaction_weight: float = INTERACTION_WEIGHT,
+              partner_ids: list[str] | None = None) -> dict:
+    """Rank the best next cards for the commander + partial deck. See module docstring.
+
+    `partner_ids`: the other command-zone card (partner or Background). The zone's
+    colors are the union, its EDHREC rows come from edhrec_for_zone, and it is part of
+    the deck: never suggested."""
     from .interactions import lookup as _ix_lookup
-    cmd = store.get(commander_id)
-    ci = set(cmd.get("color_identity") or [])
-    cmd_name = cmd.get("name", "")
-    deck_set = set(deck_ids) | {commander_id}
+    command = command_zone(store, commander_id, partner_ids)
+    ci = zone_identity(store, command)
+    cmd_name = _zone_label(store, command)
+    deck_set = set(deck_ids) | set(command)
     members = sorted(deck_set)            # commander counts as a deck member
     n = len(members)
 
@@ -117,12 +174,12 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
     # a two-card combo only in a deck that already fits Bracket 4 or higher. Tables that
     # predate template slots (store.spellbook_templates_known false) list none, so there
     # a combo is judged on its named cards alone, as app/brackets.py does.
-    facts =brackets.deck_facts(store, deck_ids, [commander_id])
+    facts = brackets.deck_facts(store, deck_ids, command)
     pairs_allowed = facts.floor >= 4
     closes_pair: dict[str, bool] = {}
     seen_combos: set[str] = set()
 
-    edh = store.edhrec_for(commander_id)
+    edh = edhrec_for_zone(store, command)
     tier = "edhrec" if edh else "cooccurrence"
     for cid, (synergy, inclusion) in edh.items():
         acc[cid]["edh"] = _unit(synergy)

@@ -296,19 +296,38 @@ class Store:
     def _load_edhrec(self) -> None:
         """commander_id -> {card_id: (synergy, inclusion)}; empty when table absent
         or when the DECKDOCTOR_EDHREC_SIGNAL kill switch is off at startup (the
-        rows are then never read into memory, and /health reports 0 commanders)."""
+        rows are then never read into memory, and /health reports 0 commanders).
+
+        A pair page is named "A // B" by EDHREC (data/edhrec.sqlite has "Frodo,
+        Adventurous Hobbit // Sam, Loyal Attendant"). When the whole name is no card
+        (a double-faced card's full name is one) and both halves are two different
+        cards, its rows go to `_edhrec_pairs` under both ids (see edhrec_pair)."""
         self._edhrec: dict[str, dict[str, tuple[float, float]]] = {}
+        self._edhrec_pairs: dict[frozenset, dict[str, tuple[float, float]]] = {}
         if not edhrec_signal_enabled():
             return
         rows = db.query(
             "SELECT commander, card_name, synergy, inclusion FROM edhrec_metrics")
         for commander, card_name, synergy, inclusion in rows:
-            cmd_id = self._name_to_id.get((commander or "").lower())
             card_id = self._name_to_id.get((card_name or "").lower())
-            if cmd_id is None or card_id is None:
+            if card_id is None:
                 continue
-            self._edhrec.setdefault(cmd_id, {})[card_id] = (
-                synergy or 0.0, inclusion or 0.0)
+            row = (synergy or 0.0, inclusion or 0.0)
+            cmd_id = self._name_to_id.get((commander or "").lower())
+            if cmd_id is not None:
+                self._edhrec.setdefault(cmd_id, {})[card_id] = row
+                continue
+            pair = self._pair_key(commander)
+            if pair is not None:
+                self._edhrec_pairs.setdefault(pair, {})[card_id] = row
+
+    def _pair_key(self, page_name: str | None) -> frozenset | None:
+        """frozenset of the two card ids an "A // B" page name names, else None."""
+        halves = (page_name or "").lower().split(" // ")
+        if len(halves) != 2:
+            return None
+        ids = {self._name_to_id.get(h.strip()) for h in halves}
+        return frozenset(ids) if None not in ids and len(ids) == 2 else None
 
     def _load_engines(self) -> None:
         """All engines rows in memory + inverted member -> engine indices."""
@@ -345,6 +364,13 @@ class Store:
         if not edhrec_signal_enabled():
             return {}
         return self._edhrec.get(commander_id, {})
+
+    def edhrec_pair(self, a: str, b: str) -> dict[str, tuple[float, float]]:
+        """The pair page of commanders a and b, in either order; {} when there is none,
+        the kill switch is off, or the Store predates pair pages."""
+        if not edhrec_signal_enabled():
+            return {}
+        return getattr(self, "_edhrec_pairs", {}).get(frozenset((a, b)), {})
 
     # ---- commander popularity (corpus deck count) ------------------------
     def _load_commander_decks(self) -> None:
