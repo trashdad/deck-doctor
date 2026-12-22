@@ -42,9 +42,22 @@ test.describe("Preview", () => {
 
   test("P1 hovering for < 120 ms shows no preview", async ({ page }) => {
     await gotoKit(page);
+    // Timed inside the page: a check from out here at 100 ms can itself arrive after 120 ms.
+    await page.evaluate((preview) => {
+      const seen = { over: 0, shown: 0 };
+      (window as unknown as { __ddHover: typeof seen }).__ddHover = seen;
+      window.addEventListener("pointerover", (e) => {
+        if (!seen.over && (e.target as Element).closest('[data-testid="kit-find"] [data-card-id]')) seen.over = performance.now();
+      }, { capture: true });
+      new MutationObserver(() => {
+        if (!seen.shown && document.querySelector(preview)) seen.shown = performance.now();
+      }).observe(document.body, { childList: true, subtree: true });
+    }, PREVIEW);
     await hoverCenter(page, 0);
-    await page.waitForTimeout(100);
-    expect(await page.locator(PREVIEW).count()).toBe(0);
+    await expect(page.locator(PREVIEW)).toHaveCount(1);
+    const { over, shown } = await page.evaluate(() => (window as unknown as { __ddHover: { over: number; shown: number } }).__ddHover);
+    expect(over).toBeGreaterThan(0);
+    expect(shown - over).toBeGreaterThanOrEqual(119); // 120 ms, less the clock's rounding
   });
 
   test("P2 preview exists after 150 ms, pointer-events none, width in [240,336], beside the surface", async ({ page }) => {
