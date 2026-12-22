@@ -29,6 +29,7 @@ from app.main import app  # noqa: E402
 from app.store import get_store  # noqa: E402
 
 client = TestClient(app)
+store = get_store()
 
 
 @pytest.fixture(scope="module")
@@ -78,15 +79,40 @@ def test_a_fetch_land_fits_only_if_it_finds_a_type_the_deck_uses(card):
     assert not land_fits(card("Flooded Strand"), set())           # colorless deck
 
 
+@pytest.mark.parametrize("name, fits, refused", [
+    # makes all five colors: worth a slot when it makes two of the deck's
+    ("City of Brass", [{"U", "G"}, {"W", "U", "B", "G"}, {"W", "U", "B", "R", "G"}], [set(), {"R"}]),
+    ("Exotic Orchard", [{"U", "G"}, {"B", "R", "G"}], [set(), {"W"}]),
+    # makes black alone (its text turns every land into a Swamp)
+    ("Urborg, Tomb of Yawgmoth", [{"B"}, {"B", "R"}], [set(), {"R"}, {"U", "G"}]),
+    # colorless mana alone, and a basic-like land of the deck's color
+    ("Reliquary Tower", [set(), {"R"}, {"U", "G"}], []),
+    ("Castle Embereth", [{"R"}, {"B", "R"}], []),
+])
+def test_a_land_that_makes_other_colors_fits_only_if_it_makes_two_of_the_decks(card, name, fits, refused):
+    """The produced-mana list (land_meta). Real decks, share that play Exotic Orchard by the
+    commander's number of colors, 1 to 5: 2, 28, 55, 58, 65% (corpus of 5,199 decks,
+    2026-12-22); City of Brass: 0, 7, 11, 20, 26%."""
+    c = card(name)
+    meta = store.land_meta[c["id"]]
+    for colors in fits:
+        assert land_fits(c, colors, meta), colors
+    for colors in refused:
+        assert not land_fits(c, colors, meta), colors
+
+
+def test_a_land_without_price_data_is_judged_by_its_text_alone(card):
+    for meta in (None, {}, {"produced_mana": None}, {"produced_mana": []}):
+        assert land_fits(card("City of Brass"), {"R"}, meta)
+        assert not land_fits(card("Flooded Strand"), {"R"}, meta)
+
+
 def test_lands_without_card_text_still_fit():
     """A card dict without oracle text (an old record) is judged by nothing new."""
     assert land_fits({"name": "Bare Land", "type_line": "Land"}, {"R"})
 
 
 # ---- the count: a deck the tools finish has exactly 100 cards ---------------
-
-store = get_store()
-
 
 def _id(name: str) -> str:
     cid = store._name_to_id.get(name.lower())
@@ -224,3 +250,23 @@ def test_no_fetch_land_that_finds_nothing_the_deck_uses(path, commander, colors,
         found = fetchable_colors(a["card"])
         assert not found or found & colors, (a["card"]["name"], commander)
     assert not never & _names(res)
+
+
+@pytest.mark.parametrize("path", ["/deck/lands", "/deck/complete"])
+@pytest.mark.parametrize("commander", ["Kozilek, the Great Distortion", "Krenko, Mob Boss"])
+def test_no_land_for_other_colors_in_a_deck_of_one_color_or_none(path, commander):
+    """Complete my deck gave colorless Kozilek an Urborg and a City of Brass; Fill in my
+    lands did not. One rule now (land_fit.land_fits)."""
+    res = client.post(path, json={"commander_id": _id(commander), "cards": []}).json()
+    assert res["final_size"] > 30
+    assert not {"Urborg, Tomb of Yawgmoth", "Exotic Orchard", "City of Brass",
+                "Mana Confluence", "Cavern of Souls"} & _names(res)
+
+
+@pytest.mark.parametrize("path", ["/deck/lands", "/deck/complete"])
+def test_any_color_lands_are_offered_to_a_four_color_deck(path):
+    """Fill in my lands refused every land that makes all five colors to a deck of two to
+    four; 58% of four-color decks play Exotic Orchard."""
+    res = client.post(path, json={"commander_id": _id("Atraxa, Praetors' Voice"),
+                                  "cards": []}).json()
+    assert "Exotic Orchard" in _names(res)

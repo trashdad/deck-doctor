@@ -27,7 +27,7 @@ from .doctor import (
     _emit_basic,
     category_of,
 )
-from .land_fit import land_fits, taps_for_commander_colors
+from .land_fit import land_fits
 from .store import Store
 from .suggest import command_zone, zone_identity
 
@@ -82,18 +82,6 @@ def _pip_basics(store: Store, ci: set[str], present: set[str],
         n = floors.get(c, 0)
         if n:
             _emit_basic(store, added, BASIC_FOR_COLOR[c], n)
-
-
-def _land_allowed_by_ci(produced_mana: list[str], ci: set[str]) -> bool:
-    """True if a land's produced mana is compatible with the commander's CI.
-
-    A land is allowed if every *colored* mana symbol it produces is within CI.
-    Colorless (C) or empty produced_mana (utility/colorless lands) are always allowed.
-    """
-    for sym in produced_mana:
-        if sym in _WUBRG and sym not in ci:
-            return False
-    return True
 
 
 def fill_lands(
@@ -155,24 +143,15 @@ def fill_lands(
             continue
         if card["name"] in BANLIST:
             continue
-        # Command Tower and its kind; fetch lands that find nothing (land_fit.py).
-        if not land_fits(card, ci):
-            continue
-
-        # CI check via land_meta.produced_mana (authoritative); fallback: allow it.
-        # A land that makes only the commander's colors lists all five: land_fits judged it.
+        # Command Tower and its kind, fetch lands that find nothing, lands for other colors.
+        # A land not in land_meta is judged by its text; staples_for_colors checked identity.
         meta = store.land_meta.get(cid)
-        if meta is not None:
-            produced = meta.get("produced_mana") or []
-            if not taps_for_commander_colors(card) and not _land_allowed_by_ci(produced, ci):
+        if not land_fits(card, ci, meta):
+            continue
+        if meta is not None and max_price > 0:
+            usd = meta.get("usd")
+            if usd is not None and usd > max_price:
                 continue
-            # Price cap
-            if max_price > 0:
-                usd = meta.get("usd")
-                if usd is not None and usd > max_price:
-                    continue
-        # If not in land_meta: staples_for_colors already checked color_identity,
-        # so allow it (conservative — won't exclude a valid land due to missing data).
 
         added.append({
             "card_id": cid,

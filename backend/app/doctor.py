@@ -205,7 +205,7 @@ def _add_lands(store: Store, ci: set[str], present: set[str], added: list[dict],
             continue
         if card["name"] in BANLIST:
             continue
-        if not land_fits(card, ci):     # Command Tower and its kind; fetch lands (land_fit.py)
+        if not land_fits(card, ci, store.land_meta.get(cid)):     # as Fill in my lands does
             continue
         added.append({"card_id": cid, "zone": "Lands", "quantity": 1,
                       "reason": "land staple"})
