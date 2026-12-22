@@ -255,6 +255,17 @@ def test_land_denial_wording_on_real_cards(name):
         {"topic": LAND_DENIAL, "cards": [name], "note": HAND_CHECK_NOTES[LAND_DENIAL]}]
 
 
+@pytest.mark.parametrize("name", ["From the Ashes", "Ajani Vengeant"])
+def test_land_denial_note_says_what_to_judge(name):
+    """Review of 2026-12-22 (C2, check-by-hand list): From the Ashes gives each player a
+    basic land for every land it destroys, and Ajani Vengeant's -7 hits one target player.
+    Both stay listed, since a person decides, and the note says what to look for."""
+    assert [(h["topic"], h["cards"]) for h in bracket_hand_checks([_card(name)])] == [
+        (LAND_DENIAL, [name])]
+    note = HAND_CHECK_NOTES[LAND_DENIAL]
+    assert "one player" in note and "basic land" in note
+
+
 @pytest.mark.parametrize("name", ["Time Warp", "Temporal Manipulation", "Nexus of Fate",
                                   # "two extra turns"
                                   "Time Stretch", "Teferi, Master of Time"])

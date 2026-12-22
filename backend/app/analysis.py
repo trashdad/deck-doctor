@@ -53,7 +53,9 @@ HAND_CHECK_NOTES = {
     "extra turns": "Rules text says a player takes an extra turn. The floor does not count "
                    "extra turns; check these by hand. Cards worded otherwise are not listed.",
     "mass land denial": "Rules text reads like mass land denial. The floor does not count "
-                        "it; check these by hand. Cards worded otherwise are not listed.",
+                        "it; check these by hand: some hit one player only, and some let "
+                        "each player put a basic land onto the battlefield for each of their "
+                        "lands destroyed. Cards worded otherwise are not listed.",
 }
 
 
