@@ -103,7 +103,8 @@ def test_score_commander_no_hits_gives_none_synergy():
     assert m.hits == 0 and m.synergy_mean is None and m.score == 0.0
 
 
-def test_ranks_commander_whose_page_covers_the_deck_and_omits_pageless():
+def test_ranks_commander_whose_page_covers_the_deck_and_omits_pageless(monkeypatch):
+    monkeypatch.setattr("app.pivot.BANLIST", frozenset({ERAYO[1]}))
     store = _Store(EDH)
     deck = _ids(STE, EWIT, GRAVE_PACT, SOL_RING, FOREST)
     out = find_pivots(store, None, deck, include_all=True)
@@ -159,7 +160,9 @@ def test_off_color_cards_are_listed_and_capped():
     assert atr["metrics"].score == 0.0
 
 
-def test_banned_in_identity_commander_is_excluded():
+def test_banned_in_identity_commander_is_excluded(monkeypatch):
+    # BANLIST is the manual override (Scryfall legality handles real bans upstream).
+    monkeypatch.setattr("app.pivot.BANLIST", frozenset({ERAYO[1]}))
     store = _Store(EDH)
     out = find_pivots(store, None, _ids(COUNTERSPELL, SOL_RING), include_all=True)
     names = [c["commander"]["name"] for c in out["candidates"]]

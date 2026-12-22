@@ -56,26 +56,14 @@ def _unit(x) -> float:
 # Mirror of scoring/cooccurrence/fuse.py::lift_to_norm (backend must not import scoring/).
 LIFT_K = 0.25
 
-# Commander banlist (cards.json carries no legalities). Extensible static set.
-# Gameplay bans only (ante, Conspiracy and the cards banned in every format are
-# filtered upstream by prep_cards' legality check). Checked against Scryfall
-# (`banned:commander`) on 2026-12-22, after the early-December 2026 change: Biorhythm,
-# Griselbrand, Lutri (still banned as a companion), Sway of the Stars and Sylvan
-# Primordial are legal again.
-BANLIST = frozenset({
-    "Ancestral Recall", "Balance", "Black Lotus", "Channel",
-    "Chaos Orb", "Dockside Extortionist", "Emrakul, the Aeons Torn",
-    "Erayo, Soratami Ascendant", "Falling Star", "Fastbond", "Flash",
-    "Golos, Tireless Pilgrim", "Hullbreacher",
-    "Iona, Shield of Emeria", "Jeweled Lotus", "Karakas", "Leovold, Emissary of Trest",
-    "Library of Alexandria", "Limited Resources",
-    "Mana Crypt", "Mox Emerald", "Mox Jet", "Mox Pearl", "Mox Ruby", "Mox Sapphire",
-    "Nadu, Winged Wisdom", "Paradox Engine", "Primeval Titan", "Prophet of Kruphix",
-    "Recurring Nightmare", "Rofellos, Llanowar Emissary", "Shahrazad",
-    "Sundering Titan", "Time Vault",
-    "Time Walk", "Tinker", "Tolarian Academy", "Trade Secrets", "Upheaval",
-    "Yawgmoth's Bargain",
-})
+# Commander bans now update themselves: scoring/prep_cards.py keeps only cards Scryfall
+# marks legal in Commander, and the card_update job (deckdoctor-cardupdate.timer, nightly)
+# rebuilds cards.json from Scryfall, so a newly banned card drops out of the pool and an
+# unbanned one comes back with no code change. BANLIST is only a manual override: add a
+# name here to block a card at once (e.g. a ban announced before the next nightly run),
+# and empty it again once Scryfall reflects the ban. Last hand-maintained list retired
+# 2026-12-22 after the early-December 2026 change.
+BANLIST: frozenset[str] = frozenset()
 
 
 def lift_to_norm(lift: float) -> float:

@@ -30,6 +30,14 @@ def test_drop_funny_set():
     assert _keep(_base(set_type="funny")) is False
 
 
+def test_commander_bans_follow_scryfall_legality():
+    # Bans update themselves: whatever Scryfall says on the nightly refresh decides.
+    assert _keep(_base(legalities={"commander": "banned"})) is False
+    assert _keep(_base(legalities={"commander": "not_legal"})) is False
+    assert _keep(_base(legalities={"commander": "restricted"})) is True
+    assert _keep(_base(legalities={})) is False
+
+
 from prep_cards import select_prints  # noqa: E402
 
 
