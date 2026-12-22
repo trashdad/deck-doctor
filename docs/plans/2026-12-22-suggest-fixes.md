@@ -11,7 +11,7 @@ how each fix is measured, and what "done" means. No push, no deploy, no producti
    that moved in the commit message. A fix that is not about ranking still reports the
    line "eval unchanged" with the engine row.
 3. **All suites green before the commit:**
-   `cd backend && DATABASE_URL=postgresql://deckdoctor@127.0.0.1:55433/deckdoctor_test ../.venv/bin/python -m pytest -q`,
+   `cd backend && DATABASE_URL=postgresql://deckdoctor@127.0.0.1:55433/deckdoctor_fixes_test ../.venv/bin/python -m pytest -q`,
    `cd scoring && ../.venv/bin/python -m pytest -q`,
    `.venv/bin/python -m pytest tools/eval -q`; for front-end changes also
    `cd frontend && npx tsc --noEmit && npm run build`.
