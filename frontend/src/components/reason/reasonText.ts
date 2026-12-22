@@ -95,11 +95,18 @@ export function reasonSentence(r: Reason, commanderName: string | null, context:
       return n ? `Its mechanics fit ${n} of your cards.` : "Its mechanics fit cards you already run.";
     }
     case "engine": {
-      // "completes combo → Infinite mana: A + B" | "completes combo: A + B" | "completes X engine: A + B"
+      // "completes combo → Infinite mana: A + B" | "completes combo: A + B" (known combos)
+      // | "completes cycle engine: A + B" | "completes chain engine: A + B" (mined from
+      // card text: cards that feed each other, never a proven combo).
       const m = detail.match(/^completes\s+([^:]*?)(?:\s*→\s*([^:]+))?:\s*(.+)$/i);
       if (m) {
         const members = m[3].trim();
         const produces = m[2]?.trim();
+        const kind = m[1].trim().toLowerCase();
+        if (kind.endsWith("engine")) {
+          const shape = kind.startsWith("cycle") ? "a loop" : "a chain";
+          return `Completes ${shape} of cards that feed each other (read from card text, not a known combo): ${members}.`;
+        }
         return `Completes a combo you are one card from: ${members}${produces ? ` → ${produces}` : ""}.`;
       }
       return detail;

@@ -163,9 +163,16 @@ export interface SpellbookCombo {
   produces: string[];
   mana_needed: string;
   members: Card[];
+  /** Template slots still to fill besides the named cards ("Creature with haste"). */
+  templates?: string[];
+  /** Named copies needed beyond one of each card. */
+  extra_copies?: number;
+  /** Two named cards and nothing else: the brackets allow it only from Bracket 4. */
+  two_card?: boolean;
 }
 
 export interface NearCombo {
+  /** `combo.templates` says what it needs besides `missing`. */
   combo: SpellbookCombo;
   missing: Card;
 }
@@ -173,6 +180,10 @@ export interface NearCombo {
 export interface DeckCombos {
   complete: SpellbookCombo[];
   near: NearCombo[];
+  /** Every named card is in the deck, but a template slot or a further copy is not. */
+  needs_template?: SpellbookCombo[];
+  /** false: the combo data predates template slots, so none are listed. */
+  templates_known?: boolean;
 }
 
 // ---- SP8: deck doctor ----
