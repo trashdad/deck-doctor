@@ -756,10 +756,12 @@ def deck_pivot(
 
 @app.post("/deck/graph", response_model=GraphResponse)
 def deck_graph_endpoint(req: DeckRequest) -> dict:
-    """Nodes + typed weighted edges among deck cards (graph.deck_graph)."""
+    """Nodes + typed weighted edges among deck cards (graph.deck_graph). Cards in the
+    "Commanders" zone count as commanders for combos, as in /deck/combos."""
     store = get_store()
     deck_ids = [e.id for e in req.cards]
-    return deck_graph(store, req.commander_id, deck_ids)
+    partners = [e.id for e in req.cards if e.zone == "Commanders"]
+    return deck_graph(store, req.commander_id, deck_ids, partner_ids=partners)
 
 
 @app.get("/cards/{card_id}/combos-engines", response_model=list[EngineGroup])

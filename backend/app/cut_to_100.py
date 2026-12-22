@@ -117,13 +117,15 @@ def _is_basic(card: dict) -> bool:
     return "Basic" in (card.get("type_line") or "")
 
 
-def _protected_ids(store, deckset: set[str]) -> set[str]:
+def _protected_ids(store, deckset: set[str], command: set[str]) -> set[str]:
     """Every member of a complete combo / asserted engine within the deck — computed
     here, not inherited from suggest_cuts, because suggest_cuts skips lands before its
-    own protected set is consulted (a land combo piece would otherwise be cuttable)."""
+    own protected set is consulted (a land combo piece would otherwise be cuttable).
+    `command` is the command zone: a combo whose must-be-commander card is in the 99
+    is not complete (Store.deck_spellbook)."""
     protected: set[str] = set()
     ids = sorted(deckset)
-    for combo in store.deck_spellbook(ids).get("complete") or []:
+    for combo in store.deck_spellbook(ids, commander_ids=sorted(command)).get("complete") or []:
         protected.update(combo.get("members") or [])
     for eng in store.deck_engines(ids).get("combos") or []:
         protected.update(eng.get("members") or [])
@@ -206,7 +208,7 @@ def cut_to_100(store: Store, commander_id: str, deck_ids: list[str],
     roles_before = {r: roles[r] for r in _ROLE_LABEL}
 
     # Never proposed: the commander(s) and every combo / engine member (lands too).
-    protected = command | _protected_ids(store, set(deck) | command)
+    protected = command | _protected_ids(store, set(deck) | command, command)
 
     # Weakness scores. Nonlands: suggest_cuts, given the partners as command-zone cards
     # (their co-play and EDHREC rows count for the others; they are never scored as

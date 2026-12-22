@@ -16,8 +16,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "import_s
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import db, doctor  # noqa: E402
+from app import db, doctor, graph  # noqa: E402
 from app import main as main_module  # noqa: E402
+from app.cut_to_100 import cut_to_100  # noqa: E402
 from app.store import Store, get_store  # noqa: E402
 
 client = TestClient(main_module.app)
@@ -46,33 +47,57 @@ RAW = [
     _raw("slot", [_use("Sol Ring"), _use("Mana Vault")], templates=[HASTE], popularity=70),
     _raw("cmdr", [_use("Krenko, Mob Boss", must_be_commander=True), _use("Lightning Bolt")],
          popularity=60),
+    # Commander Spellbook 5881-5975 as data/spellbook_raw.jsonl has it (review input).
+    _raw("5881-5975", [_use("Anzrag, the Quake-Mole", must_be_commander=True),
+                       _use("Anara, Wolvid Familiar")], popularity=50),
 ]
+NAMES = ("Lightning Bolt", "Counterspell", "Llanowar Elves", "Sol Ring", "Mana Vault",
+         "Krenko, Mob Boss", "The Ur-Dragon", "Anzrag, the Quake-Mole",
+         "Anara, Wolvid Familiar", "Hullbreaker Horror")
 
 
-@pytest.fixture
-def sb(tmp_path, monkeypatch):
-    """The test store's cards with the RAW combos (new schema) in place of its own."""
+def _store_with(tmp_path, monkeypatch, raw_combos, engines=()):
+    """The test store's cards with `raw_combos` (new schema) in place of its combos and
+    `engines` (name lists -> (engine_id, names, asserted)) in place of its engines rows."""
     import load_spellbook
     raw = tmp_path / "raw.jsonl"
-    raw.write_text("\n".join(json.dumps(v) for v in RAW), encoding="utf-8")
+    raw.write_text("\n".join(json.dumps(v) for v in raw_combos), encoding="utf-8")
     out = tmp_path / "spellbook.sqlite"
-    assert load_spellbook.load(raw, out)["kept"] == len(RAW)
+    assert load_spellbook.load(raw, out)["kept"] == len(raw_combos)
     con = sqlite3.connect(out)
     real = get_store()
     ids = {}
-    for name in ("Lightning Bolt", "Counterspell", "Llanowar Elves", "Sol Ring", "Mana Vault",
-                 "Krenko, Mob Boss", "The Ur-Dragon"):
+    for name in NAMES:
         ids[name] = real._name_to_id.get(name.lower())
         if ids[name] is None:
             pytest.skip(f"{name!r} not in the card pool")
     store = Store.__new__(Store)
-    store.__dict__.update({k: v for k, v in real.__dict__.items() if k != "_bracket_index"})
+    store.__dict__.update({k: v for k, v in real.__dict__.items()
+                           if k not in ("_bracket_index", "_spellbook_keys")})
     with monkeypatch.context() as m:
         m.setattr(db, "query", lambda sql, params=(): con.execute(sql, params).fetchall())
         store._load_spellbook()
-    assert store.spellbook_templates_known and len(store._spellbook) == len(RAW)
+    assert store.spellbook_templates_known and len(store._spellbook) == len(raw_combos)
+    store._engines, store._engines_by_member = [], {}          # new lists: never the real ones
+    for engine_id, names, asserted in engines:
+        members = [ids[n] for n in names]
+        store._engines.append({"engine_id": engine_id, "members": members,
+                               "kind": "combo" if asserted else "cycle",
+                               "asserted": asserted, "candidate": not asserted, "score": 1.0})
+        for m_id in members:
+            store._engines_by_member.setdefault(m_id, []).append(len(store._engines) - 1)
     monkeypatch.setattr(main_module, "get_store", lambda: store)
     return store, ids
+
+
+@pytest.fixture
+def sb(tmp_path, monkeypatch):
+    """The test store's cards with the RAW combos and no engines rows."""
+    return _store_with(tmp_path, monkeypatch, RAW)
+
+
+def _combo_edges(g):
+    return {frozenset((e["a"], e["b"])) for e in g["edges"] if e["kind"] == "combo"}
 
 
 def _groups(res):
@@ -161,9 +186,8 @@ def test_card_combos_endpoint_carries_the_new_fields(sb):
 
 
 # ---- the cut guard -----------------------------------------------------------------
-def test_cuts_protect_only_truly_complete_combos(sb, monkeypatch):
+def test_cuts_protect_only_truly_complete_combos(sb):
     store, i = sb
-    monkeypatch.setattr(store, "deck_engines", lambda _ids: {"engines": [], "combos": []})
     ur = i["The Ur-Dragon"]
     deck = [i[n] for n in ("Lightning Bolt", "Counterspell", "Sol Ring", "Mana Vault",
                            "Krenko, Mob Boss")]
@@ -171,3 +195,39 @@ def test_cuts_protect_only_truly_complete_combos(sb, monkeypatch):
     # Bolt + Counterspell is complete: protected. Sol Ring + Mana Vault still needs a
     # creature with haste, and Krenko must be the commander: neither combo is live.
     assert cut_ids == {i["Sol Ring"], i["Mana Vault"], i["Krenko, Mob Boss"]}
+
+
+def test_cut_to_100_and_the_graph_check_the_command_zone(sb):
+    # Review input: The Ur-Dragon leads; Anzrag, which must be the commander for
+    # 5881-5975, and Anara are in the 99. The combo is not live: no protection, no edge.
+    store, i = sb
+    ur, anzrag, anara = (i["The Ur-Dragon"], i["Anzrag, the Quake-Mole"],
+                         i["Anara, Wolvid Familiar"])
+    res = cut_to_100(store, ur, [anzrag, anara], target=2)
+    assert {c["card_id"] for c in res["cuts"]} == {anzrag, anara}
+    assert _combo_edges(graph.deck_graph(store, ur, [anzrag, anara])) == set()
+    # Anzrag leading, or in the command zone beside the commander: live.
+    led = cut_to_100(store, anzrag, [anara], target=1)
+    assert led["cuts"] == [] and led["shortfall"] == 1
+    beside = cut_to_100(store, ur, [anara], target=1, partner_ids=[anzrag])
+    assert beside["cuts"] == [] and beside["shortfall"] == 1
+    assert _combo_edges(graph.deck_graph(store, anzrag, [anara])) == {frozenset((anzrag, anara))}
+    assert _combo_edges(graph.deck_graph(store, ur, [anara], partner_ids=[anzrag])) == {
+        frozenset((anzrag, anara))}
+
+
+def test_graph_endpoint_takes_the_commanders_zone(sb):
+    _store, i = sb
+    ur, anzrag, anara = (i["The Ur-Dragon"], i["Anzrag, the Quake-Mole"],
+                         i["Anara, Wolvid Familiar"])
+    pair = {"a": min(anzrag, anara), "b": max(anzrag, anara), "kind": "combo"}
+
+    def combo_edges(body):
+        r = client.post("/deck/graph", json=body)
+        assert r.status_code == 200
+        return [{k: e[k] for k in ("a", "b", "kind")} for e in r.json()["edges"]
+                if e["kind"] == "combo"]
+
+    assert combo_edges({"commander_id": ur, "cards": [{"id": anzrag}, {"id": anara}]}) == []
+    assert combo_edges({"commander_id": ur, "cards": [{"id": anzrag, "zone": "Commanders"},
+                                                      {"id": anara}]}) == [pair]

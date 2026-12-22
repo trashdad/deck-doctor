@@ -21,10 +21,14 @@ DEGREE_CAP = 8
 _KIND_PRIORITY = {"combo": 3, "synergy": 2, "cooccurrence": 1}
 
 
-def deck_graph(store: Store, commander_id: str | None, deck_ids: list[str]) -> dict:
-    nodeset = set(deck_ids)
-    if commander_id:
-        nodeset.add(commander_id)
+def deck_graph(store: Store, commander_id: str | None, deck_ids: list[str],
+               partner_ids: list[str] | None = None) -> dict:
+    """`partner_ids`: other command-zone cards (partner, Background); they are nodes like
+    the commander. The command zone decides whether a combo with a must-be-commander card
+    is complete; with no commander and no partner that check is skipped, as in
+    /deck/combos."""
+    command = list(dict.fromkeys([c for c in [commander_id, *(partner_ids or [])] if c]))
+    nodeset = set(deck_ids) | set(command)
 
     nodes: list[dict] = []
     valid: set[str] = set()
@@ -60,7 +64,7 @@ def deck_graph(store: Store, commander_id: str | None, deck_ids: list[str]) -> d
 
     # Combo edges: every pair within a complete spellbook combo / asserted engine.
     groups: list[list[str]] = []
-    sb = store.deck_spellbook(list(valid))
+    sb = store.deck_spellbook(list(valid), commander_ids=command or None)
     groups += [c["members"] for c in sb["complete"]]
     eng = store.deck_engines(list(valid))
     groups += [e["members"] for e in eng["combos"]]
