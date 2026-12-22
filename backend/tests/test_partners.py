@@ -245,12 +245,19 @@ def test_card_upgrade_uses_the_union_and_never_replaces_a_partner():
 
 
 def test_upgrade_sweep_never_targets_a_partner_and_stays_in_the_union():
-    deck = ["Doom Blade", "Sol Ring", "Counterspell", "Cultivate", "Go for the Throat"]
+    # Night's Whisper and Sign in Blood get black replacements once Tormod is in the
+    # zone (Thrasios alone: none); a sweep that ignored the partner would offer no black.
+    deck = ["Doom Blade", "Sol Ring", "Counterspell", "Cultivate", "Go for the Throat",
+            "Night's Whisper", "Sign in Blood"]
     r = client.post("/deck/upgrade-sweep?weak=12", json=_body(TH, [TO], cards=deck))
     assert r.status_code == 200
     swaps = r.json()["swaps"]
+    assert swaps
     assert all(s["target"]["id"] not in (_id(TH), _id(TO)) for s in swaps)
     assert all(_ci(o["card"]) <= GUB for s in swaps for o in s["options"])
+    assert any("B" in _ci(o["card"]) for s in swaps for o in s["options"])
+    single = client.post("/deck/upgrade-sweep?weak=12", json=_body(TH, cards=deck)).json()
+    assert not any("B" in _ci(o["card"]) for s in single["swaps"] for o in s["options"])
 
 
 def test_pivot_scores_the_current_pair_on_the_union():
@@ -267,7 +274,9 @@ def test_pivot_scores_the_current_pair_on_the_union():
     assert not {c["commander"]["id"] for c in res["candidates"]} & {_id(TH), _id(TO)}
     rs = client.post("/deck/pivot?include_all=true&limit=50", json=single).json()
     assert rs["current"]["metrics"]["off_color_count"] == len(b_cards)
+    # The pair is scored on both pages: Tormod's black cards are EDHREC hits only there.
     assert len(to) > 0
+    assert res["current"]["metrics"]["hits"] > rs["current"]["metrics"]["hits"]
 
 
 def _edhrec_value(cuts: list[dict], cid: str) -> float:
@@ -307,7 +316,14 @@ def test_default_cuts_protect_a_partners_must_be_commander_combo():
     ids = {c["card"]["id"] for c in cuts}
     assert _id(pod) not in ids and _id(dargo) not in ids and _id("Sol Ring") in ids
     to100 = client.post("/deck/cuts?to_100=true&target=3", json=body).json()["cuts"]
-    assert _id(dargo) not in {c["card"]["id"] for c in to100}
+    to100_ids = {c["card"]["id"] for c in to100}
+    assert _id(dargo) not in to100_ids and _id(pod) not in to100_ids
+    # Dargo in the 99 beside Tymna alone: the combo is not live, so neither is protected.
+    in_99 = _body(tymna, cards=[dargo, pod, "Sol Ring", "Lightning Bolt"])
+    cuts99 = {c["card"]["id"] for c in client.post("/deck/cuts?limit=10", json=in_99).json()["cuts"]}
+    assert {_id(dargo), _id(pod)} <= cuts99
+    to99 = client.post("/deck/cuts?to_100=true&target=4", json=in_99).json()["cuts"]
+    assert {_id(dargo), _id(pod)} <= {c["card"]["id"] for c in to99}
 
 
 @pytest.mark.parametrize("path", [
@@ -323,11 +339,29 @@ def test_an_illegal_command_zone_is_a_400(path):
     assert client.post(url, json=alone).status_code == 400
 
 
-def test_a_background_beside_its_chooser_reads_the_backgrounds_colors():
+def _green_page() -> dict[str, tuple[float, float]]:
+    """Mono-green nonland cards from Thrasios's page, as an EDHREC page of their own."""
+    th = store.edhrec_for(_id(TH))
+    green = sorted(c for c in th if _ci(store.get(c) or {}) == {"G"}
+                   and "Land" not in (store.get(c) or {}).get("type_line", ""))[:15]
+    return {c: (0.8, 0.6) for c in green}
+
+
+def test_a_background_beside_its_chooser_reads_the_backgrounds_colors(monkeypatch):
     wyll, giants = "Wyll, Blade of Frontiers", "Raised by Giants"      # R + G
+    # The test database has no Background page and Wyll's page holds no green card, so
+    # Raised by Giants is given a page of green cards here: green suggestions then show
+    # that the zone's union colors and the Background's page are both read.
+    # Patch the Store the app serves now: other test modules clear get_store's cache.
+    live = get_store()
+    page, real, gid = _green_page(), live.edhrec_for, _id(giants)
+    assert page
+    monkeypatch.setattr(live, "edhrec_for", lambda cid: page if cid == gid else real(cid))
     r = client.post("/deck/recommend?limit=40", json=_body(wyll, [giants]))
     assert r.status_code == 200
-    assert all(_ci(s["card"]) <= {"R", "G"} for s in r.json()["suggestions"])
+    sug = r.json()["suggestions"]
+    assert sug and all(_ci(s["card"]) <= {"R", "G"} for s in sug)
+    assert any("G" in _ci(s["card"]) for s in sug) and any("R" in _ci(s["card"]) for s in sug)
     single = client.post("/deck/lands", json=_body(wyll)).json()["added"]
     pair = client.post("/deck/lands", json=_body(wyll, [giants])).json()["added"]
     assert not any(a["card"]["name"] == "Forest" for a in single)
@@ -335,7 +369,9 @@ def test_a_background_beside_its_chooser_reads_the_backgrounds_colors():
     # The Background named as commander_id, its chooser beside it: the same zone.
     r2 = client.post("/deck/recommend?limit=40", json=_body(giants, [wyll]))
     assert r2.status_code == 200
-    assert all(_ci(s["card"]) <= {"R", "G"} for s in r2.json()["suggestions"])
+    sug2 = r2.json()["suggestions"]
+    assert sug2 and all(_ci(s["card"]) <= {"R", "G"} for s in sug2)
+    assert any("G" in _ci(s["card"]) for s in sug2) and any("R" in _ci(s["card"]) for s in sug2)
 
 
 # ---- /deck/theme-suggest takes the command zone too (review of 2026-12-22) ----
