@@ -155,7 +155,7 @@ def norm_name(name: str) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build semantic tag tables.")
-    parser.add_argument("--mtgish", default="C:/simmander/simmander/mtgish/data/cards.json")
+    parser.add_argument("--mtgish", default=str(Path(__file__).resolve().parents[2] / "simmander" / "mtgish" / "data" / "cards.json"))
     parser.add_argument("--cards",  default="data/cards.json")
     parser.add_argument("--db",     default="data/scores.sqlite")
     args = parser.parse_args()

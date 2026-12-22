@@ -103,7 +103,7 @@ Everything is a one-way river from raw public data on the left to your screen on
   │ Spellbook  │  REST/JSON │  runner+load     │     │              │                                       │  memory)        │     │ Combos, Graph│
   └───────────┘            └──────────────────┘     └──────────────┘                                       └─────────────────┘     └──────────────┘
 
-  └──────────────────────────── tools/refresh_loop.py runs this whole river on a timer, then POSTs /admin/reload ───────────────────────────────┘
+  └──────────────────────────── deploy/refresh_corpus.sh runs this whole river daily, then POSTs /admin/reload ────────────────────────────────┘
 ```
 
 The key databases (all gitignored, rebuilt from the pipelines; sizes as of this writing):
@@ -483,11 +483,11 @@ deck is an *input*, not part of the precomputed store.
 ### Sense 2 — the world builds new decks → the engine's *evidence base* grows
 
 As more real decks are scraped, the co-occurrence/EDHREC tables get richer, so the *same* deck earns
-better-grounded suggestions over time. A continuous daemon keeps this current **without restarting
+better-grounded suggestions over time. A daily refresh job keeps this current **without restarting
 the server**:
 
 ```
-   tools/refresh_loop.py  (runs forever, on a timer)
+   deploy/refresh_corpus.sh  (deckdoctor-refresh.timer, daily 04:30)
    ┌──────────────────────────────────────────────────────────────────────────────┐
    │ 1. SCRAPE   more decks (permitted sources only*)     → data/decklists/*.jsonl  │
    │ 2. LOAD     fold JSONL into the corpus DBs           → decks/edhrec.sqlite     │
@@ -504,13 +504,11 @@ the server**:
 other sites' terms are UNKNOWN and must be checked first.
 
 This was demonstrated live during build: the combo database was hot-reloaded from 10,646 → 87,980
-combos via a single `POST /admin/reload`, with the server never stopping. Run the daemon alongside
-the app:
+combos via a single `POST /admin/reload`, with the server never stopping. On the VPS the cycle is the
+systemd unit `deckdoctor-refresh.service` (timer `deckdoctor-refresh.timer`); run one cycle by hand with:
 
 ```bash
-python tools/refresh_loop.py --interval 1800     # a refresh cycle every 30 min
-python tools/refresh_loop.py --once              # one cycle then exit
-python tools/refresh_loop.py --no-rebuild        # scrape+load only (cheap)
+sudo systemctl start deckdoctor-refresh.service     # one bounded cycle (see deploy/refresh_corpus.sh)
 ```
 
 ---
@@ -615,20 +613,30 @@ tests plus `test_engine_completion_surfaces_missing_piece` fail. Production keep
 
 ### Tests
 
+One command runs every suite and prints one line each (full logs kept only for failures):
+
 ```bash
-cd backend && python -m pytest -q     # 144 passed, 6 skipped (2026-10-04, against a prod-data copy)
-cd scoring && python -m pytest -q     # 91 passed, 1 skipped (golden tests need data/scores.sqlite
-                                      #   built WITH the simmander combo catalogs)
-cd frontend && npx tsc --noEmit && npm run build
+DATABASE_URL=postgresql://deckdoctor@127.0.0.1:55433/<your>_test tools/test_all.sh          # Python + typecheck + mocked browser
+DATABASE_URL=...                                                    tools/test_all.sh --live   # + browser tests on a real backend (:8001)
 ```
+
+As of 2026-12-22 everything passes with 0 failures and 0 warnings: backend 358, scoring 167,
+card_update 212, scrape_decklists 276, mocked browser 94, live browser 15. (The browser suites
+run each spec on desktop and mobile and skip the half that does not apply to that device.)
+
 The backend tests read and **mutate** the database in `DATABASE_URL` (they truncate the userdecks
-tables and swap the combo tables aside), so `tests/conftest.py` only runs them against a database
-whose name ends in **`_test`**, and always refuses one named `deckdoctor` (prod is on localhost on
-simtrack). Make a test copy first, e.g. `createdb deckdoctor_test && pg_restore --no-owner -d
-deckdoctor_test <dump>`, then `DATABASE_URL=postgresql://…/deckdoctor_test python -m pytest -q`.
-Pure tests (`test_upgrade.py`, `test_cuts_unit.py`, `test_db_guard.py`) never connect — any
-`…/deckdoctor_test` URL works for them. `DECKDOCTOR_ALLOW_DESTRUCTIVE_TESTS=1` overrides the guard;
-use it only on a dev box with no production data.
+tables and swap the combo tables aside), so `backend/tests/conftest.py` only runs them against a
+database whose name ends in **`_test`**, and always refuses one named `deckdoctor` (prod is on
+localhost on simtrack). **Give every checkout or worktree its own `_test` database**: two runs
+sharing one swap each other's tables and fail at random. On a dev box clone one from an existing
+test copy, e.g. `docker exec simmander-dev-pg psql -U postgres -c "CREATE DATABASE <name>_test
+TEMPLATE deckdoctor_test OWNER deckdoctor"`, or restore a dump with `pg_restore --no-owner`.
+`DECKDOCTOR_ALLOW_DESTRUCTIVE_TESTS=1` overrides the guard; use it only on a dev box with no
+production data.
+
+Local data paths come from the repo's `data/` folder by default. If a stale `.env` points
+`SIMMANDER_CARDS` / `SIMMANDER_SCORES` at another machine's paths, the store loads no cards and
+most backend tests fail: delete those lines.
 
 ### Deploy
 

@@ -48,7 +48,7 @@ def test_expired_token_returns_none():
 
 
 def test_wrong_secret_returns_none():
-    assert auth.current_user(_req(cookie=_token(1, secret="not-the-secret"))) is None
+    assert auth.current_user(_req(cookie=_token(1, secret="not-the-secret-padded-to-32-bytes"))) is None
 
 
 def test_require_user_raises_401_when_anonymous():

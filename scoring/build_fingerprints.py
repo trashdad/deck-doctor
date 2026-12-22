@@ -112,7 +112,7 @@ def build(mtgish_path: str, cards_path: str, db_path: str,
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--mtgish", default="C:/simmander/simmander/mtgish/data/cards.json")
+    p.add_argument("--mtgish", default=str(Path(__file__).resolve().parents[2] / "simmander" / "mtgish" / "data" / "cards.json"))
     p.add_argument("--cards", default="data/cards.json")
     p.add_argument("--db", default="data/scores.sqlite")
     p.add_argument("--outliers", default="data/outliers")

@@ -30,10 +30,13 @@ def _token(user_id: int, *, admin: bool = False) -> str:
 
 def _first_card_with_ier() -> tuple[str, dict]:
     """Return (card_id, card_dict) for the first card in the store that has an IER."""
-    for cid, card in store._cards.items():
-        if card.get("ier") is not None:
-            return cid, card
-    pytest.skip("No cards with IER scores in store — build the store first.")
+    # IER lives in store._ier and is attached by store.get(); the raw _cards dicts never
+    # carry it, so look it up there. No scored card means the DB was never loaded: fail.
+    for cid in sorted(store._ier):
+        if store._ier[cid] is not None:
+            return cid, store.get(cid)
+    pytest.fail("No cards with IER scores in the store: the test database has no cards.ier "
+                "(run scoring/load_to_postgres.py into it).")
 
 
 # ---------------------------------------------------------------------------
