@@ -9,7 +9,9 @@ import { defineConfig, devices } from "@playwright/test";
  */
 export default defineConfig({
   testDir: "./tests",
-  timeout: 30_000,
+  // Per test, page load included. It is there to catch a hang: W1 walks five tabs and took
+  // over 30 s on a machine at load 60. Each expect() keeps its own 5 s limit.
+  timeout: 60_000,
   retries: 0,
   use: {
     baseURL: "http://localhost:3000",

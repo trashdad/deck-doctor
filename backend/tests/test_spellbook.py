@@ -18,9 +18,10 @@ from tests.fixtures.spellbook_fixture import (  # noqa: E402
 client = TestClient(app)
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def fx():
-    """Swap a 2-combo fixture into Postgres + a fresh Store; restore after."""
+    """Swap a 2-combo fixture into Postgres + a fresh Store; restore after. Once for the
+    module: every test here only reads, and building a Store takes seconds."""
     real = get_store()                       # resolve fixture names via the real index
     members = seed_spellbook_pg(real)
     store_module.get_store.cache_clear()

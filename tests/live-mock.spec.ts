@@ -176,12 +176,23 @@ test.describe("Preview on the live Find grid", () => {
     expect.soft(intersects(tiles[0], tiles[2]), "tile 0/2 overlap").toBe(false);
     // Hover the top-left corner region: the only part of tile 0 no neighbour covers today.
     const b0 = (await findCard(page, 0).boundingBox())!;
+    // Timed inside the page: a check from out here at 100 ms can itself arrive after 120 ms.
+    await page.evaluate(([card, shown]) => {
+      const seen = { over: 0, shown: 0 };
+      (window as unknown as { __ddHover: typeof seen }).__ddHover = seen;
+      window.addEventListener("pointerover", (e) => {
+        if (!seen.over && (e.target as Element).closest(card)) seen.over = performance.now();
+      }, { capture: true });
+      new MutationObserver(() => {
+        if (!seen.shown && document.querySelector(shown)) seen.shown = performance.now();
+      }).observe(document.body, { childList: true, subtree: true });
+    }, [FIND_CARD, PREVIEW]);
     await page.mouse.move(b0.x + 20, b0.y + 20);
-    await page.waitForTimeout(100);
-    expect(await page.locator(PREVIEW).count()).toBe(0); // < 120 ms: nothing yet
-    await page.waitForTimeout(100);
     const preview = page.locator(PREVIEW);
     await expect(preview).toHaveCount(1);
+    const hover = await page.evaluate(() => (window as unknown as { __ddHover: { over: number; shown: number } }).__ddHover);
+    expect(hover.over).toBeGreaterThan(0);
+    expect(hover.shown - hover.over).toBeGreaterThanOrEqual(119); // 120 ms, less the clock's rounding
     expect(await preview.getAttribute("data-anchor-id")).toBe(FX.find[0].id);
     expect(await preview.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe("none");
     const pb = (await preview.boundingBox())!;
