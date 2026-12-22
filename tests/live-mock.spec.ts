@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import path from "node:path";
 import { API_PREFIX, FX, SEEDED_COUNT, analyzeFloorResponse, analyzeNoFlagsResponse, analyzeResponse, analyzeThreeFlagsResponse, mockBackend, partnerDeckState, pivotEmptyResponse, seedDeckStorage, withGameChanger, zoneFor, type MockCalls } from "./fixtures/live";
 
@@ -21,6 +21,65 @@ const BOARD_CARD = '[data-testid="engine-col-neutral"] [data-card-id][data-conte
 type Box = { x: number; y: number; width: number; height: number };
 const intersects = (a: Box, b: Box) =>
   a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+
+/** The desktop widths the workbench header must hold at (its column is the viewport
+ * minus the 320 px Find panel and the 400 px rail: 304, 560, 720 and 880 px). */
+const HEADER_SIZES = [
+  { width: 1024, height: 768 },
+  { width: 1280, height: 800 },
+  { width: 1440, height: 900 },
+  { width: 1600, height: 900 },
+];
+
+/** The part of `el` a reader can see: its box cut by every ancestor that clips. Text in a
+ * zero-width clipped box still passes toContainText, so header tests measure this. */
+const seen = (el: Locator) =>
+  el.evaluate((node) => {
+    let { left, right, top, bottom } = node.getBoundingClientRect();
+    for (let p: Element | null = node; p; p = p.parentElement) {
+      if (getComputedStyle(p).overflowX === "visible") continue;
+      const c = p.getBoundingClientRect();
+      [left, right, top, bottom] = [Math.max(left, c.left), Math.min(right, c.right), Math.max(top, c.top), Math.min(bottom, c.bottom)];
+    }
+    return { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+  });
+
+/** Each named part of the workbench header is at least `min` px wide where it shows, and
+ * lies inside the header itself (not merely inside the viewport). */
+async function expectInHeader(page: Page, at: string, parts: [name: string, el: Locator, min: number][]) {
+  const h = (await page.locator('[data-testid="deck-header"]').boundingBox())!;
+  for (const [name, el, min] of parts) {
+    await expect(el, `${name} at ${at}`).toHaveCount(1);
+    const full = (await el.boundingBox())!;
+    const b = await seen(el);
+    expect(b.width, `${name}: visible width at ${at}`).toBeGreaterThanOrEqual(min);
+    expect(b.height, `${name}: visible height at ${at}`).toBeGreaterThan(8);
+    for (const [edge, ok] of [
+      ["left", full.x >= h.x - 0.5],
+      ["right", full.x + full.width <= h.x + h.width + 0.5],
+      ["bottom", full.y + full.height <= h.y + h.height + 0.5],
+    ] as const) expect(ok, `${name}: inside the header's ${edge} edge at ${at}`).toBe(true);
+  }
+}
+
+/** The parts every bracket answer shows: the commander's name and "≥ Bracket N". */
+const headerCore = (page: Page): [string, Locator, number][] => [
+  ["commander name", page.locator('[data-testid="deck-header-commander"]'), 60],
+  ["bracket label", page.locator('[data-testid="bracket-details-toggle"]'), 55],
+];
+const headerFlag = (page: Page, text: string): [string, Locator, number] => [
+  `flag "${text}"`,
+  page.locator('[data-testid="bracket-flag"]', { hasText: text }).locator("span"),
+  40,
+];
+/** Run `check` at each header size (the phone project keeps its own viewport). */
+async function atHeaderSizes(page: Page, isMobile: boolean | undefined, check: (at: string) => Promise<void>) {
+  if (isMobile) return check("the phone viewport");
+  for (const size of HEADER_SIZES) {
+    await page.setViewportSize(size);
+    await check(`${size.width}x${size.height}`);
+  }
+}
 
 async function gotoDeck(
   page: Page,
@@ -377,6 +436,9 @@ test.describe("?workbench=1 (DeckHeader + DoctorRail, mocked endpoints)", () => 
     const pill = page.locator('[data-testid="count-pill"]');
     await expect(pill).toHaveText(/103\s*\/\s*100\s*·\s*3 over/);
     await expect(page.locator('[data-testid="bracket-vital"]')).toContainText("Bracket");
+    const viewport = page.viewportSize()!;
+    await atHeaderSizes(page, isMobile, (at) => expectInHeader(page, at, [...headerCore(page), ["count pill", pill, 100]]));
+    await page.setViewportSize(viewport);
     const mobile = Boolean(isMobile);
     const name = (t: string) => shot(`${mobile ? "mobile" : "desktop"}-workbench-${t}`);
 
@@ -1081,7 +1143,7 @@ test.describe("Bracket floor (mocked /deck/analyze)", () => {
     await expect(floor).toContainText("Game Changers from the list saved 2026-12-21; rules of 2026-12-14");
   });
 
-  test("BF2 the workbench header shows the same floor, not-checked count and hand checks", async ({ page }) => {
+  test("BF2 the workbench header shows the same floor, flags, not-checked count and hand checks", async ({ page, isMobile }) => {
     await gotoDeck(page, { workbench: true, before: analyzeWith(analyzeFloorResponse) });
     const vital = page.locator('[data-testid="bracket-vital"]');
     await expect(vital).toContainText("≥ Bracket 4");
@@ -1092,6 +1154,14 @@ test.describe("Bracket floor (mocked /deck/analyze)", () => {
     expect(title).toContain("Fits the card limits of Bracket 4 or higher.");
     expect(title).toContain("Not checked: extra turns");
     expect(title).toContain("Check by hand: extra turns: Time Warp; mass land denial: Armageddon.");
+    await atHeaderSizes(page, isMobile, (at) =>
+      expectInHeader(page, at, [
+        ...headerCore(page),
+        headerFlag(page, "2 Game Changers"),
+        headerFlag(page, "1 two-card combo"),
+        ["not checked", vital.locator('[data-testid="bracket-not-checked"]'), 55],
+        ["check by hand", vital.locator('[data-testid="bracket-hand-check"]'), 60],
+      ]));
   });
 
   test("BF6 the workbench header opens every floor detail on click or tap", async ({ page, isMobile }) => {
@@ -1137,21 +1207,23 @@ test.describe("Bracket floor (mocked /deck/analyze)", () => {
     }
   });
 
-  test("BF7 the header never clips 'not checked' or 'check by hand'", async ({ page, isMobile }) => {
-    if (!isMobile) await page.setViewportSize({ width: 1024, height: 768 });
+  test("BF7 with three flags the header clips nothing: name, floor, two flags, +1, both marks", async ({ page, isMobile }) => {
     await gotoDeck(page, { workbench: true, before: analyzeWith(analyzeThreeFlagsResponse) });
     const vital = page.locator('[data-testid="bracket-vital"]');
     await expect(vital).toContainText("≥ Bracket 4");
-    const v = (await vital.boundingBox())!;
-    expect(v.x + v.width).toBeLessThanOrEqual(page.viewportSize()!.width + 0.5);
-    for (const id of ["bracket-details-toggle", "bracket-not-checked", "bracket-hand-check"]) {
-      const el = vital.locator(`[data-testid="${id}"]`);
-      await expect(el).toBeVisible();
-      const b = (await el.boundingBox())!;
-      expect(b.x, id).toBeGreaterThanOrEqual(v.x - 0.5);
-      expect(b.x + b.width, id).toBeLessThanOrEqual(v.x + v.width + 0.5);
-      expect(await el.evaluate((n) => n.scrollWidth <= n.clientWidth + 1), id).toBe(true);
-    }
+    const marks = ["bracket-details-toggle", "bracket-not-checked", "bracket-hand-check"].map((id) => vital.locator(`[data-testid="${id}"]`));
+    await atHeaderSizes(page, isMobile, async (at) => {
+      await expectInHeader(page, at, [
+        ...headerCore(page),
+        headerFlag(page, "1 Permanent Fast Mana card"),
+        headerFlag(page, "2 Game Changers"),
+        ["+1", vital.locator('[data-testid="bracket-more-flags"]'), 8],
+        ["not checked", marks[1], 55],
+        ["check by hand", marks[2], 60],
+      ]);
+      // The floor and the marks are whole: nothing of their text is cut.
+      for (const el of marks) expect(await el.evaluate((n) => n.scrollWidth <= n.clientWidth + 1), at).toBe(true);
+    });
   });
 
   test("BF3 no card limit triggered: the reason line is not shown as a flag", async ({ page, isMobile }) => {
@@ -1161,6 +1233,14 @@ test.describe("Bracket floor (mocked /deck/analyze)", () => {
     await expect(vital).toContainText("no Game Changers, fast mana or two-card combos");
     // No flag chips; the only buttons open the details.
     await expect(vital.locator("button:not([aria-haspopup])")).toHaveCount(0);
+    const viewport = page.viewportSize()!;
+    await atHeaderSizes(page, isMobile, (at) =>
+      expectInHeader(page, at, [
+        ...headerCore(page),
+        ["no-flags text", vital.locator('[data-testid="bracket-no-flags"]'), 150],
+        ["not checked", vital.locator('[data-testid="bracket-not-checked"]'), 55],
+      ]));
+    await page.setViewportSize(viewport);
     if (!isMobile) {
       await gotoDeck(page, { before: analyzeWith(analyzeNoFlagsResponse) });
       await expect(page.locator('[data-testid="bracket-floor"]')).toContainText("No Game Changers, fast mana or two-card combos found.");

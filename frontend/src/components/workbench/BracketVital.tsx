@@ -15,8 +15,9 @@ export interface BracketVitalProps {
   /** The analysis request failed (review F-09): say so instead of "run an analysis". */
   error?: boolean;
   onFlagClick?: (flag: string) => void;
-  /** Deck header row 1: one line; flags beyond the second collapse into "+N" and the flag
-   * chips give way first, so the floor, "N not checked" and "check by hand" stay whole. */
+  /** Deck header row 1: flags beyond the second collapse into "+N". The floor and its marks
+   * stay whole on one line; the flags follow on it, or on a second line when they would
+   * get less than 200 px. */
   compact?: boolean;
   className?: string;
 }
@@ -25,7 +26,7 @@ const PANEL_WIDTH = 352;
 const MARGIN = 8;
 
 /**
- * "≥ Bracket N · 2 Game Changers, 1 two-card combo · 4 not checked" — always "at
+ * "≥ Bracket N · 4 not checked · check by hand [2 Game Changers] [1 two-card combo]" — always "at
  * least", never a bare number, never a percentage (§5.3). It means the deck fits the
  * card limits of Bracket N or higher. The floor, the not-checked count and the
  * hand-check mark are buttons: a click or tap opens every detail (the cards behind the
@@ -114,34 +115,49 @@ export function BracketVital({ bracket, error, onFlagClick, compact, className }
     <div
       ref={rootRef}
       data-testid="bracket-vital"
-      // Compact: no min-w-0, so the floor and the marks are the row's minimum width and
-      // the header wraps the vital to its own line instead of clipping them.
-      className={["flex items-center gap-x-2 gap-y-1", compact ? "flex-nowrap" : "min-w-0 flex-wrap", className]
-        .filter(Boolean)
-        .join(" ")}
+      className={["flex flex-wrap items-center gap-x-2 gap-y-1", className].filter(Boolean).join(" ")}
       title={title}
     >
-      {view ? (
-        <button
-          ref={toggleRef}
-          {...opener}
-          data-testid="bracket-details-toggle"
-          aria-label={`≥ Bracket ${view.floor}: show the bracket details`}
-          className="shrink-0 whitespace-nowrap rounded text-[13px] font-semibold text-zinc-100 hover:text-accent focus-visible:outline focus-visible:outline-1 focus-visible:outline-cyan"
-        >
-          ≥ Bracket {view.floor}
-        </button>
-      ) : (
-        <span className="shrink-0 whitespace-nowrap text-[13px] font-semibold text-zinc-100">≥ Bracket —</span>
-      )}
-      <span className="sr-only">{view ? `${view.label}. ` : "at least. "}{view?.note}</span>
-      <span className="text-zinc-500">·</span>
+      {/* Never shrinks: with the flags' minimum below it is the vital's minimum width. */}
+      <div className="flex shrink-0 items-center gap-x-2">
+        {view ? (
+          <button
+            ref={toggleRef}
+            {...opener}
+            data-testid="bracket-details-toggle"
+            aria-label={`≥ Bracket ${view.floor}: show the bracket details`}
+            className="shrink-0 whitespace-nowrap rounded text-[13px] font-semibold text-zinc-100 hover:text-accent focus-visible:outline focus-visible:outline-1 focus-visible:outline-cyan"
+          >
+            ≥ Bracket {view.floor}
+          </button>
+        ) : (
+          <span className="shrink-0 whitespace-nowrap text-[13px] font-semibold text-zinc-100">≥ Bracket —</span>
+        )}
+        <span className="sr-only">{view ? `${view.label}. ` : "at least. "}{view?.note}</span>
+        {view?.estimate && (
+          <button {...opener} data-testid="bracket-estimate" className={`${mark} text-amber-200`}>
+            · estimate
+          </button>
+        )}
+        {view && notChecked.length > 0 && (
+          <button {...opener} data-testid="bracket-not-checked" className={`${mark} text-zinc-500`}>
+            · {notChecked.length} not checked
+            <span className="sr-only">: {notChecked.join("; ")}</span>
+          </button>
+        )}
+        {view && handChecks.length > 0 && (
+          <button {...opener} data-testid="bracket-hand-check" className={`${mark} text-amber-200`}>
+            · check by hand
+            <span className="sr-only">: {handChecks.join("; ")}</span>
+          </button>
+        )}
+      </div>
       <div
         className={[
-          "flex min-w-0 items-center gap-x-2 gap-y-1",
-          // The chips add nothing to the row's minimum width (contain: inline-size), so
-          // the floor and the marks after them are never squeezed or clipped.
-          compact ? "flex-1 flex-nowrap overflow-hidden [contain:inline-size]" : "flex-wrap",
+          "flex items-center gap-x-2 gap-y-1",
+          // Compact: a fixed minimum instead of the text's own width (contain: inline-size),
+          // so long flags are cut with an ellipsis and never push the row wider.
+          compact ? "min-w-[200px] flex-1 flex-nowrap overflow-hidden [contain:inline-size]" : "min-w-0 flex-wrap",
         ].join(" ")}
       >
         {!view && error ? (
@@ -149,7 +165,7 @@ export function BracketVital({ bracket, error, onFlagClick, compact, className }
         ) : !view ? (
           <span className="truncate text-[11px] text-zinc-400">run an analysis to see flags</span>
         ) : flags.length === 0 ? (
-          <span className="truncate text-[11px] text-zinc-400">
+          <span data-testid="bracket-no-flags" className="truncate text-[11px] text-zinc-400">
             {view.estimate ? "card limits not checked" : "no Game Changers, fast mana or two-card combos"}
           </span>
         ) : (
@@ -157,40 +173,24 @@ export function BracketVital({ bracket, error, onFlagClick, compact, className }
             <button
               key={f}
               type="button"
+              data-testid="bracket-flag"
               onClick={onFlagClick ? () => onFlagClick(f) : undefined}
               title={f}
               className={[
                 "inline-flex h-[18px] items-center rounded border border-magenta/60 bg-magenta/10 px-1.5 text-[11px] font-semibold text-[#ff9de9] hover:bg-magenta/20 focus-visible:outline focus-visible:outline-1 focus-visible:outline-cyan",
-                compact ? "min-w-0 max-w-[180px] shrink" : "shrink-0",
+                compact ? "min-w-[56px] max-w-[180px] shrink" : "shrink-0",
               ].join(" ")}
             >
               <span className="truncate">{f}</span>
             </button>
           ))
         )}
+        {hidden > 0 && (
+          <span data-testid="bracket-more-flags" className="shrink-0 text-[11px] text-zinc-400" aria-label={`${hidden} more flags: ${flags.slice(2).join(", ")}`}>
+            +{hidden}
+          </span>
+        )}
       </div>
-      {hidden > 0 && (
-        <span className="shrink-0 text-[11px] text-zinc-400" aria-label={`${hidden} more flags: ${flags.slice(2).join(", ")}`}>
-          +{hidden}
-        </span>
-      )}
-      {view?.estimate && (
-        <button {...opener} data-testid="bracket-estimate" className={`${mark} text-amber-200`}>
-          · estimate
-        </button>
-      )}
-      {view && notChecked.length > 0 && (
-        <button {...opener} data-testid="bracket-not-checked" className={`${mark} text-zinc-500`}>
-          · {notChecked.length} not checked
-          <span className="sr-only">: {notChecked.join("; ")}</span>
-        </button>
-      )}
-      {view && handChecks.length > 0 && (
-        <button {...opener} data-testid="bracket-hand-check" className={`${mark} text-amber-200`}>
-          · check by hand
-          <span className="sr-only">: {handChecks.join("; ")}</span>
-        </button>
-      )}
       {isOpen && view && (
         <Popover
           open

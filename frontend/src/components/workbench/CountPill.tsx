@@ -20,6 +20,9 @@ export function CountPill({ count, target = 100, onOpenCuts, onOpenComplete }: C
     state === "at"
       ? "border-cyan/60 bg-cyan/10 text-cyan"
       : "border-accent/60 bg-accent/10 text-accent hover:bg-accent/20";
+  // "→ Cut to 100" goes where the header is too narrow for it and the commander's name (a
+  // 304 px board column at 1024 px, a small phone): the pill still opens the same tab.
+  const action = "max-[379px]:hidden lg:max-xl:hidden";
   const onClick = state === "over" ? () => onOpenCuts(diff) : state === "under" ? onOpenComplete : undefined;
   return (
     <button
@@ -28,7 +31,8 @@ export function CountPill({ count, target = 100, onOpenCuts, onOpenComplete }: C
       data-state={state}
       onClick={onClick}
       disabled={!onClick}
-      className={`inline-flex h-10 items-center gap-2 rounded-md border px-3 text-[13px] font-semibold tabular-nums ${tone} disabled:cursor-default`}
+      title={state === "over" ? `Cut to ${target}` : state === "under" ? "Complete the deck" : undefined}
+      className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-md border px-3 text-[13px] font-semibold tabular-nums ${tone} disabled:cursor-default`}
     >
       <span className="text-[20px] leading-[22px]">{count}</span>
       <span className="text-[13px] opacity-80">/ {target}</span>
@@ -37,16 +41,16 @@ export function CountPill({ count, target = 100, onOpenCuts, onOpenComplete }: C
         <>
           <span className="opacity-60">·</span>
           <span>{-diff} to add</span>
-          <span className="opacity-60">→</span>
-          <span className="underline decoration-accent/50 underline-offset-2">Complete</span>
+          <span className={`opacity-60 ${action}`}>→</span>
+          <span className={`underline decoration-accent/50 underline-offset-2 ${action}`}>Complete</span>
         </>
       )}
       {state === "over" && (
         <>
           <span className="opacity-60">·</span>
           <span>{diff} over</span>
-          <span className="opacity-60">→</span>
-          <span className="underline decoration-accent/50 underline-offset-2">Cut to {target}</span>
+          <span className={`opacity-60 ${action}`}>→</span>
+          <span className={`underline decoration-accent/50 underline-offset-2 ${action}`}>Cut to {target}</span>
         </>
       )}
     </button>

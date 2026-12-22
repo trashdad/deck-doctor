@@ -61,12 +61,14 @@ function CurveSparkline({ curve }: { curve: { cmc: number; count: number }[] }) 
 }
 
 /**
- * Deck at a glance — sticky, two rows, ≤ 96 px at ≥ 1024 px (§4.2):
+ * Deck at a glance — sticky, two rows, ≤ 96 px (§4.2) where the board column is wide
+ * enough (viewports of 1440 px and up; the column is the viewport minus 720 px):
  *   row 1 (56 px): commander thumb + name/pips · count pill · template · bracket vital
  *   row 2 (22 px): role ledger (one line, scrolls sideways when narrow) · curve sparkline
- * Row 1 wraps when the bracket does not fit beside the count (below 1024 px, §4.9, or a
- * narrow board column): the bracket drops to its own line rather than being clipped.
- * Below 1024 px the ledger strip scrolls horizontally; the template button and sparkline hide.
+ * Every item in row 1 has a minimum width, so in a narrower column the row wraps (the
+ * bracket drops to its own line) and the name or the flags are never squeezed to nothing.
+ * The template button needs ≥ 1536 px (the page's Template menu is always there); the
+ * sparkline hides below 1024 px.
  */
 export function DeckHeader({
   commander,
@@ -96,7 +98,7 @@ export function DeckHeader({
         .join(" ")}
     >
       <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1">
-        <div className="flex min-w-0 flex-1 items-center gap-2 lg:max-w-[220px]">
+        <div className="flex min-w-[128px] flex-1 items-center gap-2 lg:max-w-[220px]">
           {commander && art ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={art} alt="" className="h-14 w-10 shrink-0 rounded-[3px] object-cover" />
@@ -106,7 +108,7 @@ export function DeckHeader({
             </span>
           )}
           <div className="min-w-0">
-            <p className="truncate text-[13px] font-semibold text-zinc-100">
+            <p data-testid="deck-header-commander" title={commander?.name} className="truncate text-[13px] font-semibold text-zinc-100">
               {commander ? commander.name : "No commander"}
             </p>
             {commander ? (
@@ -134,13 +136,13 @@ export function DeckHeader({
           disabled={!onOpenTemplate}
           data-testid="deck-header-template"
           title={`Template: ${templateName} — open options`}
-          className="hidden h-9 max-w-[170px] shrink-0 items-center gap-1 rounded border border-edge px-2 text-[13px] text-zinc-300 hover:border-accent/50 hover:text-accent disabled:opacity-60 xl:inline-flex"
+          className="hidden h-9 max-w-[170px] shrink-0 items-center gap-1 rounded border border-edge px-2 text-[13px] text-zinc-300 hover:border-accent/50 hover:text-accent disabled:opacity-60 2xl:inline-flex"
         >
           <span className="text-[11px] uppercase tracking-wide text-zinc-500">Template</span>
           <span className="truncate">{templateName}</span>
           <span aria-hidden="true">▾</span>
         </button>
-        <BracketVital bracket={bracket} error={bracketError} onFlagClick={onFlagClick} compact className="w-full lg:w-auto lg:flex-1" />
+        <BracketVital bracket={bracket} error={bracketError} onFlagClick={onFlagClick} compact className="w-full lg:w-auto lg:flex-[2]" />
       </div>
       <div className="flex items-center gap-x-3">
         <RoleLedger
