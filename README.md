@@ -470,9 +470,17 @@ python tools/refresh_loop.py --no-rebuild        # scrape+load only (cheap)
 
 ## 11. Does it actually work?
 
-We measure it objectively (`scoring/eval_suggest.py`). The test: take 400 **real** decks the engine
-has never been "told" about, **hide 10 cards** from each, hand the engine the rest, and ask it to
-reconstruct the missing cards. Then measure how many it recovers.
+The measure to use is **`tools/eval/suggest_eval.py`** (how to run and read it:
+`docs/plans/2026-12-22-suggest-fixes.md`, section 2). It trains on the decks in hand before a
+date, tests on decks dated after it, rebuilds every deck-derived table from the training side
+with the product's own code, and compares the engine with popularity and EDHREC inclusion,
+with intervals. Its results are saved in `tools/eval/results/suggest_eval/`.
+
+The table below is from the **old** harness, `scoring/eval_suggest.py`, kept for reference. Its
+test: take 400 real decks, **hide 10 cards** from each, hand the engine the rest, and ask it
+to reconstruct the missing cards. Its tables were built from those same decks (see the caveat
+below), so its numbers are optimistic. It now refuses to run, and leaves its saved result
+alone, when it cannot load its decks or its database.
 
 ```
                          the engine        popularity baseline       lift

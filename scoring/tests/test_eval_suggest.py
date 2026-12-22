@@ -56,3 +56,77 @@ def test_runs_end_to_end_small():
     assert agg["n_decks"] == 5
     for k in ("r10", "r25", "r50", "mrr"):
         assert 0.0 <= agg[k] <= 1.0
+
+
+# ---- it refuses to report numbers it could not measure (review of 2026-12-22) ----
+# With its data missing it printed near-zero recall and overwrote the saved result.
+# Now it exits non-zero with a sentence, leaves data/eval_results.json alone, and
+# points at tools/eval/suggest_eval.py, the measure to use.
+
+class _Store:
+    def __init__(self, cards=True, staples=True):
+        self._cards = {"c": {"name": "C"}} if cards else {}
+        self._staples = [("c", 1)] if staples else []
+        self._name_to_id = {}
+
+
+@pytest.fixture
+def saved(tmp_path, monkeypatch):
+    out = tmp_path / "eval_results.json"
+    out.write_text("the saved result")
+    monkeypatch.setattr(ev, "RESULTS_PATH", out)
+    return out
+
+
+def _decks_db(path, rows=(("d1", "Krenko, Mob Boss"),)):
+    import sqlite3
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE decks (deck_id TEXT, commander TEXT)")
+    con.execute("CREATE TABLE deck_cards (deck_id TEXT, card_name TEXT)")
+    con.executemany("INSERT INTO decks VALUES (?,?)", rows)
+    con.commit()
+    con.close()
+    return path
+
+
+def _refused(capsys, code, *words):
+    err = capsys.readouterr().err
+    assert code != 0
+    assert "tools/eval/suggest_eval.py" in err
+    for w in words:
+        assert w in err
+    return err
+
+
+def test_refuses_a_missing_decks_file(tmp_path, saved, capsys, monkeypatch):
+    monkeypatch.setattr(ev, "get_store", lambda: pytest.fail("the Store is not needed"))
+    missing = tmp_path / "no-decks.sqlite"
+    _refused(capsys, ev.main(["--decks", str(missing)]), str(missing))
+    assert saved.read_text() == "the saved result"
+
+
+def test_refuses_when_the_database_cannot_be_read(tmp_path, saved, capsys, monkeypatch):
+    def down():
+        raise psycopg2.OperationalError("could not connect to server")
+    monkeypatch.setattr(ev, "get_store", down)
+    _refused(capsys, ev.main(["--decks", str(_decks_db(tmp_path / "d.sqlite"))]),
+             "database")
+    assert saved.read_text() == "the saved result"
+
+
+@pytest.mark.parametrize("store", [_Store(cards=False), _Store(staples=False)])
+def test_refuses_an_empty_store(tmp_path, saved, capsys, monkeypatch, store):
+    monkeypatch.setattr(ev, "get_store", lambda: store)
+    _refused(capsys, ev.main(["--decks", str(_decks_db(tmp_path / "d.sqlite"))]))
+    assert saved.read_text() == "the saved result"
+
+
+def test_refuses_when_no_deck_is_scored(tmp_path, saved, capsys, monkeypatch):
+    monkeypatch.setattr(ev, "get_store", lambda: _Store())
+    _refused(capsys, ev.main(["--decks", str(_decks_db(tmp_path / "d.sqlite"))]),
+             "no deck")
+    assert saved.read_text() == "the saved result"
+
+
+def test_docstring_points_at_the_measure_to_use():
+    assert "tools/eval/suggest_eval.py" in ev.__doc__

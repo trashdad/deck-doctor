@@ -1,4 +1,12 @@
-"""SP10 — evaluation harness: reconstruct real decks to score the suggestion engine.
+"""SP10 — the OLD evaluation harness. The measure to use is tools/eval/suggest_eval.py:
+it trains on decks dated before a split and tests on decks dated after, rebuilds every
+deck-derived table from the train side, and compares methods with intervals. This file
+is kept for its helpers and for reference; its numbers are optimistic (see below).
+
+It refuses to report what it could not measure: a missing deck file, a database it
+cannot read, a Store with no cards or no co-occurrence, or no deck scored each exit
+non-zero with a sentence and leave the saved result (data/eval_results.json) alone.
+It used to print near-zero recall and overwrite that file.
 
 Reuses the LIVE backend engine (no reimplementation): hide N cards from a real deck,
 ask app.suggest.recommend to rebuild it, measure recall@k and MRR. Supports a weight
@@ -25,6 +33,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
+import psycopg2                               # noqa: E402
+
 from app import suggest                       # noqa: E402
 from app.doctor import category_of            # noqa: E402
 from app.store import get_store               # noqa: E402
@@ -32,6 +42,15 @@ from app.store import get_store               # noqa: E402
 CAVEAT = ("LEAKAGE CAVEAT: co-occurrence and EDHREC tables were built FROM these same "
           "decks; absolute numbers are optimistic. Valid for RELATIVE comparison "
           "(weights A vs B, engine vs baseline) only.")
+RESULTS_PATH = ROOT / "data" / "eval_results.json"
+MEASURE = "tools/eval/suggest_eval.py"
+
+
+def _refuse(why: str) -> int:
+    """Say why nothing was measured, point at the measure to use; exit status 2."""
+    print(f"eval_suggest: {why} Nothing was measured and {RESULTS_PATH.name} was left as "
+          f"it was. The measure to use is {MEASURE}.", file=sys.stderr)
+    return 2
 
 
 # ---- pure metrics (unit-tested) ------------------------------------------
@@ -152,8 +171,9 @@ def run_eval(store, decks, split, holdout, limit, max_decks) -> dict:
     return aggregate(rows)
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description="Evaluate the SP5 suggestion engine.")
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        description=f"The old suggestion harness; the measure to use is {MEASURE}.")
     ap.add_argument("--decks", default=str(ROOT / "data" / "decks.sqlite"))
     ap.add_argument("--holdout", type=int, default=10)
     ap.add_argument("--limit", type=int, default=50)
@@ -161,12 +181,24 @@ def main() -> int:
     ap.add_argument("--grid", action="store_true")
     ap.add_argument("--split", choices=["train", "test", "all"], default="all")
     ap.add_argument("--max-decks", type=int, default=0)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
+
+    decks_path = Path(args.decks)
+    if not decks_path.is_file():
+        return _refuse(f"the deck file {decks_path} does not exist.")
+    try:
+        decks = load_decks(decks_path)
+    except sqlite3.Error as exc:
+        return _refuse(f"the deck file {decks_path} could not be read ({exc}).")
+    try:
+        store = get_store()
+    except psycopg2.Error as exc:
+        return _refuse(f"the Store's database could not be read ({type(exc).__name__}).")
+    if not store._cards or not store._staples:                 # noqa: SLF001
+        return _refuse("the Store loaded no cards or no co-occurrence rows.")
 
     print(CAVEAT)
     print()
-    store = get_store()
-    decks = load_decks(Path(args.decks))
     print(f"loaded {len(decks)} decks from {args.decks}")
 
     if args.weights:
@@ -213,9 +245,12 @@ def main() -> int:
         print(f"  tiers     = {agg.get('tiers')}")
         result["aggregate"] = agg
 
-    out_path = ROOT / "data" / "eval_results.json"
-    out_path.write_text(json.dumps(result, indent=2))
-    print(f"\nwrote {out_path}")
+    scored = (result.get("aggregate") or result.get("grid_winner", {}).get("test") or {})
+    if not scored.get("n_decks"):
+        return _refuse("no deck could be scored (none resolved to a commander and 30 "
+                       "known cards).")
+    RESULTS_PATH.write_text(json.dumps(result, indent=2))
+    print(f"\nwrote {RESULTS_PATH}")
     return 0
 
 
