@@ -91,6 +91,7 @@ _COMPLEMENT_PAIRS: list[tuple[str, str]] = [
 ]
 
 from . import brackets, config, db
+from .commanders import is_commander
 
 # EDHREC kill switch (docs/plans/2026-11-24-edhrec-compliance.md).
 # DECKDOCTOR_EDHREC_SIGNAL=on (default) | off. When off, edhrec_metrics is not
@@ -386,7 +387,7 @@ class Store:
 
     def commanders(self, q: str = "", colors: str = "", sort: str = "popularity",
                    limit: int = 0) -> list[dict]:
-        """Legendary creatures + planeswalkers, enriched with `deck_count`.
+        """Cards that may lead a deck (app/commanders.is_commander), with `deck_count`.
 
         q = case-insensitive name substring; colors = WUBRG subset the commander's
         color identity must contain; sort = popularity (deck_count desc) | name |
@@ -396,10 +397,7 @@ class Store:
         color_set = {c.upper() for c in colors if c.strip()}
         out: list[dict] = []
         for cid, card in self._cards.items():
-            tl = (card.get("type_line") or "").lower()
-            if "legendary" not in tl:
-                continue
-            if "creature" not in tl and "planeswalker" not in tl:
+            if not is_commander(card):
                 continue
             if q and q not in (card.get("name") or "").lower():
                 continue

@@ -41,6 +41,20 @@ from .pivot import PivotResponse, find_pivots
 from .v1_simmander.router import router as simmander_v1_router
 
 
+_COMMANDER_RULE = ("a legendary creature, a legendary Vehicle, a legendary Spacecraft with "
+                   "power and toughness, or a card that says it can be your commander")
+
+
+def _require_commander(store, commander_id: str | None) -> None:
+    """400 unless `commander_id` names a card that may lead a deck (app/commanders.py)."""
+    card = store.get(commander_id) if commander_id else None
+    if card is None:
+        raise HTTPException(400, f"commander_id must name a commander: {_COMMANDER_RULE}")
+    if not is_commander(card):
+        raise HTTPException(400, f"{card.get('name', commander_id)} can't be a commander; "
+                                 f"a commander is {_COMMANDER_RULE}")
+
+
 def _deck_detail(deck: dict) -> dict:
     """Resolve a stored deck's card ids to Card objects (drop unresolvable)."""
     store = get_store()
@@ -137,7 +151,7 @@ def commanders(
     sort: Literal["popularity", "name", "ier"] = "popularity",
     limit: int = Query(0, le=2000),
 ) -> list[dict]:
-    """Legendary creatures + planeswalkers, each enriched with `deck_count`.
+    """Cards that may lead a deck (app/commanders.is_commander), with `deck_count`.
 
     Defaults to most-played-first (corpus deck count). `q` = name substring,
     `colors` = WUBRG color-identity subset filter, `sort` = popularity|name|ier.
@@ -361,8 +375,7 @@ def deck_recommend(req: DeckRequest, limit: int = Query(12, le=60),
     """SP5 commander-scoped suggestions: EDHREC synergy + co-occurrence lift +
     structural synergy + engine completion, with tiered cold-start."""
     store = get_store()
-    if not req.commander_id or not is_commander(store.get(req.commander_id)):
-        raise HTTPException(400, "commander_id must be a legendary creature or planeswalker")
+    _require_commander(store, req.commander_id)
     deck_ids = [e.id for e in req.cards]
     return recommend(store, req.commander_id, deck_ids, limit=limit, explain=explain)
 
@@ -406,8 +419,7 @@ def deck_upgrade_sweep(
     """Deck-wide tune-up: the weakest cards (e.g. precon filler that gets cut) each
     paired with similar-but-better replacements in the commander's colors."""
     store = get_store()
-    if not req.commander_id or not is_commander(store.get(req.commander_id)):
-        raise HTTPException(400, "commander_id must be a legendary creature or planeswalker")
+    _require_commander(store, req.commander_id)
     deck_ids = [e.id for e in req.cards]
     return upgrade_sweep(
         store, req.commander_id, deck_ids,
@@ -612,8 +624,7 @@ def card_spellbook_combos(card_id: str, limit: int = Query(20, le=60)) -> list[d
 def deck_complete(req: DeckRequest, explain: bool = False) -> dict:
     """Complete the deck to 100 (doctor.complete_deck); 400 on missing/illegal commander."""
     store = get_store()
-    if not req.commander_id or not is_commander(store.get(req.commander_id)):
-        raise HTTPException(400, "commander_id must be a legendary creature or planeswalker")
+    _require_commander(store, req.commander_id)
     deck_ids = [e.id for e in req.cards if e.id != req.commander_id]
     # The active template (if any) sets the quotas; merge over the default so a
     # partial template still has every category complete_deck expects.
@@ -640,8 +651,7 @@ def deck_lands(req: DeckRequest, max_price: float = Query(0.0, ge=0)) -> dict:
     max_price=10 → skip lands with USD price > $10 (null-priced lands always pass).
     """
     store = get_store()
-    if not req.commander_id or not is_commander(store.get(req.commander_id)):
-        raise HTTPException(400, "commander_id must be a legendary creature or planeswalker")
+    _require_commander(store, req.commander_id)
     deck_ids = [e.id for e in req.cards if e.id != req.commander_id]
     template = {**DOCTOR_TEMPLATE, **(req.template or {})}
     result = fill_lands(store, req.commander_id, deck_ids, template=template,
@@ -667,8 +677,7 @@ def deck_cuts(req: DeckRequest, limit: int = Query(10, le=30),
     `target` cuts (default: cards over 100) against `req.template`'s quotas; `limit`
     is ignored in that mode. Default mode is unchanged."""
     store = get_store()
-    if not req.commander_id or not is_commander(store.get(req.commander_id)):
-        raise HTTPException(400, "commander_id must be a legendary creature or planeswalker")
+    _require_commander(store, req.commander_id)
     _check_deck_size(req)
     # Every other Commanders-zone card (partner, background) is a commander too:
     # it counts toward 100 but is never a cut.
@@ -722,8 +731,8 @@ def deck_pivot(
     but not a legal commander (same rule as /deck/cuts). Commanders-zone cards are
     not scored; `quantity` copies are. No EDHREC page → candidate omitted."""
     store = get_store()
-    if req.commander_id and not is_commander(store.get(req.commander_id)):
-        raise HTTPException(400, "commander_id must be a legendary creature or planeswalker")
+    if req.commander_id:
+        _require_commander(store, req.commander_id)
     _check_deck_size(req)
     deck_ids = [e.id for e in req.cards if e.zone != "Commanders"
                 for _ in range(e.quantity)]

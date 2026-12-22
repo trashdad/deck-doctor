@@ -26,6 +26,7 @@ import math
 from collections import defaultdict
 
 from . import brackets
+from .commanders import is_commander  # noqa: F401  (re-exported: one rule everywhere)
 from .store import Store
 
 # Blend weights (hand-tuned vs. the golden tests; learned weights are a non-goal).
@@ -83,11 +84,6 @@ def lift_to_norm(lift: float) -> float:
     if lift <= 1.0:
         return 0.0
     return min(1.0 - math.exp(-LIFT_K * (lift - 1.0)), 0.999999)
-
-
-def is_commander(card: dict | None) -> bool:
-    tl = (card or {}).get("type_line") or ""
-    return "Legendary" in tl and ("Creature" in tl or "Planeswalker" in tl)
 
 
 def _suggestable(card: dict, ci: set[str]) -> bool:

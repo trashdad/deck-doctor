@@ -96,7 +96,7 @@ def theme_suggest(store: Store, commander_id: str, theme_ids: list[str],
     """
     cmd = store.get(commander_id)
     if cmd is None or not is_commander(cmd):
-        raise ValueError("commander_id must be a legendary creature or planeswalker")
+        raise ValueError(f"{cmd.get('name', commander_id) if cmd else commander_id} can't be a commander")
     ci = set(cmd.get("color_identity") or [])
 
     # Selected themes → (id, card-id set). themes_matched counts only these.

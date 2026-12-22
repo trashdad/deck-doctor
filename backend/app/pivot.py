@@ -18,8 +18,8 @@ Signals, all from data already in the Store (nothing is inferred or invented):
 score = W_COVERAGE*coverage + W_INCLUSION*inclusion + W_SYNERGY*max(0, synergy)
         - W_OFF_COLOR*(off_color / deck_size)
 
-Candidates come from the Store's commander list (legendary creatures +
-planeswalkers, the repo's existing `is_commander` rule), minus the banlist, the
+Candidates come from the Store's commander list (app/commanders.is_commander: the
+cards that may lead a deck), minus the banlist, the
 current commander and anything WITHOUT an EDHREC page (no page → no evidence →
 omitted, never guessed). Basic lands are ignored on the deck side: they carry no
 commander signal. Partner / background pairs are not modelled (v1 — single
