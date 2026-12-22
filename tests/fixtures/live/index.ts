@@ -281,6 +281,45 @@ export function recommendResponse() {
   };
 }
 
+/**
+ * /deck/recommend with its three lists (backend suggest.recommend). Reasons come in the
+ * back end's order, the one that added most first; every row's largest raw value is
+ * deliberately NOT first, so a page that sorts by value again shows the wrong lead.
+ * `noPage`: a commander without an EDHREC page, whose Core is generic staples.
+ */
+export function sectionsRecommendResponse(opts: { noPage?: boolean } = {}) {
+  const row = (card: Card, reasons: ReturnType<typeof reason>[], floor?: { to: number; reason: string }) => ({
+    card,
+    score: 0.5,
+    reasons,
+    raises_floor_to: floor?.to ?? null,
+    floor_reason: floor?.reason ?? null,
+  });
+  const name = FX.commander.name;
+  const [c1, c2, c3, f1, f2, l1, l2] = FX.find;
+  const inclusion = (v: number) => reason("edhrec_inclusion", `in ${Math.round(v * 100)}% of ${name} decks on EDHREC`, v);
+  const synergy = (v: number) => reason("edhrec", `EDHREC synergy with ${name}`, v);
+  const played = (n: number, v: number) => reason("cooccurrence", `played alongside ${n} of your cards`, v);
+  const staple = reason("staple", "format staple in your colors (generic fallback)", 0.4);
+  const core = opts.noPage
+    ? [row(c1, [staple]), row(c2, [staple]), row(c3, [staple])]
+    : [
+        row(c1, [inclusion(0.61), synergy(0.93)]),
+        row(c2, [inclusion(0.44), synergy(0.71)], { to: 3, reason: "Game Changer: the deck would then fit Bracket 3 or higher" }),
+        row(c3, [inclusion(0.3), played(12, 0.52)]),
+      ];
+  const fits = [row(f1, [played(21, 0.11), synergy(0.82), inclusion(0.35)]), row(f2, [played(9, 0.05), inclusion(0.6)])];
+  const lands = [row(l1, [inclusion(0.2), synergy(0.4)]), row(l2, [staple])];
+  return {
+    tier: opts.noPage ? "cooccurrence" : "edhrec",
+    suggestions: [...fits, ...core],
+    core,
+    core_source: opts.noPage ? "color_staple" : "edhrec",
+    fits,
+    lands,
+  };
+}
+
 /** Cut candidates must be IN the deck (WorkbenchLive filters to `cards[id]`). */
 export function cutsResponse(limit: number) {
   const weak = ["Wild Guess", "Tormenting Voice", "Cathartic Reunion", "Abrade", "Mind Stone"];

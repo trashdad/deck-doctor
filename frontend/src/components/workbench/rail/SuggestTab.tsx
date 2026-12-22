@@ -94,7 +94,9 @@ export function SuggestTab({ commander, tier, suggestions, onAdd, loading, error
         <p className="px-3 py-4 text-[13px] text-zinc-400">Looking at this deck…</p>
       ) : rows.length === 0 ? (
         <EmptyState>
-          Nothing left to suggest{hideStaples ? " — untick Hide staples to see generic picks" : ""}. Try <strong>Tune-up</strong>.
+          Nothing left to suggest
+          {hideStaples ? ` — untick Hide staples to see ${sections ? "the Core list" : "generic picks"}` : ""}. Try{" "}
+          <strong>Tune-up</strong>.
         </EmptyState>
       ) : (
         <CardSurface id="rail-suggest" orientation="column" label="Suggested cards" className="min-h-0 flex-1 overflow-y-auto">

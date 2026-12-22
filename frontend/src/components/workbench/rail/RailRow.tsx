@@ -8,7 +8,7 @@ import { ROLE_HUE } from "@/ui/tokens";
 import { CardInteractive } from "@/components/card/CardInteractive";
 import { ReasonLine } from "@/components/reason/ReasonLine";
 import { SourceBadge } from "@/components/reason/SourceBadge";
-import { rankReasons, reasonValue } from "@/components/reason/reasonText";
+import { shownReasons, reasonValue } from "@/components/reason/reasonText";
 
 export interface RailRowProps {
   card: Card;
@@ -155,9 +155,9 @@ function EvidenceSentence({
   className?: string;
 }) {
   const id = useId();
-  const ranked = rankReasons(reasons);
-  const chips = ranked.slice(0, 2);
-  const overflow = ranked.length - chips.length;
+  const shown = shownReasons(reasons);
+  const chips = shown.slice(0, 2);
+  const overflow = shown.length - chips.length;
   const canExpand = reasons.length > 0;
   return (
     <div data-reason-line className={["min-w-0", className].filter(Boolean).join(" ")}>
@@ -199,7 +199,7 @@ function EvidenceSentence({
       )}
       {canExpand && open && (
         <ul id={id} data-reason-evidence className="mt-1.5 space-y-1 border-l border-edge pl-2">
-          {ranked.map((r, i) => (
+          {shown.map((r, i) => (
             <li key={`${r.signal}-${i}`} className="flex items-baseline gap-2 text-[11px] leading-[14px] text-zinc-400">
               <SourceBadge signal={r.signal} detail={r.detail} verbose className="shrink-0" />
               <span className="min-w-0 flex-1 text-zinc-300">{r.detail}</span>

@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import path from "node:path";
-import { API_PREFIX, FX, SEEDED_COUNT, analyzeFloorResponse, analyzeNoFlagsResponse, analyzeResponse, analyzeThreeFlagsResponse, deckLedBy, mockBackend, partnerDeckState, pivotEmptyResponse, seedDeckStorage, seededDeckState, withGameChanger, zoneFor, type Card, type MockCalls } from "./fixtures/live";
+import { API_PREFIX, FX, SEEDED_COUNT, analyzeFloorResponse, analyzeNoFlagsResponse, analyzeResponse, analyzeThreeFlagsResponse, deckLedBy, mockBackend, partnerDeckState, pivotEmptyResponse, seedDeckStorage, sectionsRecommendResponse, seededDeckState, withGameChanger, zoneFor, type Card, type MockCalls } from "./fixtures/live";
 
 /*
  * LIVE app (/deck-doctor) with every backend call mocked via page.route — no :8001.
@@ -1612,6 +1612,101 @@ test.describe("Partners and colors follow the API (backend app/commanders.py)", 
     const { commander_identity: _i, ...old } = thrasios;
     await gotoDeck(page, { workbench: true, state: deckLedBy([old]) });
     await expect(headerPips).toHaveText(["U", "G"]);
+  });
+});
+
+// ---------------------------------------------------------------- The three suggestion lists
+test.describe("Suggestions: Core, Fits your deck, Lands", () => {
+  const cmd = FX.commander.name;
+  const answer = (body: unknown) => (p: Page) =>
+    p.route(`**${API_PREFIX}/deck/recommend**`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }));
+  /** Both homes of the lists: the workbench rail tab and the classic panel. */
+  const homes = [
+    { home: "Suggest tab", workbench: true, section: "suggest-section", row: '[data-testid="rail-row"]' },
+    { home: "Suggestions panel", workbench: false, section: "suggestion-section", row: "li:has([data-testid='suggestion-add'])" },
+  ];
+  const openLists = async (page: Page, workbench: boolean, body: unknown) => {
+    await gotoDeck(page, { workbench, before: answer(body) });
+    if (!workbench) await page.locator('[data-testid="open-suggestions"]').click();
+  };
+  const leads = (root: import("@playwright/test").Locator) => root.locator("[data-reason-sentence]").allTextContents();
+
+  test.describe("desktop", () => {
+    test.skip(({ isMobile }) => Boolean(isMobile), "desktop composition");
+    for (const h of homes) {
+      test(`SG1 ${h.home}: three headed lists, each row led by the back end's first reason`, async ({ page }) => {
+        const body = sectionsRecommendResponse();
+        await openLists(page, h.workbench, body);
+        const section = (key: string) => page.locator(`[data-testid="${h.section}-${key}"]`);
+        for (const [key, title, rows] of [["core", "Core for this commander", body.core], ["fits", "Fits your deck", body.fits], ["lands", "Lands", body.lands]] as const) {
+          await expect(section(key)).toContainText(title);
+          await expect(section(key).locator(h.row)).toHaveCount(rows.length);
+          for (const [i, r] of rows.entries()) await expect(section(key).locator(h.row).nth(i)).toContainText(r.card.name);
+        }
+        expect(await leads(section("core"))).toEqual([61, 44, 30].map((n) => `In ${n} % of ${cmd}'s EDHREC decks.`));
+        expect(await leads(section("fits"))).toEqual([21, 9].map((n) => `Real decks run it with ${n} of your cards.`));
+        expect(await leads(section("lands"))).toEqual([`In 20 % of ${cmd}'s EDHREC decks.`, "Format staple in your colors — not deck-specific."]);
+        // The chips and the "why" list keep the same order.
+        const first = section("fits").locator(h.row).first();
+        await expect(first.locator("[data-reason-chip]")).toHaveText([/REAL DECKS/, /EDHREC/]);
+        await first.getByRole("button", { name: /why/i }).click();
+        await expect(first.locator("[data-reason-evidence] li")).toHaveText([/played alongside 21/, /EDHREC synergy/, /in 35%/]);
+      });
+
+      test(`SG2 ${h.home}: an older back end without the three lists: one list, its order kept`, async ({ page }) => {
+        const { suggestions, tier } = sectionsRecommendResponse();
+        await openLists(page, h.workbench, { tier, suggestions });
+        const root = page.locator(`[data-testid="${h.workbench ? "suggest-panel" : "suggestions-panel"}"]`);
+        await expect(root.locator(h.row)).toHaveCount(suggestions.length);
+        await expect(page.locator(`[data-testid^="${h.section}-"]`)).toHaveCount(0);
+        expect(await leads(root)).toEqual([
+          ...[21, 9].map((n) => `Real decks run it with ${n} of your cards.`),
+          ...[61, 44, 30].map((n) => `In ${n} % of ${cmd}'s EDHREC decks.`),
+        ]);
+      });
+
+      test(`SG3 ${h.home}: a card that would raise the bracket floor says to what, and why`, async ({ page }) => {
+        const body = sectionsRecommendResponse();
+        await openLists(page, h.workbench, body);
+        const chip = page.locator('[data-testid="floor-chip"]');
+        await expect(chip).toHaveCount(1);
+        await expect(chip).toHaveText("Bracket 3+");
+        await expect(chip).toHaveAttribute("title", "Game Changer: the deck would then fit Bracket 3 or higher");
+        await expect(page.locator(h.row).filter({ has: chip })).toContainText(body.core[1].card.name);
+      });
+
+      test(`SG4 ${h.home}: no EDHREC page: Core says it is generic staples`, async ({ page }) => {
+        await openLists(page, h.workbench, sectionsRecommendResponse({ noPage: true }));
+        await expect(page.locator(`[data-testid="${h.section}-core"]`)).toContainText("No EDHREC page for this commander — generic staples in your colors.");
+      });
+    }
+
+    test("SG5 Hide staples hides Core and the generic picks, and the empty list says what it hid", async ({ page }) => {
+      const body = sectionsRecommendResponse();
+      await openLists(page, true, body);
+      const panel = page.locator('[data-testid="suggest-panel"]');
+      const hide = panel.getByRole("checkbox", { name: "Hide staples" });
+      await expect(hide).not.toBeChecked();
+      await hide.check();
+      await expect(panel.locator('[data-testid="suggest-section-core"]')).toHaveCount(0);
+      await expect(panel.locator('[data-testid="suggest-section-fits"] [data-testid="rail-row"]')).toHaveCount(2);
+      await expect(panel.locator('[data-testid="suggest-section-lands"] [data-testid="rail-row"]')).toHaveCount(1);
+      await hide.uncheck();
+      await expect(panel.locator('[data-testid="suggest-section-core"] [data-testid="rail-row"]')).toHaveCount(3);
+
+      await openLists(page, true, { ...body, fits: [], lands: [] });
+      await panel.getByRole("checkbox", { name: "Hide staples" }).check();
+      await expect(panel).toContainText("Nothing left to suggest — untick Hide staples to see the Core list.");
+    });
+  });
+
+  test("SG6 phone: the Suggest sheet shows the three lists", async ({ page, isMobile }) => {
+    test.skip(!isMobile, "phone composition");
+    await gotoDeck(page, { workbench: true, before: answer(sectionsRecommendResponse()) });
+    await page.locator('[data-testid="rail-tabbar"] [data-tab="suggest"]').tap();
+    for (const [key, n] of [["core", 3], ["fits", 2], ["lands", 2]] as const) {
+      await expect(page.locator(`[data-testid="suggest-section-${key}"] [data-testid="rail-row"]`)).toHaveCount(n);
+    }
   });
 });
 

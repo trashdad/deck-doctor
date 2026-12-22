@@ -127,17 +127,12 @@ export function reasonValue(r: Reason): string {
 }
 
 /**
- * The reason that makes the sentence: highest value first, except that a
- * staple only leads when it is the only signal (staples sit below every
- * deck-specific signal in the product). EDHREC reasons without evidence
- * (`hasSignalEvidence`) are dropped, so no "EDHREC" chip shows for a signal
- * that is off or absent.
+ * The reasons to show, in the back end's order: it puts the one that added most to the
+ * card's place first, and that one makes the sentence. Values of different signals are not
+ * comparable, so the page never sorts by them. EDHREC reasons without evidence
+ * (`hasSignalEvidence`) are dropped, so no "EDHREC" chip shows for a signal that is off or
+ * absent.
  */
-export function rankReasons(reasons: Reason[]): Reason[] {
-  return reasons.filter(hasSignalEvidence).sort((a, b) => {
-    const sa = a.signal === "staple" ? 1 : 0;
-    const sb = b.signal === "staple" ? 1 : 0;
-    if (sa !== sb) return sa - sb;
-    return (b.value ?? 0) - (a.value ?? 0);
-  });
+export function shownReasons(reasons: Reason[]): Reason[] {
+  return reasons.filter(hasSignalEvidence);
 }

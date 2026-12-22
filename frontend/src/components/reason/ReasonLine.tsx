@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import type { Reason } from "@/lib/types";
 import type { CardContext } from "@/store/ui";
 import { SourceBadge } from "./SourceBadge";
-import { rankReasons, reasonSentence, reasonValue } from "./reasonText";
+import { shownReasons, reasonSentence, reasonValue } from "./reasonText";
 
 export interface ReasonLineProps {
   reasons: Reason[];
@@ -43,12 +43,12 @@ export function ReasonLine({
     onOpenChange?.(v);
   };
   const id = useId();
-  const ranked = rankReasons(reasons);
-  const lead = ranked[0];
-  const chips = ranked.slice(0, maxChips);
-  const overflow = ranked.length - chips.length;
-  // `ranked` already drops EDHREC reasons without evidence (rankReasons).
-  const canExpand = expandable && ranked.length > 0;
+  const shown = shownReasons(reasons);
+  const lead = shown[0];
+  const chips = shown.slice(0, maxChips);
+  const overflow = shown.length - chips.length;
+  // `shown` already drops EDHREC reasons without evidence (shownReasons).
+  const canExpand = expandable && shown.length > 0;
 
   return (
     <div data-reason-line className={["min-w-0", className].filter(Boolean).join(" ")}>
@@ -95,7 +95,7 @@ export function ReasonLine({
       )}
       {expandable && isOpen && (
         <ul id={id} data-reason-evidence className="mt-1.5 space-y-1 border-l border-edge pl-2">
-          {ranked.map((r, i) => (
+          {shown.map((r, i) => (
             <li key={`${r.signal}-${i}`} className="flex items-baseline gap-2 text-[11px] leading-[14px] text-zinc-400">
               <SourceBadge signal={r.signal} detail={r.detail} verbose className="shrink-0" />
               <span className="min-w-0 flex-1 text-zinc-300">{r.detail}</span>
