@@ -47,17 +47,31 @@ def test_deck_combos_complete_and_near(fx):
 
 
 def test_suggest_spellbook_completion(fx):
+    """Plan F1: completing a three-card combo earns the Spellbook bonus in any deck;
+    completing a two-card combo earns it only in a deck that already fits Bracket 4 or
+    higher (the bracket rules of 2026-12-14 bar two-card combos below Bracket 4)."""
     store = fx["store"]
-    a = fx["members"]["a_members"]
-    cmd = store._name_to_id["the ur-dragon"]   # WUBRG ⊇ colorless combo A
-    res = recommend(store, cmd, [a[0]], limit=80, explain=True)
-    by_id = {s["card"]["id"]: s for s in res["suggestions"]}
-    assert a[1] in by_id, "missing combo piece not suggested"
-    reasons = by_id[a[1]]["reasons"]
-    engine = next((r for r in reasons if r["signal"] == "engine"), None)
-    assert engine is not None
-    assert "Infinite mana" in engine["detail"]
-    assert engine["value"] == 1.2              # SPELLBOOK_BONUS > mined engine 1.0
+    a = fx["members"]["a_members"]             # Sol Ring + Mana Vault: two cards
+    b = fx["members"]["b_members"]             # Bolt + Counterspell + Llanowar Elves
+    cmd = store._name_to_id["the ur-dragon"]   # WUBRG covers both combos
+
+    def engine_reason(deck, card, limit=80):
+        res = recommend(store, cmd, deck, limit=limit, explain=True)
+        entry = next((s for s in res["suggestions"] if s["card"]["id"] == card), None)
+        if entry is None:
+            return None
+        return next((r for r in entry["reasons"] if r["signal"] == "engine"), None)
+
+    trio = engine_reason(b[:2], b[2], limit=500)   # Elves is weak for this commander
+    assert trio is not None, "missing piece of a three-card combo not suggested"
+    assert "Infinite draw" in trio["detail"]
+    assert trio["value"] == 1.2                # SPELLBOOK_BONUS > mined engine 1.0
+    # Sol Ring alone: the deck fits Bracket 1, so Mana Vault gets no combo bonus
+    low = engine_reason([a[0]], a[1])
+    assert low is None or "Infinite mana" not in low["detail"]
+    # Mana Vault is Permanent Fast Mana: that deck already fits Bracket 4 or higher
+    high = engine_reason([a[1]], a[0])
+    assert high is not None and "Infinite mana" in high["detail"] and high["value"] == 1.2
 
 
 def test_spellbook_endpoint_shapes(fx):

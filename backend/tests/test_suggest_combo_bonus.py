@@ -1,0 +1,211 @@
+"""suggest.recommend: when a Commander Spellbook combo earns its bonus (plan F1).
+
+A stand-in store with hand-set EDHREC numbers, so every score is known exactly:
+with an EDHREC page, score = 0.7 * 0.45 * synergy + 0.3 * inclusion + 0.1 * bonus.
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import pytest  # noqa: E402
+
+from app import brackets, suggest  # noqa: E402
+from app.suggest import INCLUSION_WEIGHT, SPELLBOOK_BONUS, WEIGHTS, recommend  # noqa: E402
+
+CMD = "Cmd"
+FAST_MANA = "Chrome Mox"          # on the rules file's Permanent Fast Mana list
+
+
+def combo(cid, members, templates=(), commander_only=()):
+    return {"combo_id": cid, "members": list(members), "templates": list(templates),
+            "commander_only": list(commander_only), "extra_copies": 0,
+            "produces": ["Infinite mana"], "popularity": 1}
+
+
+class FakeStore:
+    """What recommend() and app/brackets.py read from a Store."""
+
+    def __init__(self, edh, combos=(), engines=(), cooc=None):
+        names = {CMD, FAST_MANA} | set(edh) | {m for c in combos for m in c["members"]}
+        names |= {m for e in engines for m in e["members"]}
+        names |= {other for pairs in (cooc or {}).values() for other, _lift, _jac in pairs}
+        self._cards = {n: {"id": n, "name": n, "type_line": "Artifact",
+                           "color_identity": []} for n in names}
+        self._cards[CMD]["type_line"] = "Legendary Creature"
+        self._name_to_id = {n.lower(): n for n in names}
+        self._spellbook = [dict(c) for c in combos]
+        self._engines = list(engines)
+        self.spellbook_templates_known = True
+        self._edh = dict(edh)
+        self._cooc = cooc or {}
+
+    def get(self, cid):
+        return self._cards.get(cid)
+
+    def edhrec_for(self, _cmd):
+        return self._edh
+
+    def cooccurrence_neighbors(self, d, _k):
+        return self._cooc.get(d, [])
+
+    def synergy_neighbors(self, _d, _k):
+        return []
+
+    def engines_with(self, d):
+        return [e for e in self._engines if d in e["members"]]
+
+    def spellbook_with(self, d):
+        return [c for c in self._spellbook if d in c["members"]]
+
+    def staples_for_colors(self, _ci, limit=50, exclude=()):
+        return []
+
+
+def run(store, deck, limit=10):
+    res = recommend(store, CMD, deck, limit=limit, explain=True)
+    return {s["card"]["id"]: s for s in res["suggestions"]}
+
+
+def spellbook_reason(entry):
+    return next((r for r in entry["reasons"]
+                 if r["signal"] == "engine" and r["detail"].startswith("completes combo")), None)
+
+
+FILL = {f"Fill {i}": (0.5, 0.0) for i in range(4)}
+
+
+# ---- which combos earn the bonus ---------------------------------------------------
+def test_two_card_completion_gets_no_bonus_below_bracket_4():
+    store = FakeStore({**FILL, "Piece": (0.1, 0.0)}, combos=[combo("pair", ["Have", "Piece"])])
+    got = run(store, ["Have"], limit=20)
+    assert "Piece" in got and spellbook_reason(got["Piece"]) is None
+    assert got["Piece"]["score"] == pytest.approx((1 - INCLUSION_WEIGHT) * WEIGHTS["edh"] * 0.1)
+
+
+def test_two_card_completion_gets_the_bonus_in_a_bracket_4_deck():
+    store = FakeStore({**FILL, "Piece": (0.1, 0.0)}, combos=[combo("pair", ["Have", "Piece"])])
+    got = run(store, ["Have", FAST_MANA], limit=20)       # fast mana: floor already 4
+    assert spellbook_reason(got["Piece"])["value"] == SPELLBOOK_BONUS
+
+
+def test_three_card_completion_gets_the_bonus_below_bracket_4():
+    store = FakeStore({**FILL, "Piece": (0.1, 0.0)},
+                      combos=[combo("trio", ["Have", "Also", "Piece"])])
+    got = run(store, ["Have", "Also"], limit=20)
+    assert spellbook_reason(got["Piece"])["value"] == SPELLBOOK_BONUS
+
+
+def test_a_card_that_also_closes_a_two_card_combo_gets_no_bonus_below_bracket_4():
+    store = FakeStore({**FILL, "Piece": (0.1, 0.0)},
+                      combos=[combo("trio", ["Have", "Also", "Piece"]),
+                              combo("pair", ["Also", "Piece"])])
+    got = run(store, ["Have", "Also"], limit=20)
+    assert spellbook_reason(got["Piece"]) is None
+
+
+def test_a_template_slot_gets_no_bonus():
+    store = FakeStore({**FILL, "Piece": (0.1, 0.0)},
+                      combos=[combo("slot", ["Have", "Also", "Piece"],
+                                    templates=["Creature with haste"])])
+    got = run(store, ["Have", "Also"], limit=20)
+    assert spellbook_reason(got["Piece"]) is None
+
+
+def test_a_must_be_commander_card_in_the_99_gets_no_bonus():
+    store = FakeStore({**FILL, "Piece": (0.1, 0.0)},
+                      combos=[combo("cmd", ["Other Cmd", "Also", "Piece"],
+                                    commander_only=["Other Cmd"])])
+    got = run(store, ["Other Cmd", "Also"], limit=20)
+    assert spellbook_reason(got["Piece"]) is None
+    with_cmd = FakeStore({**FILL, "Piece": (0.1, 0.0)},
+                         combos=[combo("cmd", [CMD, "Also", "Piece"], commander_only=[CMD])])
+    assert spellbook_reason(run(with_cmd, ["Also"], limit=20)["Piece"])["value"] == SPELLBOOK_BONUS
+
+
+def test_mined_engines_keep_their_bonus():
+    engine = {"engine_id": "e1", "members": ["Have", "Piece"], "asserted": True,
+              "kind": "combo", "score": 1.0}
+    store = FakeStore({**FILL, "Piece": (0.1, 0.0)}, engines=[engine])
+    reasons = run(store, ["Have"], limit=20)["Piece"]["reasons"]
+    assert any(r["signal"] == "engine" and r["value"] == suggest.ENGINE_BONUS_ASSERTED
+               for r in reasons)
+
+
+def test_an_empty_deck_is_fine():
+    store = FakeStore({**FILL, "Piece": (0.1, 0.0)}, combos=[combo("pair", ["Have", "Piece"])])
+    assert set(run(store, [], limit=20)) == set(FILL) | {"Piece"}
+
+
+def test_deck_facts_is_computed_once_per_request(monkeypatch):
+    calls = []
+    real = brackets.deck_facts
+    monkeypatch.setattr(brackets, "deck_facts", lambda *a, **k: calls.append(1) or real(*a, **k))
+    pieces = {f"Piece {i}": (0.1, 0.0) for i in range(5)}
+    store = FakeStore({**FILL, **pieces},
+                      combos=[combo(f"t{i}", ["Have", "Also", p]) for i, p in enumerate(pieces)])
+    run(store, ["Have", "Also"], limit=20)
+    assert len(calls) == 1
+
+
+# ---- the cap on bonus-only entries -------------------------------------------------
+def test_at_most_three_cards_make_the_list_on_the_bonus_alone():
+    # Five three-card completions score 0.139 to 0.152 with the bonus and 0.019 to 0.032
+    # without it; the fillers score 0.079 to 0.095. Without the cap all five would make
+    # the list of six; none would without the bonus.
+    fill = {f"Fill {i}": (0.3 - 0.01 * i, 0.0) for i in range(6)}
+    pieces = {f"Piece {i}": (0.10 - 0.01 * i, 0.0) for i in range(5)}
+    store = FakeStore({**fill, **pieces},
+                      combos=[combo(f"t{i}", ["Have", "Also", p]) for i, p in enumerate(pieces)])
+    got = run(store, ["Have", "Also"], limit=6)
+    assert [c for c in got if c.startswith("Piece")] == ["Piece 0", "Piece 1", "Piece 2"]
+    # the other two compete on their no-bonus score and lose; the list stays full
+    assert [c for c in got if c.startswith("Fill")] == ["Fill 0", "Fill 1", "Fill 2"]
+
+
+def test_a_card_that_makes_the_list_anyway_does_not_count_against_the_cap():
+    fill = {f"Fill {i}": (0.3 - 0.01 * i, 0.0) for i in range(6)}
+    pieces = {f"Piece {i}": (0.10 - 0.01 * i, 0.0) for i in range(4)}
+    strong = {"Strong": (0.9, 0.0)}                     # top of the list without its bonus
+    trio = [combo(f"t{i}", ["Have", "Also", p]) for i, p in enumerate(pieces)]
+    store = FakeStore({**fill, **pieces, **strong},
+                      combos=trio + [combo("ts", ["Have", "Also", "Strong"])])
+    got = run(store, ["Have", "Also"], limit=6)
+    assert spellbook_reason(got["Strong"])
+    assert [c for c in got if c.startswith("Piece")] == ["Piece 0", "Piece 1", "Piece 2"]
+
+
+def test_the_no_bonus_rank_keeps_the_mined_engine_bonus():
+    # Piece 4 also completes a mined engine (1.0 of the 0.10 weight): it makes the list
+    # without the Spellbook bonus, so it is not one of the three bonus-only cards.
+    fill = {f"Fill {i}": (0.3 - 0.01 * i, 0.0) for i in range(6)}
+    pieces = {f"Piece {i}": (0.10 - 0.01 * i, 0.0) for i in range(5)}
+    engine = {"engine_id": "e4", "members": ["Have", "Piece 4"], "asserted": True,
+              "kind": "combo", "score": 1.0}
+    store = FakeStore({**fill, **pieces},
+                      combos=[combo(f"t{i}", ["Have", "Also", p]) for i, p in enumerate(pieces)],
+                      engines=[engine])
+    got = run(store, ["Have", "Also"], limit=6)
+    assert [c for c in got if c.startswith("Piece")] == [
+        "Piece 0", "Piece 1", "Piece 2", "Piece 4"]
+
+
+# ---- commanders without an EDHREC page ---------------------------------------------
+def test_without_an_edhrec_page_the_blend_takes_full_weight():
+    cooc = {"Have": [("Plain", 5.0, 0.1), ("Piece", 5.0, 0.1)]}
+    store = FakeStore({}, combos=[combo("trio", ["Have", "Also", "Piece"])], cooc=cooc)
+    got = run(store, ["Have", "Also"], limit=20)
+    weights = dict(WEIGHTS, edh=0.0)
+    total = sum(weights.values())
+    blend = weights["cooc"] * suggest.lift_to_norm(5.0) / 3 / total     # 3 members
+    bonus = weights["engine"] * SPELLBOOK_BONUS / total
+    assert got["Plain"]["score"] == pytest.approx(blend, abs=1e-6)
+    assert got["Piece"]["score"] == pytest.approx(blend + bonus, abs=1e-6)
+
+
+def test_with_an_edhrec_page_inclusion_still_takes_its_share():
+    store = FakeStore({"Plain": (0.4, 0.5)})
+    got = run(store, [], limit=5)
+    expected = (1 - INCLUSION_WEIGHT) * WEIGHTS["edh"] * 0.4 + INCLUSION_WEIGHT * 0.5
+    assert got["Plain"]["score"] == pytest.approx(expected, abs=1e-6)

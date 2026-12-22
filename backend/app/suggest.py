@@ -25,6 +25,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 
+from . import brackets
 from .store import Store
 
 # Blend weights (hand-tuned vs. the golden tests; learned weights are a non-goal).
@@ -33,7 +34,8 @@ WEIGHTS = {"edh": 0.45, "cooc": 0.30, "struct": 0.15, "engine": 0.10}
 # decks that play the card). Measured on 88,626 decks (simmander-hub
 # docs/research/2026-10-07-deckdoctor-blend-experiment): Recall@25 +0.033 on a random
 # split, +0.029 on unseen commanders; w=0.3 chosen on the unseen-commander validation set.
-# A commander without EDHREC rows has inclusion 0, so its order is the plain blend.
+# A commander without EDHREC rows has inclusion 0 for every card, so there the blend
+# takes full weight (w = 0): scaling it by 1 - w made the bonus below 1.43 times too strong.
 # The engine/combo-completion bonus is added outside the mix, so a missing combo piece is
 # not pushed out by popular staples (same Recall@25 as mixing it, measured 2026-10-07).
 INCLUSION_WEIGHT = 0.3
@@ -41,6 +43,9 @@ NEIGHBOR_K = 30          # neighbors pulled per deck member per signal
 ENGINE_BONUS_ASSERTED = 1.0
 ENGINE_BONUS_CANDIDATE = 0.3
 SPELLBOOK_BONUS = 1.2    # curated Commander Spellbook combos outrank mined engines
+# At most this many cards per list may be there on the Spellbook bonus alone (their rank
+# without it is outside the requested limit); the rest compete on their no-bonus score.
+SPELLBOOK_BONUS_ONLY_CAP = 3
 STAPLE_SCORE = 0.05      # below any signal-driven score; staples are a last resort
 # Interaction-record signal (app/interactions.py). OFF by default: weight 0 and no
 # records unless INTERACTIONS_JSONL is set, so existing scores are unchanged.
@@ -109,7 +114,17 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
     acc: dict[str, dict] = defaultdict(lambda: {
         "edh": 0.0, "inc": 0.0, "cooc": 0.0, "struct": 0.0, "engine": 0.0,
         "cooc_hits": 0, "struct_hits": 0, "engine_with": None,
+        "spellbook": 0.0, "spellbook_with": None,
     })
+    # Spellbook bonus rules (plan F1), judged once per request by app/brackets.py: only a
+    # combo one named card short with no template slot, and a card that would complete
+    # a two-card combo only in a deck that already fits Bracket 4 or higher. Tables that
+    # predate template slots (store.spellbook_templates_known false) list none, so there
+    # a combo is judged on its named cards alone, as app/brackets.py does.
+    facts =brackets.deck_facts(store, deck_ids, [commander_id])
+    pairs_allowed = facts.floor >= 4
+    closes_pair: dict[str, bool] = {}
+    seen_combos: set[str] = set()
 
     edh = store.edhrec_for(commander_id)
     tier = "edhrec" if edh else "cooccurrence"
@@ -126,6 +141,7 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
             a = acc[other]
             a["struct"] += synergy
             a["struct_hits"] += 1
+        # Mined engines keep their bonus unchanged; only the Spellbook bonus has rules.
         for eng in store.engines_with(d):
             missing = [m for m in eng["members"] if m not in deck_set]
             if len(missing) != 1:
@@ -136,23 +152,34 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
                 a["engine"] = bonus
                 a["engine_with"] = eng
         for combo in store.spellbook_with(d):
-            missing = [m for m in combo["members"] if m not in deck_set]
-            if len(missing) != 1:
+            if combo["combo_id"] in seen_combos:
                 continue
-            a = acc[missing[0]]
-            if SPELLBOOK_BONUS > a["engine"]:
-                a["engine"] = SPELLBOOK_BONUS
-                a["engine_with"] = {"asserted": True, "kind": "spellbook",
-                                    "members": combo["members"],
-                                    "produces": combo["produces"],
-                                    "engine_id": combo["combo_id"]}
+            seen_combos.add(combo["combo_id"])
+            status = brackets.combo_status(combo, deck_set, (commander_id,))
+            if status["state"] != "one_short" or status["templates"]:
+                continue
+            piece = status["missing"][0]
+            if not pairs_allowed:
+                if piece not in closes_pair:       # this combo, or another pair it closes
+                    closes_pair[piece] = bool(
+                        brackets.add_effect(store, facts, piece).completes_two_card)
+                if closes_pair[piece]:
+                    continue
+            a = acc[piece]
+            if SPELLBOOK_BONUS > a["spellbook"]:
+                a["spellbook"] = SPELLBOOK_BONUS
+                a["spellbook_with"] = {"asserted": True, "kind": "spellbook",
+                                       "members": combo["members"],
+                                       "produces": combo["produces"],
+                                       "engine_id": combo["combo_id"]}
 
     weights = dict(WEIGHTS)
     if not edh:
         weights["edh"] = 0.0
     total_w = sum(weights.values())
+    inclusion_w = INCLUSION_WEIGHT if edh else 0.0
 
-    scored: list[tuple[float, str, dict]] = []
+    scored: list[tuple[float, str, dict, float]] = []   # (score, id, signals, no-bonus score)
     for cid, a in acc.items():
         if cid in deck_set:
             continue
@@ -162,8 +189,9 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
         blend = (weights["edh"] * a["edh"]
                  + weights["cooc"] * (a["cooc"] / n)
                  + weights["struct"] * (a["struct"] / n)) / total_w
-        engine = weights["engine"] * a["engine"] / total_w
-        score = (1.0 - INCLUSION_WEIGHT) * blend + INCLUSION_WEIGHT * a["inc"] + engine
+        mixed = (1.0 - inclusion_w) * blend + inclusion_w * a["inc"]
+        base = mixed + weights["engine"] * a["engine"] / total_w
+        score = mixed + weights["engine"] * max(a["engine"], a["spellbook"]) / total_w
         if interactions:
             hits = _ix_lookup(interactions, deck_set, cid)
             if hits:
@@ -179,11 +207,11 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
                 a["interaction"] = sum(per_member.values())
                 a["interaction_with"] = hits
                 score += interaction_weight * a["interaction"]
+                base += interaction_weight * a["interaction"]
         if score <= 0.0:
             continue
-        scored.append((score, cid, a))
-    scored.sort(key=lambda t: (-t[0], t[1]))
-    scored = scored[: max(limit, 0)]
+        scored.append((score, cid, a, base))
+    scored = _cap_bonus_only(scored, limit)
 
     # Tier 3: not enough signal-driven candidates — fill with format staples in-colors.
     staple_fill: list[tuple[float, str, dict]] = []
@@ -222,6 +250,27 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
     return {"tier": tier, "suggestions": suggestions}
 
 
+def _cap_bonus_only(scored: list, limit: int) -> list[tuple[float, str, dict]]:
+    """The top `limit`, with at most SPELLBOOK_BONUS_ONLY_CAP cards whose rank without
+    the Spellbook bonus is outside the top `limit`; the others fall back to that score."""
+    limit = max(limit, 0)
+    by_base = sorted((t for t in scored if t[3] > 0.0), key=lambda t: (-t[3], t[1]))
+    makes_it = {t[1] for t in by_base[:limit]}
+    bonus_only = sorted((t for t in scored if t[0] > t[3] and t[1] not in makes_it),
+                        key=lambda t: (-t[0], t[1]))
+    demoted = {t[1] for t in bonus_only[SPELLBOOK_BONUS_ONLY_CAP:]}
+    out: list[tuple[float, str, dict]] = []
+    for score, cid, a, base in scored:
+        if cid in demoted:
+            a["spellbook"], a["spellbook_with"] = 0.0, None
+            score = base
+            if score <= 0.0:
+                continue
+        out.append((score, cid, a))
+    out.sort(key=lambda t: (-t[0], t[1]))
+    return out[:limit]
+
+
 def _reasons(store: Store, a: dict, n: int, cmd_name: str) -> list[dict]:
     out: list[dict] = []
     if a["edh"] > 0:
@@ -236,8 +285,9 @@ def _reasons(store: Store, a: dict, n: int, cmd_name: str) -> list[dict]:
     if a["struct"] > 0:
         out.append({"signal": "synergy", "value": round(a["struct"] / n, 4),
                     "detail": f"mechanical synergy with {a['struct_hits']} of your cards"})
-    if a["engine"] > 0 and a["engine_with"] is not None:
-        eng = a["engine_with"]
+    value, eng = ((a["spellbook"], a["spellbook_with"]) if a["spellbook"] > a["engine"]
+                  else (a["engine"], a["engine_with"]))
+    if value > 0 and eng is not None:
         names = [(store.get(m) or {}).get("name", m) for m in eng["members"]]
         if eng.get("kind") == "spellbook":
             produces = eng.get("produces") or []
@@ -246,7 +296,7 @@ def _reasons(store: Store, a: dict, n: int, cmd_name: str) -> list[dict]:
         else:
             kind = "combo" if eng["asserted"] else f"{eng['kind']} engine"
             detail = f"completes {kind}: {' + '.join(names)}"
-        out.append({"signal": "engine", "value": round(a["engine"], 4),
+        out.append({"signal": "engine", "value": round(value, 4),
                     "detail": detail})
     # Interaction receipts: only verified records may state a confident sentence.
     for r in a.get("interaction_with") or []:
