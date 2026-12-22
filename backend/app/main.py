@@ -6,9 +6,14 @@ SQLite synergy store — no live model inference, per Doc A.
 
 from __future__ import annotations
 
+import logging
+
+import psycopg2
+import psycopg2.errors
+import psycopg2.pool
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 from typing import Literal
 
@@ -99,6 +104,33 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(simmander_v1_router)
+
+log = logging.getLogger("deckdoctor")
+DATABASE_UNAVAILABLE = ("The card database could not be read just now, so this request "
+                        "was not answered. Please try again in a minute.")
+
+
+# The database errors that mean "could not read it now": no connection or a dropped one,
+# a statement timeout, an exhausted pool, a table or column missing (a reload in
+# progress, or a required table absent). Others (a unique key broken by a deck save,
+# bad data) are not cured by trying again and stay what they were: a 500.
+DATABASE_UNAVAILABLE_ERRORS = (psycopg2.OperationalError, psycopg2.InterfaceError,
+                               psycopg2.pool.PoolError, psycopg2.errors.UndefinedTable,
+                               psycopg2.errors.UndefinedColumn)
+
+
+async def database_unavailable(_request: Request, exc: Exception) -> JSONResponse:
+    """A database error is an error, not an empty answer: db.query raises, and a request
+    that meets one of DATABASE_UNAVAILABLE_ERRORS (a busy or broken database, a reload in
+    progress, the Store failing to build) answers 503 with a plain sentence. Only the
+    error's type is logged: the driver's message can carry connection details."""
+    log.warning("database unavailable: %s", type(exc).__name__)
+    return JSONResponse(status_code=503, content={"detail": DATABASE_UNAVAILABLE},
+                        headers={"Retry-After": "30"})
+
+
+for _error in DATABASE_UNAVAILABLE_ERRORS:
+    app.add_exception_handler(_error, database_unavailable)
 
 
 @app.get("/health")

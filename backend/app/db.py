@@ -77,14 +77,15 @@ def cursor(commit: bool = False):
 
 
 def query(sql: str, params: tuple = ()) -> list[tuple]:
-    """Run a read query, returning all rows. Missing table / DB error → [] so the
-    Store degrades exactly like the old 'missing sqlite file → empty' behaviour."""
-    try:
-        with cursor() as cur:
-            cur.execute(sql, params)
-            return cur.fetchall()
-    except psycopg2.Error:
-        return []
+    """Run a read query, returning all rows. A database error RAISES (psycopg2.Error),
+    after cursor() rolled the connection back so it stays usable. It used to answer []:
+    a busy or broken database then gave weaker suggestions with no sign of it, and a
+    Store built during an outage kept empty tables until a restart. A caller whose table
+    may be absent asks first (has_table / has_column); the API turns an error into a 503
+    (main.py)."""
+    with cursor() as cur:
+        cur.execute(sql, params)
+        return cur.fetchall()
 
 
 def has_column(table: str, column: str) -> bool:
@@ -103,6 +104,15 @@ def has_column(table: str, column: str) -> bool:
             "AND a.attname = %s AND a.attnum > 0 AND NOT a.attisdropped",
             (table, column))
         return cur.fetchone() is not None
+
+
+def has_table(table: str, *columns: str) -> bool:
+    """True when `table` exists with every one of `columns` (at least one): the way a
+    loader says its table may be absent. Built on has_column, so it raises when it cannot
+    ask, and the eval's stand-in for has_column (tools/eval/evaldb.py) answers it too."""
+    if not columns:
+        raise ValueError("has_table needs at least one column to look for")
+    return all(has_column(table, c) for c in columns)
 
 
 def query_one(sql: str, params: tuple = ()) -> tuple | None:

@@ -153,6 +153,10 @@ class Store:
             self._cards[c["id"]] = c
 
     def _load_score_enrichment(self) -> None:
+        """IER and mechanic tags from the scores build's `cards` table, which may be absent
+        (then scores_loaded stays False). A database error raises."""
+        if not db.has_table("cards", "id", "ier", "mechanic_tags"):
+            return
         rows = db.query("SELECT id, ier, mechanic_tags FROM cards")
         for cid, ier, tags in rows:
             self._ier[cid] = ier
@@ -318,6 +322,8 @@ class Store:
         self._edhrec_pairs: dict[frozenset, dict[str, tuple[float, float]]] = {}
         if not edhrec_signal_enabled():
             return
+        if not db.has_table("edhrec_metrics", "commander", "card_name", "synergy", "inclusion"):
+            return
         rows = db.query(
             "SELECT commander, card_name, synergy, inclusion FROM edhrec_metrics")
         for commander, card_name, synergy, inclusion in rows:
@@ -342,9 +348,13 @@ class Store:
         return frozenset(ids) if None not in ids and len(ids) == 2 else None
 
     def _load_engines(self) -> None:
-        """All engines rows in memory + inverted member -> engine indices."""
+        """All engines rows in memory + inverted member -> engine indices; none when the
+        table (or a column it needs) is absent."""
         self._engines: list[dict] = []
         self._engines_by_member: dict[str, list[int]] = {}
+        if not db.has_table("engines", "engine_id", "members", "kind", "asserted_combo",
+                            "candidate", "score"):
+            return
         rows = db.query(
             "SELECT engine_id, members, kind, asserted_combo, candidate, score FROM engines")
         for engine_id, members_json, kind, asserted, candidate, score in rows:
@@ -359,7 +369,8 @@ class Store:
                 self._engines_by_member.setdefault(m, []).append(idx)
 
     def _load_staples(self) -> None:
-        """Per-card deck-frequency proxy (max co_count over its pairs), sorted desc."""
+        """Per-card deck-frequency proxy (max co_count over its pairs), sorted desc.
+        card_cooccurrence is required: every suggestion reads it, so its absence raises."""
         freq: dict[str, int] = {}
         for side in ("a", "b"):
             for cid, mx in db.query(
@@ -395,6 +406,8 @@ class Store:
         name in v1 — multi-commander attribution is a later refinement.
         """
         self._commander_decks: dict[str, int] = {}
+        if not db.has_table("corpus_decks", "commander"):
+            return
         rows = db.query(
             "SELECT commander, COUNT(*) FROM corpus_decks "
             "WHERE commander IS NOT NULL AND commander != '' "
@@ -473,8 +486,8 @@ class Store:
         A combo counted with template slots but without template rows gets that many
         "unnamed template slot" entries, so it is never taken for complete.
 
-        The queries are picked by the columns that exist (db.has_column), never by an
-        error the database layer swallowed: production's tables are older than this code.
+        The queries are picked by the columns that exist (db.has_column): production's
+        tables are older than this code. A database error raises.
         """
         self._spellbook: list[dict] = []
         self._spellbook_by_member: dict[str, list[int]] = {}
@@ -645,7 +658,7 @@ class Store:
         text, and a minus sign before a negative one would start an SQL comment. The
         exponent is floored at -700 because Postgres RAISES on exp() underflow (below
         about -745; the eval's production-size table has lifts up to about 4,750), and
-        db.query would turn that error into no co-occurrence at all. The floor changes no value: any exponent
+        that error would fail the request. The floor changes no value: any exponent
         below ln(1 - cap), about -13.8, already gives the cap, in SQL as in Python.
 
         A lift that is not a finite number adds nothing, as in suggest.lift_to_norm: in
@@ -699,22 +712,26 @@ class Store:
 
     # ---- semantic tag access -----------------------------------------------
     def _load_semantics(self) -> None:
-        """Load per-ability and flat semantic tags from Postgres."""
+        """Load per-ability and flat semantic tags from Postgres. Each of the three tables
+        may be absent (then its part stays empty); a database error raises."""
         self._ability_tags: dict[str, list[list[str]]] = {}  # card_id -> [[tags per ability]]
         self._flat_tags_sem: dict[str, list[str]] = {}        # card_id -> flat union
         self._tag_inverted: dict[str, list[str]] = {}         # tag -> [card_ids]
         self._idf: dict[str, float] = {}                      # tag -> IDF weight
         # ability tags
-        for card_id, _, tags_json in db.query(
-                "SELECT card_id, ability_idx, tags FROM card_ability_tags "
-                "ORDER BY card_id, ability_idx"):
-            self._ability_tags.setdefault(card_id, []).append(json.loads(tags_json))
+        if db.has_table("card_ability_tags", "card_id", "ability_idx", "tags"):
+            for card_id, _, tags_json in db.query(
+                    "SELECT card_id, ability_idx, tags FROM card_ability_tags "
+                    "ORDER BY card_id, ability_idx"):
+                self._ability_tags.setdefault(card_id, []).append(json.loads(tags_json))
         # flat tags
-        for card_id, tags_json in db.query("SELECT card_id, tags FROM card_flat_tags"):
-            self._flat_tags_sem[card_id] = json.loads(tags_json)
+        if db.has_table("card_flat_tags", "card_id", "tags"):
+            for card_id, tags_json in db.query("SELECT card_id, tags FROM card_flat_tags"):
+                self._flat_tags_sem[card_id] = json.loads(tags_json)
         # inverted index
-        for tag, ids_json in db.query("SELECT tag, card_ids FROM tag_inverted_index"):
-            self._tag_inverted[tag] = json.loads(ids_json)
+        if db.has_table("tag_inverted_index", "tag", "card_ids"):
+            for tag, ids_json in db.query("SELECT tag, card_ids FROM tag_inverted_index"):
+                self._tag_inverted[tag] = json.loads(ids_json)
         # IDF weights: log(N / df)
         N = max(len(self._flat_tags_sem), 1)
         for tag, ids in self._tag_inverted.items():
