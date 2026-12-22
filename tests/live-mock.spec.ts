@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import path from "node:path";
-import { API_PREFIX, FX, SEEDED_COUNT, analyzeFloorResponse, analyzeNoFlagsResponse, mockBackend, pivotEmptyResponse, seedDeckStorage, withGameChanger, zoneFor, type MockCalls } from "./fixtures/live";
+import { API_PREFIX, FX, SEEDED_COUNT, analyzeFloorResponse, analyzeNoFlagsResponse, analyzeResponse, analyzeThreeFlagsResponse, mockBackend, partnerDeckState, pivotEmptyResponse, seedDeckStorage, withGameChanger, zoneFor, type MockCalls } from "./fixtures/live";
 
 /*
  * LIVE app (/deck-doctor) with every backend call mocked via page.route — no :8001.
@@ -24,7 +24,7 @@ const intersects = (a: Box, b: Box) =>
 
 async function gotoDeck(
   page: Page,
-  opts: { workbench?: boolean; before?: (page: Page) => Promise<void> } = {},
+  opts: { workbench?: boolean; before?: (page: Page) => Promise<void>; state?: unknown } = {},
 ): Promise<MockCalls> {
   const calls = await mockBackend(page);
   // Routes registered later win in Playwright, so per-test overrides go here.
@@ -1094,12 +1094,73 @@ test.describe("Bracket floor (mocked /deck/analyze)", () => {
     expect(title).toContain("Check by hand: extra turns: Time Warp; mass land denial: Armageddon.");
   });
 
+  test("BF6 the workbench header opens every floor detail on click or tap", async ({ page, isMobile }) => {
+    await gotoDeck(page, { workbench: true, before: analyzeWith(analyzeFloorResponse) });
+    const vital = page.locator('[data-testid="bracket-vital"]');
+    const toggle = vital.locator('[data-testid="bracket-details-toggle"]');
+    const details = page.locator('[data-testid="bracket-details"]');
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(details).toHaveCount(0);
+    if (isMobile) await toggle.tap();
+    else await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(details).toBeVisible();
+    await expect(details).toContainText("Fits the card limits of Bracket 4 or higher.");
+    await expect(details).toContainText("Game Changers: Demonic Consultation, Thassa's Oracle");
+    await expect(details).toContainText("Two-card combos: Demonic Consultation + Thassa's Oracle");
+    await expect(details.locator('[data-testid="bracket-not-checked"] li')).toHaveCount(5);
+    const hand = details.locator('[data-testid="bracket-hand-check"]');
+    await expect(hand).toContainText("not counted in the floor");
+    await expect(hand).toContainText("extra turns: Time Warp");
+    await expect(hand).toContainText("mass land denial: Armageddon");
+    await expect(details).toContainText("Game Changers from the list saved 2026-12-21; rules of 2026-12-14");
+    // The panel fits the screen and scrolls inside it rather than running off.
+    const vp = page.viewportSize()!;
+    const box = (await details.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(vp.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
+    await page.keyboard.press("Escape");
+    await expect(details).toHaveCount(0);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // The not-checked count and the hand-check mark open the same panel.
+    for (const id of ["bracket-not-checked", "bracket-hand-check"]) {
+      const el = vital.locator(`[data-testid="${id}"]`);
+      if (isMobile) await el.tap();
+      else await el.click();
+      await expect(details).toBeVisible();
+      // A tap or click outside it (the header's corner) closes it.
+      const corner = { position: { x: 4, y: 4 } };
+      if (isMobile) await page.locator('[data-testid="deck-header"]').tap(corner);
+      else await page.locator('[data-testid="deck-header"]').click(corner);
+      await expect(details).toHaveCount(0);
+    }
+  });
+
+  test("BF7 the header never clips 'not checked' or 'check by hand'", async ({ page, isMobile }) => {
+    if (!isMobile) await page.setViewportSize({ width: 1024, height: 768 });
+    await gotoDeck(page, { workbench: true, before: analyzeWith(analyzeThreeFlagsResponse) });
+    const vital = page.locator('[data-testid="bracket-vital"]');
+    await expect(vital).toContainText("≥ Bracket 4");
+    const v = (await vital.boundingBox())!;
+    expect(v.x + v.width).toBeLessThanOrEqual(page.viewportSize()!.width + 0.5);
+    for (const id of ["bracket-details-toggle", "bracket-not-checked", "bracket-hand-check"]) {
+      const el = vital.locator(`[data-testid="${id}"]`);
+      await expect(el).toBeVisible();
+      const b = (await el.boundingBox())!;
+      expect(b.x, id).toBeGreaterThanOrEqual(v.x - 0.5);
+      expect(b.x + b.width, id).toBeLessThanOrEqual(v.x + v.width + 0.5);
+      expect(await el.evaluate((n) => n.scrollWidth <= n.clientWidth + 1), id).toBe(true);
+    }
+  });
+
   test("BF3 no card limit triggered: the reason line is not shown as a flag", async ({ page, isMobile }) => {
     await gotoDeck(page, { workbench: true, before: analyzeWith(analyzeNoFlagsResponse) });
     const vital = page.locator('[data-testid="bracket-vital"]');
     await expect(vital).toContainText("≥ Bracket 1");
     await expect(vital).toContainText("no Game Changers, fast mana or two-card combos");
-    await expect(vital.locator("button")).toHaveCount(0);
+    // No flag chips; the only buttons open the details.
+    await expect(vital.locator("button:not([aria-haspopup])")).toHaveCount(0);
     if (!isMobile) {
       await gotoDeck(page, { before: analyzeWith(analyzeNoFlagsResponse) });
       await expect(page.locator('[data-testid="bracket-floor"]')).toContainText("No Game Changers, fast mana or two-card combos found.");
@@ -1112,9 +1173,68 @@ test.describe("Bracket floor (mocked /deck/analyze)", () => {
     const floor = page.locator('[data-testid="bracket-floor"]');
     await expect(floor).toContainText("Bracket 3 or higher (estimate).");
     await expect(floor).toContainText("fixture: 1 two-card infinite combo");
+    await expect(floor).toContainText("card limits (Game Changers, fast mana, two-card combos) were not checked");
     await expect(floor).not.toContainText("Fits the card limits");
     await expect(floor.locator('[data-testid="bracket-not-checked"]')).toHaveCount(0);
+    const sidebar = page.locator('[data-testid="stats-sidebar"]');
+    for (const el of [sidebar.getByText("≥ Bracket 3", { exact: true }), floor.getByText("Bracket 3 or higher (estimate).")]) {
+      expect((await el.getAttribute("title")) ?? "").not.toContain("A floor from card limits");
+    }
   });
+
+  test("BF8 an older API with no keyword flags never says card limits were checked", async ({ page, isMobile }) => {
+    const old = (n: number) => ({ ...analyzeResponse(n), bracket: 2, bracket_reasons: [] });
+    await gotoDeck(page, { workbench: true, before: analyzeWith(old) });
+    const vital = page.locator('[data-testid="bracket-vital"]');
+    await expect(vital).toContainText("≥ Bracket 2");
+    await expect(vital.locator('[data-testid="bracket-estimate"]')).toContainText("estimate");
+    for (const text of [await vital.textContent(), await vital.getAttribute("title")]) {
+      expect(text ?? "").not.toContain("no Game Changers");
+      expect(text ?? "").not.toContain("A floor from card limits");
+      expect(text ?? "").toContain("were not checked");
+    }
+    await vital.locator('[data-testid="bracket-details-toggle"]').click();
+    const details = page.locator('[data-testid="bracket-details"]');
+    await expect(details).toContainText("Bracket 2 or higher (estimate).");
+    await expect(details).toContainText("were not checked");
+    await expect(details).not.toContainText("found");
+    if (!isMobile) {
+      await gotoDeck(page, { before: analyzeWith(old) });
+      const floor = page.locator('[data-testid="bracket-floor"]');
+      await expect(floor).toContainText("Bracket 2 or higher (estimate).");
+      await expect(floor).toContainText("were not checked");
+      await expect(floor).not.toContainText("found");
+    }
+  });
+
+  // Promoting a partner already in the 99 changes only its zone: the deck's ids and
+  // quantities stay the same, so the analysis must be keyed by the command zone too.
+  for (const workbench of [false, true]) {
+    test(`BF9 promoting a partner from the 99 fetches a new floor (${workbench ? "workbench" : "classic"})`, async ({ page, isMobile }) => {
+      test.skip(Boolean(isMobile), "keyboard/menu path");
+      const [thrasios, dargo] = FX.partnerPair;
+      const zones: string[][] = [];
+      const before = async (p: Page) => {
+        await p.route(`**${API_PREFIX}/deck/analyze**`, (route) => {
+          const body = route.request().postDataJSON() as { cards: { id: string; zone: string }[] };
+          const zone = body.cards.filter((c) => c.zone === "Commanders").map((c) => c.id);
+          zones.push(zone);
+          const r = (zone.includes(dargo.id) ? analyzeFloorResponse : analyzeNoFlagsResponse)(SEEDED_COUNT);
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(r) });
+        });
+      };
+      await gotoDeck(page, { workbench, state: partnerDeckState(), before });
+      const shown = page.locator(workbench ? '[data-testid="bracket-vital"]' : '[data-testid="stats-sidebar"]');
+      await expect(shown).toContainText("≥ Bracket 1");
+      const card = page.locator(`[data-card-id="${dargo.id}"][data-context="deck"]`).first();
+      await card.scrollIntoViewIfNeeded();
+      await card.focus();
+      await page.keyboard.press("Shift+F10");
+      await page.locator(`${MENU} [role^="menuitem"]`, { hasText: "Add as partner" }).click();
+      await expect(shown).toContainText("≥ Bracket 4");
+      expect(zones.at(-1)!.sort()).toEqual([thrasios.id, dargo.id].sort());
+    });
+  }
 
   test("BF5 a Game Changer in the Find grid carries the GC badge", async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), "desktop Find grid");

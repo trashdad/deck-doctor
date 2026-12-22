@@ -63,6 +63,8 @@ export const FX = fx as unknown as {
   /** Real cards the old "Legendary Creature" text test got wrong: Shorikai, Genesis Engine
    * (a Vehicle; may lead) and Westvale Abbey // Ormendahl (creature on the back; may not). */
   commanderRule: Card[];
+  /** Thrasios, Triton Hero and Dargo, the Shipwrecker: two generic Partner commanders. */
+  partnerPair: Card[];
 };
 
 export const API_PREFIX = "/deck-doctor/api";
@@ -98,9 +100,19 @@ export function seededDeckState() {
 
 export const SEEDED_COUNT = 1 + FX.deck.length + FX.basicQuantity; // 103
 
-/** Write the seeded deck into localStorage before any page script runs. */
-export async function seedDeckStorage(page: Page, opts: { workbench?: boolean } = {}) {
-  const payload = JSON.stringify(seededDeckState());
+/** The seeded deck led by Thrasios alone, with its partner Dargo in the 99. */
+export function partnerDeckState() {
+  const seeded = seededDeckState();
+  const [thrasios, dargo] = FX.partnerPair;
+  const cards: Record<string, { card: Card; zone: string }> = { [thrasios.id]: { card: thrasios, zone: "Commanders" } };
+  for (const [id, v] of Object.entries(seeded.state.cards)) if (v.zone !== "Commanders") cards[id] = v;
+  cards[dargo.id] = { card: dargo, zone: "Utility" };
+  return { ...seeded, state: { ...seeded.state, cards } };
+}
+
+/** Write the seeded deck (or `state`) into localStorage before any page script runs. */
+export async function seedDeckStorage(page: Page, opts: { workbench?: boolean; state?: unknown } = {}) {
+  const payload = JSON.stringify(opts.state ?? seededDeckState());
   await page.addInitScript(
     ({ payload, workbench }) => {
       try {
@@ -200,20 +212,31 @@ export function analyzeFloorResponse(cardCount: number) {
   };
 }
 
-/** The same shape with no card limit triggered. */
+/** The same shape with no card limit triggered: the old `bracket_reasons` is [] (review C). */
 export function analyzeNoFlagsResponse(cardCount: number) {
   const base = analyzeFloorResponse(cardCount);
   const reasons = ["no Game Changers and no two-card combos found"];
   return {
     ...base,
     bracket: 1,
-    bracket_reasons: reasons,
+    bracket_reasons: [],
     bracket_floor: {
       ...base.bracket_floor, floor: 1, floor_name: "Exhibition",
       label: "fits the card limits of Bracket 1 or higher", reasons,
       game_changers: [], two_card_combos: [], not_checked: base.bracket_floor.not_checked.slice(0, 4),
     },
     bracket_check_by_hand: [],
+  };
+}
+
+/** analyzeFloorResponse plus one Permanent Fast Mana card: three flags in the header. */
+export function analyzeThreeFlagsResponse(cardCount: number) {
+  const base = analyzeFloorResponse(cardCount);
+  const reasons = ["1 Permanent Fast Mana card", "2 Game Changers", "1 two-card combo"];
+  return {
+    ...base,
+    bracket_reasons: reasons,
+    bracket_floor: { ...base.bracket_floor, reasons, fast_mana: ["Chrome Mox"] },
   };
 }
 

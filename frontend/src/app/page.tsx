@@ -43,7 +43,7 @@ import { BottomSheet } from "@/components/workbench/BottomSheet";
 import { useDesktop } from "@/components/workbench/useDesktop";
 import { ZONES, type Zone } from "@/lib/zones";
 import type { EngineKey } from "@/components/EngineColumn";
-import { analyzeDeck, getTemplates, useDiagnosis } from "@/lib/api";
+import { analyzeDeck, analyzeQueryKey, getTemplates, useDiagnosis } from "@/lib/api";
 import type { DeckEntry } from "@/lib/types";
 
 function TemplateMenu() {
@@ -360,7 +360,7 @@ export default function Page() {
   }
 
   const { data: analysis } = useQuery({
-    queryKey: ["analyze", entries.map((e) => `${e.id}:${e.quantity}`).sort().join(","), commanderId],
+    queryKey: analyzeQueryKey(entries, commanderId),
     queryFn: () => analyzeDeck(entries, commanderId),
     enabled: entries.length > 0,
   });

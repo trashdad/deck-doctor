@@ -161,6 +161,20 @@ export function analyzeDeck(
   return post<DeckAnalysis>("/deck/analyze", { cards, commander_id });
 }
 
+/**
+ * React Query key for analyzeDeck. The command zone is part of it: promoting a partner
+ * already in the 99 changes only that card's zone, and a must-be-commander combo then
+ * counts toward the bracket floor (review C).
+ */
+export function analyzeQueryKey(cards: DeckEntry[], commander_id: string | null) {
+  return [
+    "analyze",
+    cards.map((e) => `${e.id}:${e.quantity}`).sort().join(","),
+    commander_id,
+    cards.filter((e) => e.zone === "Commanders").map((e) => e.id).sort().join(","),
+  ] as const;
+}
+
 export function diagnoseDeck(
   cards: DeckEntry[],
   commander_id: string | null,

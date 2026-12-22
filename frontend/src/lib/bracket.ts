@@ -17,10 +17,20 @@ export interface BracketView {
   twoCardCombos: string[][];
   /** "Game Changers from the card file; rules of 2026-12-14", or "" when unknown. */
   source: string;
+  /** True for an API older than the floor: `floor` is its keyword estimate, and card
+   * limits were not checked. */
+  estimate: boolean;
+  /** What the number means: FLOOR_COPY, or ESTIMATE_COPY for an estimate. */
+  note: string;
+  /** The sentence shown when `flags` is empty. */
+  noFlags: string;
 }
 
 export const FLOOR_COPY =
   "A floor from card limits (Game Changers, fast mana, two-card combos), not a verdict. Your pod decides the bracket.";
+
+export const ESTIMATE_COPY =
+  "An estimate from card text by an older version of the server: card limits (Game Changers, fast mana, two-card combos) were not checked. Your pod decides the bracket.";
 
 /**
  * /deck/analyze → BracketView. An API older than the bracket floor sends only `bracket`
@@ -40,6 +50,9 @@ export function bracketView(a: DeckAnalysis): BracketView {
       fastMana: [],
       twoCardCombos: [],
       source: "",
+      estimate: true,
+      note: ESTIMATE_COPY,
+      noFlags: "The older server sent no keyword flags.",
     };
   }
   const triggered = f.game_changers.length + f.fast_mana.length + f.two_card_combos.length > 0;
@@ -54,6 +67,27 @@ export function bracketView(a: DeckAnalysis): BracketView {
     fastMana: f.fast_mana,
     twoCardCombos: f.two_card_combos.map((c) => c.cards),
     source: `Game Changers from ${from}; rules of ${f.rules.effective}`,
+    estimate: false,
+    note: FLOOR_COPY,
+    noFlags: "No Game Changers, fast mana or two-card combos found.",
+  };
+}
+
+/** A whole BracketView from the header's partial data (the UI-kit gallery sends only
+ * `floor` and `flags`): missing lists are empty, and it is read as a floor. */
+export function fullBracketView(b: Pick<BracketView, "floor" | "flags"> & Partial<BracketView>): BracketView {
+  return {
+    label: `Fits the card limits of Bracket ${b.floor} or higher`,
+    notChecked: [],
+    handChecks: [],
+    gameChangers: [],
+    fastMana: [],
+    twoCardCombos: [],
+    source: "",
+    estimate: false,
+    note: FLOOR_COPY,
+    noFlags: "No Game Changers, fast mana or two-card combos found.",
+    ...b,
   };
 }
 

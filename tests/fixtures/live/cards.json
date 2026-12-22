@@ -1472,5 +1472,59 @@
    "mechanic_tags": [],
    "is_commander": false
   }
+ ],
+ "partnerPair": [
+  {
+   "id": "5f13417d-3fe1-4357-b826-cb48dd111247",
+   "name": "Thrasios, Triton Hero",
+   "cmc": 2.0,
+   "type_line": "Legendary Creature — Merfolk Wizard",
+   "oracle_text": "{4}: Scry 1, then reveal the top card of your library. If it's a land card, put it onto the battlefield tapped. Otherwise, draw a card.\nPartner (You can have two commanders if both have partner.)",
+   "colors": [
+    "G",
+    "U"
+   ],
+   "color_identity": [
+    "G",
+    "U"
+   ],
+   "power": "1",
+   "toughness": "3",
+   "keywords": [
+    "Partner",
+    "Scry"
+   ],
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/5/f/5f13417d-3fe1-4357-b826-cb48dd111247.jpg?1783906376"
+   },
+   "ier": null,
+   "mechanic_tags": [],
+   "is_commander": true
+  },
+  {
+   "id": "a4e9002d-782c-460e-8f0c-4763fffc9e3e",
+   "name": "Dargo, the Shipwrecker",
+   "cmc": 7.0,
+   "type_line": "Legendary Creature — Giant Pirate",
+   "oracle_text": "As an additional cost to cast this spell, you may sacrifice any number of artifacts and/or creatures. This spell costs {2} less to cast for each permanent sacrificed this way and {2} less to cast for each other artifact or creature you've sacrificed this turn.\nTrample\nPartner (You can have two commanders if both have partner.)",
+   "colors": [
+    "R"
+   ],
+   "color_identity": [
+    "R"
+   ],
+   "power": "7",
+   "toughness": "5",
+   "keywords": [
+    "Partner",
+    "Trample"
+   ],
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/a/4/a4e9002d-782c-460e-8f0c-4763fffc9e3e.jpg?1783913621"
+   },
+   "ier": null,
+   "mechanic_tags": [],
+   "is_commander": true
+  }
  ]
 }

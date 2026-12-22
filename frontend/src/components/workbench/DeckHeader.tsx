@@ -64,8 +64,9 @@ function CurveSparkline({ curve }: { curve: { cmc: number; count: number }[] }) 
  * Deck at a glance — sticky, two rows, ≤ 96 px at ≥ 1024 px (§4.2):
  *   row 1 (56 px): commander thumb + name/pips · count pill · template · bracket vital
  *   row 2 (22 px): role ledger (one line, scrolls sideways when narrow) · curve sparkline
- * Below 1024 px (§4.9) row 1 may wrap (the bracket drops to its own line) and the
- * ledger strip scrolls horizontally; the template button and sparkline hide.
+ * Row 1 wraps when the bracket does not fit beside the count (below 1024 px, §4.9, or a
+ * narrow board column): the bracket drops to its own line rather than being clipped.
+ * Below 1024 px the ledger strip scrolls horizontally; the template button and sparkline hide.
  */
 export function DeckHeader({
   commander,
@@ -94,7 +95,7 @@ export function DeckHeader({
         .filter(Boolean)
         .join(" ")}
     >
-      <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 lg:flex-nowrap">
+      <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1">
         <div className="flex min-w-0 flex-1 items-center gap-2 lg:max-w-[220px]">
           {commander && art ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -139,7 +140,7 @@ export function DeckHeader({
           <span className="truncate">{templateName}</span>
           <span aria-hidden="true">▾</span>
         </button>
-        <BracketVital bracket={bracket} error={bracketError} onFlagClick={onFlagClick} compact className="w-full lg:w-auto lg:min-w-0 lg:flex-1" />
+        <BracketVital bracket={bracket} error={bracketError} onFlagClick={onFlagClick} compact className="w-full lg:w-auto lg:flex-1" />
       </div>
       <div className="flex items-center gap-x-3">
         <RoleLedger

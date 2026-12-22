@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { analyzeDeck, postDeckCombos, recommendCards, upgradeSweep } from "@/lib/api";
+import { analyzeDeck, analyzeQueryKey, postDeckCombos, recommendCards, upgradeSweep } from "@/lib/api";
 import { bracketView } from "@/lib/bracket";
 import { clampCutTarget, postCutsTo100 } from "@/lib/cuts";
 import { findCommanderPivots } from "@/lib/pivot";
@@ -160,7 +160,7 @@ export function WorkbenchLive({ children }: { children?: ReactNode }) {
   }, [deckCards]);
 
   const analysis = useQuery({
-    queryKey: ["analyze", sig, commanderId],
+    queryKey: analyzeQueryKey(entries, commanderId),
     queryFn: () => analyzeDeck(entries, commanderId),
     enabled: entries.length > 0,
     staleTime: 30_000,
