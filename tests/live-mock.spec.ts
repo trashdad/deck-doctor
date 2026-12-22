@@ -1929,4 +1929,33 @@ test.describe("The default view fits its window", () => {
     await expect(find).toContainText("The commander list failed: Fixture: the list could not be read.", { timeout: 15000 });
     await expect(find).not.toContainText(/No legal partners|No commanders found/);
   });
+
+  test("VW4 sidebar: the diagnosis stays on its card and the mana curve has bars", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "desktop composition");
+    for (const width of [1024, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await gotoDeck(page);
+      const card = page.locator('[data-testid="diagnosis"]');
+      const edge = await card.evaluate((el) => {
+        const right = el.getBoundingClientRect().right;
+        return Math.max(...[...el.querySelectorAll("*")].map((e) => e.getBoundingClientRect().right)) - right;
+      });
+      expect(edge, `past the card's edge at ${width}`).toBeLessThanOrEqual(0);
+      const bars = await page.locator('[data-testid="mana-curve"] [title^="CMC"]').evaluateAll((els) =>
+        els.map((e) => ({ n: Number(e.getAttribute("title")!.split(": ")[1]), h: e.getBoundingClientRect().height })));
+      const top = Math.max(...bars.map((b) => b.n));
+      expect(top).toBeGreaterThan(0);
+      const tallest = Math.max(...bars.map((b) => b.h));
+      expect(tallest, `tallest bar at ${width}`).toBeGreaterThan(50);
+      for (const b of bars) expect(Math.abs(b.h - (b.n / top) * tallest)).toBeLessThan(1.5);
+    }
+  });
+
+  test("VW5 workbench: nothing shows through the bracket details", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "desktop composition");
+    await gotoDeck(page, { workbench: true });
+    await page.locator('[data-testid="bracket-details-toggle"]').click();
+    const color = await page.locator('[data-testid="bracket-details"]').evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(color).toMatch(/^rgb\(/); // rgba( would be see-through
+  });
 });

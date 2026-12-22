@@ -219,7 +219,7 @@ export function BracketVital({ bracket, error, onFlagClick, compact, className }
           role="dialog"
           aria-label="Bracket details"
           data-testid="bracket-details"
-          className="overflow-y-auto rounded border border-edge bg-panel-solid text-left text-xs shadow-xl scrollbar-thin"
+          className="overflow-y-auto rounded border border-edge bg-[#150d33] text-left text-xs shadow-xl scrollbar-thin" // panel-solid without its 8% of see-through: this lies over text
         >
           <div ref={panelRef} className="space-y-2 p-3">
             <BracketFloorDetails view={view} />

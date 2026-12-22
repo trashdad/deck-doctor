@@ -73,6 +73,7 @@ export default function DiagnosisGauge({
 
   return (
     <div
+      data-testid="diagnosis"
       className="relative rounded-2xl border-2 border-accent p-7"
       style={{
         background: "linear-gradient(180deg,rgba(43,15,84,.9),rgba(16,7,42,.95))",
@@ -95,7 +96,8 @@ export default function DiagnosisGauge({
         </span>
       </div>
 
-      <div className="flex items-center gap-6">
+      {/* Side by side where there is room; in the 320 px sidebar the vitals go under the dial. */}
+      <div className="flex flex-wrap items-center justify-center gap-6">
         {/* GAUGE */}
         <div className="relative h-44 w-44 flex-none">
           <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
@@ -153,7 +155,7 @@ export default function DiagnosisGauge({
         </div>
 
         {/* VERDICT + VITALS */}
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[200px] flex-1">
           <div
             className="text-[22px] font-black uppercase tracking-tight"
             style={{ color: verdictColor, textShadow: `0 0 16px ${verdictColor}66` }}

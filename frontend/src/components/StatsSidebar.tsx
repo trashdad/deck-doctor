@@ -7,15 +7,18 @@ import { MANA_COLORS } from "@/lib/zones";
 import { Gauge } from "./Gauge";
 import DiagnosisGauge from "./DiagnosisGauge";
 
+const CURVE_BAR_PX = 72; // the tallest bar; its number stands under it in the 96 px box
+
 function ManaCurve({ curve }: { curve: { cmc: number; count: number }[] }) {
   const max = Math.max(1, ...curve.map((b) => b.count));
   return (
-    <div className="flex h-24 items-end gap-1">
+    <div data-testid="mana-curve" className="flex h-24 items-end gap-1">
       {curve.map((b) => (
         <div key={b.cmc} className="flex flex-1 flex-col items-center">
           <div
             className="w-full rounded-t bg-accent2"
-            style={{ height: `${(b.count / max) * 100}%` }}
+            // Pixels: a percentage of the column would be 0, for the column has no height of its own.
+            style={{ height: (b.count / max) * CURVE_BAR_PX }}
             title={`CMC ${b.cmc}: ${b.count}`}
           />
           <span className="mt-1 text-[10px] text-zinc-500">{b.cmc}</span>
