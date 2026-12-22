@@ -108,6 +108,25 @@ def test_meld_shape_spares_cards_without_a_mana_cost_and_old_double_faced_record
     assert command_zone_problem([meld]) is not None
 
 
+def test_faceless_one_alone_is_refused_today_unresolved(card):
+    """UNRESOLVED (2026-12-22): Faceless One is a Legendary Enchantment Creature —
+    Background that itself has "Choose a Background". The literal text of CR 702.124k
+    ("legendary Background enchantment cards can't be your commander unless you have also
+    designated a commander with 'choose a Background'") refuses it as a sole commander.
+    Whether its own ability satisfies that clause is a question for the card's rulings,
+    which are not in local data. This pins today's behaviour; change it only once the
+    rulings are checked."""
+    from app.commanders import command_zone_problem
+    faceless = card("Faceless One")
+    assert not is_commander(faceless)
+    assert "Background" in (command_zone_problem([faceless]) or "")
+
+
+def test_none_and_empty_cards_are_not_commanders():
+    assert not is_commander(None)
+    assert not is_commander({})
+
+
 # ---- old card files: no card_faces ------------------------------------------
 
 def test_without_card_faces_the_front_half_of_the_type_line_decides():

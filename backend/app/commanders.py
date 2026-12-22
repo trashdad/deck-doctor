@@ -140,6 +140,10 @@ def partner_abilities(card: dict | None) -> frozenset[tuple[str, str]]:
             out.add(("with", line[len("Partner with "):].strip().lower()))
         elif line.startswith("Partner" + _DASH):
             out.add(("partner_text", line[len("Partner" + _DASH):].strip().lower()))
+        elif line == "Friends forever":
+            # The wording before the errata (still the printed text of the Secret Lair
+            # cards): the same ability as "Partner—Friends forever" (702.124i).
+            out.add(("partner_text", "friends forever"))
         elif line == "Choose a Background":
             out.add(("choose_background", ""))
         elif line == "Doctor's companion":

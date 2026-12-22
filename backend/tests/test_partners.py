@@ -90,6 +90,24 @@ def test_command_zone_problem(card):
     assert three and "two" in three
 
 
+def test_pre_errata_friends_forever_wording_still_pairs():
+    """The old wording, as printed on the Secret Lair cards (printed_text of Bjorna,
+    Cecily, Sophina and Wernog in simmander/data/default-cards.2026-10-05.json):
+    "Friends forever (You can have two commanders if both have friends forever.)".
+    An older card file carries it as oracle text; it is the same ability as
+    "Partner—Friends forever" (CR 702.124i), so old and new wordings pair."""
+    from app.commanders import partner_abilities
+
+    def legend(name, text):
+        return {"name": name, "type_line": "Legendary Creature — Human", "oracle_text": text}
+    old = "Friends forever (You can have two commanders if both have friends forever.)"
+    new = "Partner—Friends forever (You can have two commanders if both have this ability.)"
+    a, b, c = legend("A", old), legend("B", old), legend("C", new)
+    assert partner_abilities(a) == partner_abilities(c) == {("partner_text", "friends forever")}
+    assert is_partner_pair(a, b) and is_partner_pair(a, c) and is_partner_pair(c, a)
+    assert not is_partner_pair(a, legend("D", "Partner—Survivors"))
+
+
 # ---- EDHREC rows for a pair ---------------------------------------------------
 
 def test_store_keeps_a_pair_page_under_both_ids(monkeypatch):
