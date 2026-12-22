@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { searchCards, getCommanders } from "@/lib/api";
 import type { Card, CommanderSort } from "@/lib/types";
 import { useDeck, commanderIdentity, withinIdentity } from "@/store/deck";
 import { failedLine } from "@/lib/requestError";
+import { canHavePartner } from "@/lib/partners";
 import { useUI } from "@/store/ui";
 import { CardTile } from "./CardTile";
 import { CardInteractive } from "./card/CardInteractive";
@@ -82,12 +83,21 @@ function CardWithMenu({
 export function SearchPanel({ onAdd }: { onAdd: (card: Card) => void }) {
   const tab = useUI((s) => s.searchTab);
   const setTab = useUI((s) => s.setSearchTab);
-  const partnerPick = useUI((s) => s.partnerPick);
+  const partnerAsked = useUI((s) => s.partnerPick);
   const setPartnerPick = useUI((s) => s.setPartnerPick);
   const setCommander = useDeck((s) => s.setCommander);
   const deckCards = useDeck((s) => s.cards);
-  const existingCommander =
-    Object.values(deckCards).find((dc) => dc.zone === "Commanders")?.card ?? null;
+  const commanders = useMemo(
+    () => Object.values(deckCards).filter((dc) => dc.zone === "Commanders").map((dc) => dc.card),
+    [deckCards],
+  );
+  const existingCommander = commanders[0] ?? null;
+  // Only one commander that can have a partner is still waiting for one: the deck may have
+  // got its second, or another first, elsewhere (card menu, pivot, undo) since the ask.
+  const partnerPick = partnerAsked && commanders.length === 1 && canHavePartner(commanders[0]);
+  useEffect(() => {
+    if (partnerAsked && !partnerPick) setPartnerPick(false);
+  }, [partnerAsked, partnerPick, setPartnerPick]);
   // Picking from the commander list: in partner-pick mode add a (validated)
   // second commander; otherwise set/replace the primary commander.
   const pickCommander = (card: Card) => {
@@ -107,6 +117,11 @@ export function SearchPanel({ onAdd }: { onAdd: (card: Card) => void }) {
   const [type, setType] = useState("");
   const [cmdQ, setCmdQ] = useState("");
   const [cmdColors, setCmdColors] = useState<string[]>([]);
+  // The search that found the commander would hide its partners, and the other way round.
+  useEffect(() => {
+    setCmdQ("");
+    setCmdColors([]);
+  }, [partnerPick]);
   // Default the commander list to the most-popular commanders, highest first.
   const [cmdSort, setCmdSort] = useState<CommanderSort>("popularity");
 

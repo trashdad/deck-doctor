@@ -1626,6 +1626,45 @@ test.describe("Partners and colors follow the API (backend app/commanders.py)", 
     await expect(page.locator(`[data-card-id="${faceless.id}"][data-context="commander"]`).first()).toBeVisible();
   });
 
+  /** The plain commander list, and the legal partners of `thrasios`. */
+  const lists = (p: Page) =>
+    p.route(`**${API_PREFIX}/cards/commanders**`, (route) => {
+      const lead = new URL(route.request().url()).searchParams.get("partner_for");
+      const list = lead ? [dargo, FX.partnerNamed[2]] : [thrasios, atreus, faceless];
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(list) });
+    });
+
+  test("PR8 the search that found the commander does not hide its partners", async ({ page }) => {
+    await gotoDeck(page, { state: deckLedBy([atreus]), before: lists });
+    const find = page.locator('[data-testid="find-panel"]');
+    await find.getByRole("button", { name: "Commanders" }).click();
+    await find.getByPlaceholder("Search commanders").fill("thras");
+    await find.getByRole("button", { name: "U", exact: true }).click();
+    await find.locator('[data-testid="commander-tile"]').first().click();
+    await page.locator('[data-testid="add-partner"]').click();
+    await expect(find).toContainText("2 of 2 commanders");
+    await expect(find.getByPlaceholder("Search commanders")).toHaveValue("");
+    // Nor does the search for the partner stay behind for the next commander.
+    await find.getByPlaceholder("Search commanders").fill("dargo");
+    await find.getByRole("button", { name: "Cancel" }).click();
+    await expect(find).toContainText("3 of 3 commanders");
+  });
+
+  test("PR9 a deck that gets its partner elsewhere leaves the picker: never a third commander", async ({ page }) => {
+    await gotoDeck(page, { state: deckLedBy([thrasios], [dargo]), before: lists });
+    const find = page.locator('[data-testid="find-panel"]');
+    const leaders = page.locator('[data-testid="commander-strip"] [data-card-id][data-context="commander"]');
+    await page.locator('[data-testid="add-partner"]').click();
+    await expect(find).toContainText("Pick a valid partner for");
+    await menuPick(page, dargo.id, ADD);
+    await expect(leaders).toHaveCount(2);
+    await expect(find).not.toContainText("Pick a valid partner for");
+    // The list is the plain one again: a pick there replaces the commanders.
+    await expect(find).toContainText("3 of 3 commanders");
+    await find.locator('[data-testid="commander-tile"]').nth(1).click();
+    await expect(leaders).toHaveCount(1);
+  });
+
   test("PR4 card objects saved before the API sent the fields still pair, and never wrongly", async ({ page }) => {
     const old = ({ partner_seeks: _s, partner_fills: _f, ...c }: Card): Card => c;
     expect(await offered(page, old(thrasios), [dargo, atreus].map(old))).toEqual(names(dargo));
