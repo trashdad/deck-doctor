@@ -8,6 +8,10 @@ Comprehensive Rules of 2026-11-06 (simmander/rules/MagicCompRules.txt):
            your commander."); those may lead whatever their type.
 * 702.124k — a legendary Background enchantment card is never a commander on its own,
            only beside a commander with "Choose a Background" (see partners, below).
+* 713.1b / 713.5a — the combined back face of a meld pair exists only as a melded
+           permanent on the battlefield; it is never a card in a deck. The card file
+           still keeps a standalone record for each of the seven meld results (713.2),
+           see `is_meld_result`.
 
 Only the front face counts: a double-faced card is the card its front face describes
 before the game, so "Westvale Abbey // Ormendahl, Profane Prince" (a land) may not lead.
@@ -92,9 +96,25 @@ def _may_lead(card: dict | None) -> bool:
     return any(_CREATURE_OFF_BATTLEFIELD.search(line) for line in _lines(face["oracle_text"]))
 
 
+def is_meld_result(card: dict | None) -> bool:
+    """Is this the card file's standalone record of a meld result (Brisela, Voice of
+    Nightmares and the rest of CR 713.2)? Scryfall lists them as Commander-legal, so the
+    card file keeps them: an empty mana cost with a mana value above 0 (713.5c sums the
+    halves; a card printed with no mana cost has mana value 0 by 202.3a), no card_faces,
+    and a plain name. On the card file of 2026-12-22 that shape is exactly the seven
+    results 713.2 names. The " // " test spares an old card file's double-faced records,
+    which also have an empty top-level mana cost and their front face's mana value; a
+    record with no mana_cost field at all is not judged."""
+    if not card or "mana_cost" not in card or card.get("card_faces"):
+        return False
+    return (card["mana_cost"] or "") == "" and (card.get("cmc") or 0) > 0 \
+        and " // " not in (card.get("name") or "")
+
+
 def is_commander(card: dict | None) -> bool:
     """Can this card be a deck's only commander? See the module docstring."""
-    return bool(card) and _may_lead(card) and not is_background(card)
+    return (bool(card) and _may_lead(card) and not is_background(card)
+            and not is_meld_result(card))
 
 
 # ---- two commanders (702.124) -------------------------------------------------

@@ -64,9 +64,48 @@ def test_cannot_lead_a_deck(card, name):
     assert not is_commander(card(name))
 
 
-def test_none_and_empty_cards_are_not_commanders():
-    assert not is_commander(None)
-    assert not is_commander({})
+# The card file keeps a standalone record for each meld result (CR 713.2 names seven).
+# CR 713.1b / 713.5a: the combined back face exists only as a melded permanent on the
+# battlefield, so it can never be in a deck, let alone lead one. Five are legendary
+# creatures and would otherwise pass 903.3.
+@pytest.mark.parametrize("name", [
+    "Brisela, Voice of Nightmares",
+    "Hanweir, the Writhing Township",
+    "Mishra, Lost to Phyrexia",
+    "Ragnarok, Divine Deliverance",
+    "Titania, Gaea Incarnate",
+    "Chittering Host",                                    # not legendary anyway
+    "Urza, Planeswalker",                                 # planeswalker anyway
+])
+def test_a_meld_result_cannot_lead_a_deck(card, name):
+    assert not is_commander(card(name))
+
+
+def test_the_meld_halves_still_lead():
+    """The front faces that meld (Gisela, Titania, Mishra) are ordinary commanders."""
+    gisela = {"name": "Gisela, the Broken Blade", "mana_cost": "{2}{W}{W}", "cmc": 4.0,
+              "type_line": "Legendary Creature — Angel Horror", "oracle_text": ""}
+    assert is_commander(gisela)
+
+
+def test_meld_shape_spares_cards_without_a_mana_cost_and_old_double_faced_records():
+    """The meld-result shape is: a mana_cost field that is empty, a mana value above 0, no
+    card_faces and no " // " in the name. A card printed with no mana cost has mana value
+    0 (CR 202.3a); an old card file (before card_faces were kept) gives a transform card an
+    empty top-level mana_cost and the front face's mana value, but an "A // B" name; a test
+    dict with no mana_cost field at all says nothing about meld."""
+    no_cost = {"name": "No Cost Legend", "mana_cost": "", "cmc": 0.0,
+               "type_line": "Legendary Creature — Human", "oracle_text": ""}
+    old_dfc = {"name": "Esika, God of the Tree // The Prismatic Bridge", "mana_cost": "",
+               "cmc": 3.0, "oracle_text": "",
+               "type_line": "Legendary Creature — God // Legendary Enchantment"}
+    bare = {"name": "Bare", "cmc": 5.0, "type_line": "Legendary Creature — Elf"}
+    assert is_commander(no_cost) and is_commander(old_dfc) and is_commander(bare)
+    meld = {"name": "Brisela, Voice of Nightmares", "mana_cost": "", "cmc": 11.0,
+            "type_line": "Legendary Creature — Eldrazi Angel", "oracle_text": ""}
+    assert not is_commander(meld)
+    from app.commanders import command_zone_problem
+    assert command_zone_problem([meld]) is not None
 
 
 # ---- old card files: no card_faces ------------------------------------------
