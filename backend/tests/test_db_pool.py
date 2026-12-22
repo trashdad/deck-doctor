@@ -5,6 +5,8 @@ import inspect
 import threading
 import time
 
+import pytest
+
 from app import db
 
 
@@ -31,3 +33,21 @@ def test_concurrent_queries_reuse_connections():
     assert len(seen) <= 8, f"{len(seen)} distinct sessions for 6 threads: pool is churning"
     assert time.time() - t0 < 10
     assert pool.minconn >= 4
+
+
+def test_a_pool_closed_after_the_commit_does_not_turn_the_save_into_an_error():
+    """/admin/reload closes the pool. A save that had just committed then answered 503,
+    "nothing was loaded or saved" (Neon's review of b32f148): giving the connection back to
+    the closed pool raised."""
+    with db.connection() as conn:
+        conn.commit()
+        db.reset_pool()
+    assert conn.closed
+    with db.connection() as conn:                       # the next request gets a new pool
+        cur = conn.cursor()
+        cur.execute("select 1")
+        assert cur.fetchone() == (1,)
+    with pytest.raises(ZeroDivisionError):              # an error of the caller's own stays
+        with db.connection():
+            db.reset_pool()
+            raise ZeroDivisionError
