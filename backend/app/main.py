@@ -443,11 +443,14 @@ def deck_recommend(req: DeckRequest, limit: int = Query(12, le=60),
                    explain: bool = False) -> dict:
     """SP5 commander-scoped suggestions: EDHREC synergy + co-occurrence lift +
     structural synergy + engine completion, with tiered cold-start. At most
-    MAX_DECK_CARDS different cards: one query reads every partner of every card id sent,
-    once however many copies the deck has."""
-    different = len({e.id for e in req.cards})
+    MAX_DECK_CARDS different cards, the commander included: one query reads every partner
+    of every card id sent, once however many copies the deck has."""
+    different = len({e.id for e in req.cards} | ({req.commander_id} if req.commander_id else set()))
     if different > MAX_DECK_CARDS:
         raise HTTPException(400, f"deck has {different} different cards; "
+                                 f"at most {MAX_DECK_CARDS} allowed")
+    if len(req.cards) > MAX_DECK_CARDS:
+        raise HTTPException(400, f"deck list has {len(req.cards)} lines; "
                                  f"at most {MAX_DECK_CARDS} allowed")
     store = get_store()
     zone = _command_zone(store, req)

@@ -309,3 +309,23 @@ def test_recommend_refuses_too_many_different_cards():
     refused = post(copies, "/deck/cuts?to_100=true")
     assert refused.status_code == 400
     assert refused.json()["detail"] == f"deck has 398 cards; at most {MAX_DECK_CARDS} allowed"
+    # The commander counts when only `commander_id` names it (review-G finding 4).
+    alone = client.post("/deck/recommend?limit=5", json={
+        "commander_id": commander, "cards": [{"id": cid} for cid in others[:MAX_DECK_CARDS]]})
+    assert alone.status_code == 400 and "301 different cards" in alone.json()["detail"]
+    # And one card sent on many lines is still a long list.
+    lines = post([{"id": others[0]}] * MAX_DECK_CARDS)
+    assert lines.status_code == 400
+    assert lines.json()["detail"] == f"deck list has 301 lines; at most {MAX_DECK_CARDS} allowed"
+
+
+def test_complete_reads_no_suggestions_for_a_deck_with_no_room(monkeypatch):
+    """/deck/complete has no cap on the cards sent; it asked for suggestions even when it
+    had no slot to fill, and that query reads every partner of every card."""
+    from app import doctor
+    from app.store import get_store
+    store = get_store()
+    commander = store._name_to_id["prossh, skyraider of kher"]
+    pile = [cid for cid in sorted(store._cards) if cid != commander][:400]
+    monkeypatch.setattr(doctor, "recommend", lambda *_a, **_k: pytest.fail("asked anyway"))
+    assert doctor.complete_deck(store, commander, pile)["added"] == []

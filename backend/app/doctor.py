@@ -130,7 +130,8 @@ def complete_deck(store: Store, commander_id: str, deck_ids: list[str],
         pool = [(r["score"], r["card"]) for r in recs
                 if r["card"]["id"] not in present and category_of(r["card"]) != "land"]
 
-    refresh_pool()
+    if nonland_count() < nonland_target:
+        refresh_pool()
     since_refresh = 0
     staple_iter = None
 
