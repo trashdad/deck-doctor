@@ -46,7 +46,7 @@ from cooccurrence import fuse as pfuse  # noqa: E402
 from cooccurrence import mine as pmine  # noqa: E402
 
 SEED = "suggest-eval-v1"
-BUILD_VERSION = "1"         # bump when this file changes what the cached parts contain
+BUILD_VERSION = "2"         # bump when this file changes what the cached parts contain
 MIN_SUPPORT = 20            # the product's build default (build_cooccurrence.py)
 MIN_DISTINCT = 60           # basics are collapsed in the corpus; below this a list is partial
 MAX_OFF_COLOR = 3           # the corpus stores one commander; a partner adds colors
@@ -55,7 +55,7 @@ NEAR_COPY_JACCARD = 0.80
 STAPLE_RATE = 0.10
 PARALLEL_MIN_CARDS = 500   # below this the fork overhead outweighs the mining
 COLOR_BIT = {"W": 1, "U": 2, "B": 4, "R": 8, "G": 16}
-CORPUS_TABLES = ("card_cooccurrence", "edhrec_metrics", "corpus_decks")
+CORPUS_TABLES = ("card_cooccurrence", "edhrec_metrics", "corpus_decks", "eval_train_decks")
 EMPTY_SCORE_TABLES = {
     "cards": "id TEXT PRIMARY KEY, ier REAL, mechanic_tags TEXT",
     "engines": "engine_id TEXT PRIMARY KEY, members TEXT, kind TEXT, resources TEXT, "
@@ -314,6 +314,18 @@ def corpus_columns(decks_db: Path) -> set[str]:
         con.close()
 
 
+def quality_problem(cards: Cards, cmd: int | None, ids: set[int]) -> str | None:
+    """Why a deck is not a complete list of its commander's colors, or None. One filter for
+    the test decks and for the train decks they are compared with (eval_train_decks)."""
+    if cmd is None:
+        return "drop_commander_unresolved"
+    if sum(1 for c in ids if not cards.basic[c]) < MIN_DISTINCT:
+        return "drop_under_60_cards"
+    if sum(1 for c in ids if cards.ci[c] & ~cards.ci[cmd]) > MAX_OFF_COLOR:
+        return "drop_off_color"
+    return None
+
+
 def build_corpus_part(cards: Cards, decks_db: Path, edhrec_db: Path, split: str,
                       cache: Path, workers: int) -> tuple[Path, Path]:
     """Mine the train side and choose the test decks. Returns (sqlite part, testset json)."""
@@ -365,6 +377,8 @@ def build_corpus_part(cards: Cards, decks_db: Path, edhrec_db: Path, split: str,
             jaccard REAL, support INT, PRIMARY KEY (a, b)) WITHOUT ROWID;
         CREATE TABLE corpus_decks (deck_id TEXT PRIMARY KEY, source TEXT, commander TEXT);
         CREATE TABLE eval_meta (key TEXT PRIMARY KEY, value TEXT);
+        -- For tools/eval/similar_decks.py; the Store never reads it.
+        CREATE TABLE eval_train_decks (deck_id TEXT PRIMARY KEY, commander TEXT, cards TEXT);
     """)
     n_pairs = 0
     batch: list[tuple] = []
@@ -398,17 +412,23 @@ def build_corpus_part(cards: Cards, decks_db: Path, edhrec_db: Path, split: str,
     edh.close()
 
     # --- train statistics used by the baselines and the breakdowns -----------------
-    ci, land, basic = cards.ci, cards.land, cards.basic
+    ci, land = cards.ci, cards.land
     by_mask: dict[int, Counter] = defaultdict(Counter)
     n_mask: Counter = Counter()
     cmd_n: Counter = Counter()
     train_by_cmd: dict[int, list[frozenset]] = defaultdict(list)
     cmd_name = {d: c for d, _s, c, *_ in meta}
-    for deck_id, names in train_names.items():
+    like: list[tuple[str, str, str]] = []
+    like_seen: set[tuple] = set()
+    for deck_id, names in sorted(train_names.items()):
         cmd = cards.resolve(cmd_name.get(deck_id))
         if cmd is None:
             continue
         ids = {i for i in (cards.resolve(n) for n in names) if i is not None}
+        same = (cmd, tuple(sorted(ids - {cmd})))
+        if same not in like_seen and quality_problem(cards, cmd, ids - {cmd}) is None:
+            like_seen.add(same)
+            like.append((deck_id, cards.ids[cmd], json.dumps([cards.ids[i] for i in same[1]])))
         ids.add(cmd)
         m = ci[cmd]
         n_mask[m] += 1
@@ -431,16 +451,11 @@ def build_corpus_part(cards: Cards, decks_db: Path, edhrec_db: Path, split: str,
         commander, date = test_meta[deck_id]
         st["dated_candidates"] += 1
         cmd = cards.resolve(commander)
-        if cmd is None:
-            st["drop_commander_unresolved"] += 1
-            continue
         ids = {i for i in (cards.resolve(n) for n in test_names.get(deck_id, ())) if i is not None}
         ids.discard(cmd)
-        if sum(1 for c in ids if not basic[c]) < MIN_DISTINCT:
-            st["drop_under_60_cards"] += 1
-            continue
-        if sum(1 for c in ids if ci[c] & ~ci[cmd]) > MAX_OFF_COLOR:
-            st["drop_off_color"] += 1
+        problem = quality_problem(cards, cmd, ids)
+        if problem:
+            st[problem] += 1
             continue
         kept.append((deck_id, cmd, tuple(sorted(ids)), date))
     seen, uniq = set(), []
@@ -470,6 +485,9 @@ def build_corpus_part(cards: Cards, decks_db: Path, edhrec_db: Path, split: str,
     final.sort()
     st["test_decks"] = len(final)
     assert not ({d[0] for d in final} & train_ids), "test deck in the mining input"
+    assert not ({d[0] for d in final} & {d[0] for d in like}), "test deck among the train decks"
+    out.executemany("INSERT INTO eval_train_decks VALUES (?,?,?)", like)
+    log(f"{len(like):,} train decks kept for the similar-decks method")
 
     fresh = {i for i in (cards.resolve(n) for n in fresh_names) if i is not None}
     paged = {i for i in (cards.resolve(n) for n in page_names) if i is not None}

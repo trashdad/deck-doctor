@@ -43,6 +43,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evaldb  # noqa: E402
+import similar_decks  # noqa: E402
 from evaldb import ROOT, h, log  # noqa: E402
 
 HOLDOUT = 10
@@ -89,8 +90,17 @@ def split_list(store, commander: str, deck: list[str], limit: int) -> list[str]:
 
 
 # name -> callable(store, commander_id, deck_ids, limit) -> ordered card ids
-METHODS = {"engine": engine_list, "core": core_list, "fits": fits_list, "split": split_list}
+METHODS = {"engine": engine_list, "core": core_list, "fits": fits_list, "split": split_list,
+           "knn": lambda _store, *a: similar_decks.knn_list(G, *a),
+           "fits+knn": lambda _store, *a: similar_decks.fused_list(G, *a)}
 BASELINES = ("pop", "inc")
+# Benchmarks of a signal the product does not have (plan F8): scored only when named.
+ONLY_NAMED = ("knn", "fits+knn")
+
+
+def default_methods(named: list[str] | None) -> list[str]:
+    return list(BASELINES) + [m for m in METHODS
+                              if (m in named if named else m not in ONLY_NAMED)]
 
 
 def _pop_order(mask: int) -> list[str]:
@@ -164,6 +174,7 @@ def eval_deck(d: dict) -> dict:
     hidden_set = set(hidden)
     given = [c for c in ids if c not in hidden_set]
     assert not (hidden_set & set(given)) and cmd not in hidden_set
+    G["full"] = frozenset(cards.index[c] for c in ids)     # similar_decks: near-copies only
     rec = {"deck_id": d["deck_id"], "commander": cmd, "hidden": hidden,
            "ranks": {}, "props": {}, "top": {}, "partial": {}}
     for name in G["methods"]:
@@ -439,7 +450,10 @@ def run(args) -> dict:
                and c in cards.index and not cards.land[cards.index[c]]}
     old = {r[0] for r in backend.query("SELECT id FROM cards")}
     new = {c for c in cards.ids if c not in old} if old else set()
-    methods = list(BASELINES) + [m for m in METHODS if not args.methods or m in args.methods]
+    methods = default_methods(args.methods)
+    if set(ONLY_NAMED) & set(methods):
+        G.update(near_copy=args.near_copy, similar=similar_decks.Index.load(
+            backend, cards, {d["deck_id"] for d in testset["decks"]}, rate))
     G.update(store=store, cards=cards, rate=rate, staples=staples, new=new, pop_order={},
              methods=methods, partial=not args.no_partial)
     decks = testset["decks"]
@@ -491,6 +505,8 @@ def main(argv=None) -> int:
                          "report them on 'report' (no commander is in both)")
     ap.add_argument("--max-decks", type=int, help="score a fixed sample of the test decks")
     ap.add_argument("--methods", nargs="*", help="engine lists to score (default: all)")
+    ap.add_argument("--near-copy", type=float, default=similar_decks.NEAR_COPY,
+                    help="knn, fits+knn: drop train decks sharing this much of the smaller deck")
     ap.add_argument("--no-partial", action="store_true", help="skip the partial-deck scheme")
     ap.add_argument("--no-save", action="store_true")
     args = ap.parse_args(argv)
