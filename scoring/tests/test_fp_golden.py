@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -8,7 +9,10 @@ from fingerprints.project import project_card  # noqa: E402
 from fingerprints.qa import golden_diff  # noqa: E402
 
 GOLDEN_DIR = Path(__file__).resolve().parents[2] / "data" / "golden"
-MTGISH = Path("C:/simmander/simmander/mtgish/data/cards.json")
+# MTGish lives in the sibling simmander repo (<parent>/simmander/mtgish); MTGISH_CARDS overrides.
+MTGISH = Path(os.environ.get(
+    "MTGISH_CARDS",
+    Path(__file__).resolve().parents[3] / "simmander" / "mtgish" / "data" / "cards.json"))
 
 
 def _mtgish_by_name():

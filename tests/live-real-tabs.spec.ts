@@ -305,6 +305,9 @@ test.describe("mobile bottom sheet", () => {
   test("tab bar opens the sheet on the tapped tab, switching tabs swaps the body, same tab closes", async ({ page }) => {
     const { errors, bad } = await open(page);
     const recResp = respTo(page, /\/deck\/recommend\?/);
+    // The workbench fetches the to_100 cuts on load whenever the deck is over 100 (they feed the
+    // "N over → Cut to 100" pill), so listen before navigating, not when the Cuts tab is tapped.
+    const cutsResp = respTo(page, /\/deck\/cuts\?.*to_100=true/);
     await page.goto("/deck-doctor?workbench=1");
     const vp = page.viewportSize()!;
     expect(vp.width).toBeLessThan(1024);
@@ -321,7 +324,6 @@ test.describe("mobile bottom sheet", () => {
     await noHOverflow(page, "board");
 
     // Cuts first: sheet opens on Cuts with the real to_100 overage.
-    const cutsResp = respTo(page, /\/deck\/cuts\?.*to_100=true/);
     await bar.locator('[data-tab="cuts"]').tap();
     const sheet = page.getByTestId("rail-sheet");
     await expect(sheet).toBeVisible();

@@ -6,7 +6,7 @@ in Commander.  Output is the native format the backend store.py expects.
 
 Usage:
     python scoring/prep_cards.py \
-        --src C:/simmander/simmander/data/default-cards.json \
+        --src ../simmander/data/default-cards.json \
         --out data/cards.json         --keep-ids-from data/cards.json   # keep existing card ids on a refresh
 """
 

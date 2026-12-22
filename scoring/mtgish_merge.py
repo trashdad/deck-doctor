@@ -14,7 +14,7 @@ commit so the output is reproducible.
 
 Usage:
     python scoring/mtgish_merge.py --upstream-commit <sha> \
-        [--base C:/simmander/simmander/mtgish/data/cards.json] \
+        [--base ../simmander/mtgish/data/cards.json] \
         [--upstream-file mtgish.lines.json] [--out data/mtgish.merged.json]
 
 build_semantics.py / build_fingerprints.py then take --mtgish data/mtgish.merged.json.
@@ -60,7 +60,7 @@ def _sha256(path: Path) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--base", default="C:/simmander/simmander/mtgish/data/cards.json")
+    ap.add_argument("--base", default=str(Path(__file__).resolve().parents[2] / "simmander" / "mtgish" / "data" / "cards.json"))
     ap.add_argument("--upstream-commit", required=True, help="i5jb/mtgish commit sha")
     ap.add_argument("--upstream-file", help="local copy of data/mtgish.lines.json at that commit")
     ap.add_argument("--out", default="data/mtgish.merged.json")

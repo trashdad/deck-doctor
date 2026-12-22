@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Run every Deck Doctor test suite and print one line per suite.
+#
+#   DATABASE_URL=postgresql://deckdoctor@127.0.0.1:55433/deckdoctor_main_test tools/test_all.sh
+#   ... tools/test_all.sh --live        # also the browser tests against a real backend on :8001
+#   ... tools/test_all.sh --no-browser  # Python suites + typecheck only
+#
+# DATABASE_URL must name a *_test database (backend/tests/conftest.py refuses anything else).
+# Give every checkout/worktree its OWN test database: the backend tests rename the combo
+# tables aside and back, so two runs sharing one database fail each other at random.
+# Clone one with:  docker exec simmander-dev-pg psql -U postgres \
+#                    -c "CREATE DATABASE <name>_test TEMPLATE deckdoctor_test OWNER deckdoctor"
+#
+# Full logs are kept only for suites that fail (paths printed at the end). Exit 1 if any failed.
+set -u
+cd "$(dirname "$0")/.."
+ROOT=$PWD
+PY=${PY:-$ROOT/.venv/bin/python}
+LIVE=0; BROWSER=1
+for a in "$@"; do
+  case $a in
+    --live) LIVE=1 ;;
+    --no-browser) BROWSER=0 ;;
+    *) echo "unknown option $a" >&2; exit 2 ;;
+  esac
+done
+: "${DATABASE_URL:?set DATABASE_URL to a *_test database (see the header of this script)}"
+export DATABASE_URL
+[ -x "$PY" ] || { echo "no Python at $PY: python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt -r scoring/requirements.txt -r tools/scrape_decklists/requirements.txt pytest" >&2; exit 2; }
+
+FAILED=()
+run() {  # run <name> <dir> <command...>
+  local name=$1 dir=$2; shift 2
+  local log; log=$(mktemp "${TMPDIR:-/tmp}/deckdoctor-test-${name// /_}.XXXX.log")
+  local status=PASS
+  (cd "$dir" && "$@") >"$log" 2>&1 || status=FAIL
+  local summary; summary=$(grep -aE "[0-9]+ (passed|failed)|error" "$log" | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g; s/^ +//' | tail -1)
+  printf '%-18s %s  %s\n' "$name" "$status" "${summary:-$( [ $status = PASS ] && echo ok || echo "(see log)")}"
+  if [ $status = FAIL ]; then FAILED+=("$name: $log"); else rm -f "$log"; fi
+}
+
+PYT=(-m pytest -q -p no:cacheprovider)
+run backend          backend                       "$PY" "${PYT[@]}"
+run scoring          scoring                       "$PY" "${PYT[@]}"
+run card_update      .                             "$PY" "${PYT[@]}" tools/card_update/tests
+run scrape_decklists .                             "$PY" "${PYT[@]}" tools/scrape_decklists/tests
+run typecheck        frontend                      npx tsc --noEmit
+
+if [ $BROWSER = 1 ]; then
+  run browser-mocked . npx playwright test --reporter=line \
+    --project=ui-kit-desktop --project=ui-kit-laptop --project=ui-kit-mobile \
+    --project=live-mock-desktop --project=live-mock-mobile
+fi
+
+if [ $LIVE = 1 ]; then
+  API_PID=""
+  if ! curl -sf localhost:8001/health >/dev/null; then
+    (cd backend && exec "$PY" -m uvicorn app.main:app --port 8001) >/dev/null 2>&1 &
+    API_PID=$!
+    for _ in $(seq 1 90); do curl -sf localhost:8001/health >/dev/null && break; sleep 2; done
+  fi
+  run browser-live . npx playwright test --reporter=line \
+    --project=chromium --project=live-real-desktop \
+    --project=live-real-tabs-desktop --project=live-real-tabs-mobile
+  [ -n "$API_PID" ] && kill "$API_PID" 2>/dev/null
+fi
+
+if [ ${#FAILED[@]} -gt 0 ]; then
+  echo; echo "Failed suites (full logs):"; printf '  %s\n' "${FAILED[@]}"; exit 1
+fi
+echo; echo "All suites passed."

@@ -32,7 +32,7 @@ DATABASE_URL = os.environ.get(
 # The SAME secret + algorithm the tracker signs its JWTs with (tracker
 # backend/config.ini [auth]). In prod this is set from the tracker's secret via
 # the systemd unit; the dev default only validates locally-minted test tokens.
-SIMMANDER_JWT_SECRET = os.environ.get("SIMMANDER_JWT_SECRET", "dev-insecure-deckdoctor-secret")
+SIMMANDER_JWT_SECRET = os.environ.get("SIMMANDER_JWT_SECRET", "dev-insecure-deckdoctor-secret-local-dev-only")
 SIMMANDER_JWT_ALG = os.environ.get("SIMMANDER_JWT_ALG", "HS256")
 
 # --- Offline build artifacts (SQLite) --------------------------------------

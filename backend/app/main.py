@@ -92,7 +92,7 @@ def admin_reload() -> dict:
     The offline pipeline (scrape → load_corpus → build_relationships →
     build_cooccurrence → import_spellbook) rewrites the sqlite stores; calling this
     drops the cached singleton so the next request rebuilds it. This is how newly
-    scraped decks become visible to live recommendations — see tools/refresh_loop.py.
+    scraped decks become visible to live recommendations — see deploy/refresh_corpus.sh.
     """
     get_store.cache_clear()
     db.reset_pool()       # reconnect so a fresh load_to_postgres run is picked up

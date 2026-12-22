@@ -22,8 +22,8 @@ Bounded-scale design
 
 Usage:
     python scoring/build_relationships.py --db data/scores.sqlite \\
-        --catalog C:/simmander/simmander/data/combo_catalog.json \\
-        --catalog C:/simmander/simmander/data/known_combos.json
+        --catalog ../simmander/data/combo_catalog.json \\
+        --catalog ../simmander/data/known_combos.json
 """
 
 from __future__ import annotations
