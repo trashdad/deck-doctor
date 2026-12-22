@@ -54,13 +54,16 @@ INDEXES = [
     # card_cooccurrence, one per side. Key (side, lift) serves the per-card top K
     # (Store.cooccurrence_neighbors: WHERE a = %s ORDER BY lift DESC LIMIT k, a backward
     # scan with no sort) and the deck aggregate (Store.cooccurrence_totals: WHERE
-    # a = ANY(..) AND lift > 1); INCLUDE the other side makes the aggregate an index-only
-    # scan once VACUUM has set the visibility map (VACUUM_TABLES). Chosen from the plans
-    # on a 2.73M-pair table (plan F6, 2026-12-22): with single-column (a) and (b) the
-    # b side read ~45k scattered heap blocks (aggregate 123-133 ms median for a 99-card
-    # deck, top-K path 312-372 ms); with these, no heap reads (aggregate 68-75 ms, top-K
-    # 56-57 ms). They cost ~295 MB each on that table, against ~20 MB for (a) or (b).
-    "CREATE INDEX IF NOT EXISTS idx_cooc_a_lift ON card_cooccurrence(a, lift) INCLUDE (b)",
+    # a = ANY(..) AND lift > 1). Chosen from the plans on a 2.73M-pair table (plan F6,
+    # 2026-12-22): with single-column (a) and (b) the b side read ~45k scattered heap
+    # blocks (aggregate 123-133 ms median for a 99-card deck, top-K path 312-372 ms).
+    # The b side INCLUDEs a, so its half of the aggregate is an index-only scan once
+    # VACUUM has set the visibility map (VACUUM_TABLES). The a side does not INCLUDE b:
+    # the heap is loaded in (a, b) order, so its rows sit together. Measured on that
+    # table, 20 real 99-card decks (review D): with INCLUDE (b) 63.8 / 58.5 ms median,
+    # without 64.2 / 62.1 ms (two rounds), worst 77-79 vs 82-92 ms; the index is
+    # 177 MB without against 295 MB with. (b, lift) INCLUDE (a) is 295 MB.
+    "CREATE INDEX IF NOT EXISTS idx_cooc_a_lift ON card_cooccurrence(a, lift)",
     "CREATE INDEX IF NOT EXISTS idx_cooc_b_lift ON card_cooccurrence(b, lift) INCLUDE (a)",
     "CREATE INDEX IF NOT EXISTS idx_edhrec_cmd ON edhrec_metrics(commander)",
     "CREATE INDEX IF NOT EXISTS idx_corpus_decks_cmd ON corpus_decks(commander)",
@@ -118,6 +121,11 @@ def load_table(scur, pcur, store: str, table: str) -> int:
 # which need the visibility map that only VACUUM sets on freshly loaded rows.
 VACUUM_TABLES = frozenset({"card_cooccurrence"})
 
+# Indexes an older loader made, dropped once their replacement exists. A full reload
+# drops them with the table; a partial one (a --data dir without that store) would
+# otherwise keep both the old and the new index on the table it did not reload.
+RETIRED_INDEXES = {"idx_cooc_a": "idx_cooc_a_lift", "idx_cooc_b": "idx_cooc_b_lift"}
+
 # `ON table (col [DESC], ...) [INCLUDE (col, ...)]`
 _INDEX_TARGET = re.compile(r"\bON\s+(\w+)\s*\(([^)]*)\)(?:\s*INCLUDE\s*\(([^)]*)\))?",
                            re.IGNORECASE)
@@ -158,6 +166,32 @@ def create_indexes(pconn, indexes=INDEXES) -> list[str]:
                 failed.append(stmt)
     pconn.commit()
     return failed
+
+
+def drop_retired_indexes(pconn) -> list[str]:
+    """Drop each RETIRED_INDEXES entry whose replacement exists in the current schema;
+    returns the names dropped. An old table without the replacement keeps its index."""
+    dropped = []
+    with pconn.cursor() as cur:
+        cur.execute("SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()")
+        have = {r[0] for r in cur.fetchall()}
+        for old, new in RETIRED_INDEXES.items():
+            if old in have and new in have:
+                cur.execute(f'DROP INDEX "{old}"')
+                dropped.append(old)
+    pconn.commit()
+    return dropped
+
+
+def tables_to_analyze(pconn, loaded: list[str]) -> list[str]:
+    """The reloaded tables, plus each VACUUM_TABLES table that exists but was not
+    reloaded: create_indexes may just have given it new index-only indexes, which need
+    its visibility map set."""
+    with pconn.cursor() as cur:
+        cur.execute("SELECT table_name FROM information_schema.tables "
+                    "WHERE table_schema = current_schema()")
+        present = {r[0] for r in cur.fetchall()}
+    return list(loaded) + sorted(t for t in VACUUM_TABLES if t in present and t not in loaded)
 
 
 def analyze_tables(pconn, tables: list[str]) -> None:
@@ -223,7 +257,9 @@ def main() -> int:
 
     pcur.close()
     failed = create_indexes(pconn)
-    analyze_tables(pconn, loaded)
+    for old in drop_retired_indexes(pconn):
+        print(f"[index] dropped {old}, replaced by {RETIRED_INDEXES[old]}")
+    analyze_tables(pconn, tables_to_analyze(pconn, loaded))
     target = _safe_target(pconn)
     pconn.close()
     print(f"loaded {grand:,} rows into Postgres ({target})")

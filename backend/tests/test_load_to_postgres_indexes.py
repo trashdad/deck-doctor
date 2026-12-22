@@ -129,10 +129,49 @@ def test_cooccurrence_indexes_make_the_store_reads_index_only(conn, monkeypatch)
             return "\n".join(r[0] for r in cur.fetchall())
 
     totals = plan(*seen[0])
-    assert "Index Only Scan using idx_cooc_a_lift" in totals, totals
+    # The a side reads the heap, which is loaded in (a, b) order (no INCLUDE: review D).
+    assert "Index Scan using idx_cooc_a_lift" in totals, totals
     assert "Index Only Scan using idx_cooc_b_lift" in totals, totals
-    assert totals.count("Heap Fetches: 0") == 2, totals
-    top_k = plan(*seen[1])
-    assert "Index Scan Backward using idx_cooc_a_lift" in top_k, top_k
-    assert "Sort" not in top_k, top_k
+    assert totals.count("Heap Fetches: 0") == 1, totals
+    for sql_params, index in ((seen[1], "idx_cooc_a_lift"), (seen[2], "idx_cooc_b_lift")):
+        top_k = plan(*sql_params)
+        assert f"Index Scan Backward using {index}" in top_k, top_k
+        assert "Sort" not in top_k, top_k
     conn.rollback()
+
+
+def test_a_partial_reload_retires_the_old_cooccurrence_indexes_and_vacuums(conn):
+    """Review D: a run whose --data dir has no scores.sqlite does not reload
+    card_cooccurrence, but create_indexes still gives it the new indexes. The old
+    single-column ones go, and the table is VACUUMed for its index-only scans."""
+    lp = _loader()
+    with conn.cursor() as cur:
+        cur.execute("CREATE TABLE card_cooccurrence (a TEXT, b TEXT, co_count BIGINT, "
+                    "lift DOUBLE PRECISION, jaccard DOUBLE PRECISION, support BIGINT)")
+        cur.execute("CREATE INDEX idx_cooc_a ON card_cooccurrence(a)")
+        cur.execute("CREATE INDEX idx_cooc_b ON card_cooccurrence(b)")
+    conn.commit()
+    assert lp.create_indexes(conn) == []
+    assert lp.drop_retired_indexes(conn) == ["idx_cooc_a", "idx_cooc_b"]
+    have = _indexes(conn)
+    assert {"idx_cooc_a_lift", "idx_cooc_b_lift"} <= have
+    assert {"idx_cooc_a", "idx_cooc_b"}.isdisjoint(have)
+    assert lp.drop_retired_indexes(conn) == []
+    tables = lp.tables_to_analyze(conn, ["corpus_decks"])
+    assert tables == ["corpus_decks", "card_cooccurrence"]
+    lp.analyze_tables(conn, tables)
+    with conn.cursor() as cur:
+        cur.execute("SELECT last_vacuum IS NOT NULL FROM pg_stat_user_tables "
+                    "WHERE schemaname = %s AND relname = 'card_cooccurrence'", (SCHEMA,))
+        assert cur.fetchone()[0] is True
+
+
+def test_an_old_index_stays_when_its_replacement_could_not_be_made(conn):
+    lp = _loader()
+    with conn.cursor() as cur:                 # an old schema: no lift column
+        cur.execute("CREATE TABLE card_cooccurrence (a TEXT, b TEXT)")
+        cur.execute("CREATE INDEX idx_cooc_a ON card_cooccurrence(a)")
+    conn.commit()
+    assert lp.create_indexes(conn) == []       # idx_cooc_*_lift skipped: lift absent
+    assert lp.drop_retired_indexes(conn) == []
+    assert "idx_cooc_a" in _indexes(conn)
