@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { postDeckCombos } from "@/lib/api";
+import { commandZoneKey, postDeckCombos } from "@/lib/api";
 import { useDeck } from "@/store/deck";
 import { useRelationshipStore } from "@/store/relationship";
 import { CardTile } from "./CardTile";
@@ -55,7 +55,7 @@ export function DeckCombosPanel({
 
   const deckSig = entries.map((e) => e.id).sort().join(",");
   const { data, isFetching, isError } = useQuery({
-    queryKey: ["deck-combos", commander?.id ?? null, deckSig],
+    queryKey: ["deck-combos", commander?.id ?? null, commandZoneKey(entries), deckSig],
     queryFn: () => postDeckCombos(entries, commander?.id ?? null),
     enabled: isOpen && entries.length > 0,
     staleTime: 30_000,

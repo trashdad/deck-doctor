@@ -162,16 +162,22 @@ export function analyzeDeck(
 }
 
 /**
- * React Query key for analyzeDeck. The command zone is part of it: promoting a partner
- * already in the 99 changes only that card's zone, and a must-be-commander combo then
- * counts toward the bracket floor (review C).
+ * The command zone's card ids, for React Query keys. Every request that sends the deck's
+ * zones needs it in its key: promoting a partner already in the 99 changes only that
+ * card's zone, so the ids, the quantities and commander_id all stay the same while the
+ * colors, the EDHREC pages read and the must-be-commander combos change.
  */
+export function commandZoneKey(cards: DeckEntry[]): string {
+  return cards.filter((e) => e.zone === "Commanders").map((e) => e.id).sort().join(",");
+}
+
+/** React Query key for analyzeDeck. */
 export function analyzeQueryKey(cards: DeckEntry[], commander_id: string | null) {
   return [
     "analyze",
     cards.map((e) => `${e.id}:${e.quantity}`).sort().join(","),
     commander_id,
-    cards.filter((e) => e.zone === "Commanders").map((e) => e.id).sort().join(","),
+    commandZoneKey(cards),
   ] as const;
 }
 
@@ -193,7 +199,7 @@ export function useDiagnosis(entries: DeckEntry[], commanderId: string | null) {
     .sort()
     .join(",");
   return useQuery({
-    queryKey: ["diagnose", commanderId, sig],
+    queryKey: ["diagnose", commanderId, commandZoneKey(entries), sig],
     queryFn: () => diagnoseDeck(entries, commanderId),
     enabled: entries.length > 0,
     staleTime: 30_000,

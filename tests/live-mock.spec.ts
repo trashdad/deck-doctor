@@ -117,6 +117,15 @@ async function hoverCenter(page: Page, n: number) {
   return b;
 }
 
+/** Pick `label` from the context menu of a card in the deck, by keyboard. */
+async function menuPick(page: Page, cardId: string, label: string) {
+  const card = page.locator(`[data-card-id="${cardId}"][data-context="deck"]`).first();
+  await card.scrollIntoViewIfNeeded();
+  await card.focus();
+  await page.keyboard.press("Shift+F10");
+  await page.locator(`${MENU} [role^="menuitem"]`, { hasText: label }).click();
+}
+
 /** The board column (EngineBoard root): everything between the search panel and the rail. */
 const boardBox = async (page: Page) =>
   (await page.locator('[data-testid="commander-strip"]').locator("..").boundingBox())!;
@@ -1318,35 +1327,6 @@ test.describe("Bracket floor (mocked /deck/analyze)", () => {
     }
   });
 
-  // Promoting a partner already in the 99 changes only its zone: the deck's ids and
-  // quantities stay the same, so the analysis must be keyed by the command zone too.
-  for (const workbench of [false, true]) {
-    test(`BF9 promoting a partner from the 99 fetches a new floor (${workbench ? "workbench" : "classic"})`, async ({ page, isMobile }) => {
-      test.skip(Boolean(isMobile), "keyboard/menu path");
-      const [thrasios, dargo] = FX.partnerPair;
-      const zones: string[][] = [];
-      const before = async (p: Page) => {
-        await p.route(`**${API_PREFIX}/deck/analyze**`, (route) => {
-          const body = route.request().postDataJSON() as { cards: { id: string; zone: string }[] };
-          const zone = body.cards.filter((c) => c.zone === "Commanders").map((c) => c.id);
-          zones.push(zone);
-          const r = (zone.includes(dargo.id) ? analyzeFloorResponse : analyzeNoFlagsResponse)(SEEDED_COUNT);
-          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(r) });
-        });
-      };
-      await gotoDeck(page, { workbench, state: partnerDeckState(), before });
-      const shown = page.locator(workbench ? '[data-testid="bracket-vital"]' : '[data-testid="stats-sidebar"]');
-      await expect(shown).toContainText("≥ Bracket 1");
-      const card = page.locator(`[data-card-id="${dargo.id}"][data-context="deck"]`).first();
-      await card.scrollIntoViewIfNeeded();
-      await card.focus();
-      await page.keyboard.press("Shift+F10");
-      await page.locator(`${MENU} [role^="menuitem"]`, { hasText: "Add as partner" }).click();
-      await expect(shown).toContainText("≥ Bracket 4");
-      expect(zones.at(-1)!.sort()).toEqual([thrasios.id, dargo.id].sort());
-    });
-  }
-
   test("BF5 a Game Changer in the Find grid carries the GC badge", async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), "desktop Find grid");
     await gotoDeck(page);
@@ -1359,6 +1339,79 @@ test.describe("Bracket floor (mocked /deck/analyze)", () => {
     await expect(page.locator(`${FIND} [data-card-id="${flagged[0].id}"] .dd-badge-gc`)).toHaveText("GC");
     await expect(page.locator(`${FIND} [data-card-id="${plain.id}"] .dd-badge-gc`)).toHaveCount(0);
   });
+});
+
+// ---------------------------------------------------------------- The command zone in query keys
+// Promoting a partner already in the 99 changes only its zone: the deck's ids and quantities
+// stay the same. Every answer that depends on the command zone must be asked for again.
+test.describe("Promoting a partner from the 99 asks the back end again", () => {
+  test.skip(({ isMobile }) => Boolean(isMobile), "keyboard/menu path");
+  const [thrasios, dargo] = FX.partnerPair;
+  const rail = (tab: string) => (page: Page) => page.locator(`[data-testid="rail-tabs"] [data-tab="${tab}"]`).click();
+  const panel = (testid: string) => (page: Page) => page.locator(`[data-testid="${testid}"]`).click();
+  const upgradeSolRing = async (page: Page) => {
+    const solRing = FX.deck.find((c) => c.name === "Sol Ring")!;
+    await menuPick(page, solRing.id, "Swap for a better card");
+  };
+  const cases: { what: string; path: string; workbench?: boolean; open?: (page: Page) => Promise<unknown> }[] = [
+    { what: "bracket floor (classic)", path: "/deck/analyze" },
+    { what: "bracket floor (workbench)", path: "/deck/analyze", workbench: true },
+    { what: "diagnosis", path: "/deck/diagnose" },
+    { what: "Suggest tab", path: "/deck/recommend", workbench: true },
+    { what: "Cuts tab", path: "/deck/cuts", workbench: true, open: rail("cuts") },
+    { what: "Tune-up tab", path: "/deck/upgrade-sweep", workbench: true, open: rail("tuneup") },
+    { what: "Combos tab", path: "/deck/combos", workbench: true, open: rail("combos") },
+    { what: "Pivot tab", path: "/deck/pivot", workbench: true, open: rail("pivot") },
+    { what: "Suggestions panel", path: "/deck/recommend", open: panel("open-suggestions") },
+    { what: "Combos panel", path: "/deck/combos", open: panel("open-combos") },
+    { what: "Tune-up panel", path: "/deck/upgrade-sweep", open: panel("open-sweep") },
+    { what: "synergy graph", path: "/deck/graph", open: panel("open-graph") },
+    { what: "card upgrade panel", path: "/deck/card-upgrade", open: upgradeSolRing },
+  ];
+  for (const c of cases) {
+    test(`QK ${c.what}: ${c.path}`, async ({ page }) => {
+      const zones: string[][] = [];
+      page.on("request", (r) => {
+        if (new URL(r.url()).pathname !== `${API_PREFIX}${c.path}` || r.method() !== "POST") return;
+        const body = r.postDataJSON() as { cards: { id: string; zone: string }[] };
+        zones.push(body.cards.filter((e) => e.zone === "Commanders").map((e) => e.id).sort());
+      });
+      const answer = (path: string, body: unknown) => (p: Page) =>
+        p.route(`**${API_PREFIX}${path}**`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }));
+      await gotoDeck(page, {
+        workbench: c.workbench,
+        state: partnerDeckState(),
+        before: async (p) => {
+          await answer("/deck/graph", { nodes: [], edges: [] })(p);
+          await answer("/deck/card-upgrade", { target: null, options: [] })(p);
+        },
+      });
+      await c.open?.(page);
+      await expect.poll(() => zones.at(-1)).toEqual([thrasios.id]);
+      if (c.open && !c.workbench) await page.keyboard.press("Escape");
+      await menuPick(page, dargo.id, "Add as partner");
+      if (c.open && !c.workbench) await c.open(page);
+      await expect.poll(() => zones.at(-1), { timeout: 5000 }).toEqual([thrasios.id, dargo.id].sort());
+    });
+  }
+
+  for (const workbench of [false, true]) {
+    test(`BF9 the new floor is shown (${workbench ? "workbench" : "classic"})`, async ({ page }) => {
+      const before = async (p: Page) => {
+        await p.route(`**${API_PREFIX}/deck/analyze**`, (route) => {
+          const body = route.request().postDataJSON() as { cards: { id: string; zone: string }[] };
+          const led = body.cards.some((e) => e.zone === "Commanders" && e.id === dargo.id);
+          const r = (led ? analyzeFloorResponse : analyzeNoFlagsResponse)(SEEDED_COUNT);
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(r) });
+        });
+      };
+      await gotoDeck(page, { workbench, state: partnerDeckState(), before });
+      const shown = page.locator(workbench ? '[data-testid="bracket-vital"]' : '[data-testid="stats-sidebar"]');
+      await expect(shown).toContainText("≥ Bracket 1");
+      await menuPick(page, dargo.id, "Add as partner");
+      await expect(shown).toContainText("≥ Bracket 4");
+    });
+  }
 });
 
 // ---------------------------------------------------------------- Who may lead (one rule)

@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { recommendCards } from "@/lib/api";
+import { commandZoneKey, recommendCards } from "@/lib/api";
 import { useDeck } from "@/store/deck";
 import { useRelationshipStore } from "@/store/relationship";
 import type { Card, DeckEntry, Reason, Suggestion } from "@/lib/types";
@@ -78,7 +78,7 @@ export function SuggestionsPanel({
     .join(",");
 
   const { data, isFetching, error } = useQuery({
-    queryKey: ["suggest", commander?.id, deckSig],
+    queryKey: ["suggest", commander?.id, commandZoneKey(entries), deckSig],
     queryFn: () =>
       recommendCards(entries, commander!.id, { limit: 24, explain: true }),
     enabled: isOpen && commander != null,

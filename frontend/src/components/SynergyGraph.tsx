@@ -11,7 +11,7 @@ import {
   type Simulation,
   type SimulationNodeDatum,
 } from "d3-force";
-import { getCard, postDeckGraph } from "@/lib/api";
+import { commandZoneKey, getCard, postDeckGraph } from "@/lib/api";
 import { useRelationshipStore } from "@/store/relationship";
 import type { Card, DeckEntry, GraphEdge, GraphNode } from "@/lib/types";
 
@@ -61,7 +61,7 @@ export function SynergyGraph({
 
   const deckSig = entries.map((e) => e.id).sort().join(",");
   const { data } = useQuery({
-    queryKey: ["deck-graph", commander?.id ?? null, deckSig],
+    queryKey: ["deck-graph", commander?.id ?? null, commandZoneKey(entries), deckSig],
     queryFn: () => postDeckGraph(entries, commander?.id ?? null),
     enabled: isOpen && entries.length > 0,
     staleTime: 30_000,

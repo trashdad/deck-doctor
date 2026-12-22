@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { upgradeSweep } from "@/lib/api";
+import { commandZoneKey, upgradeSweep } from "@/lib/api";
 import { useDeck } from "@/store/deck";
 import { useSweepStore } from "@/store/sweep";
 import { useRelationshipStore } from "@/store/relationship";
@@ -35,7 +35,7 @@ export function UpgradeSweepPanel() {
   const deckSig = entries.map((e) => e.id).sort().join(",");
 
   const { data, isFetching, error } = useQuery({
-    queryKey: ["sweep", commanderId, deckSig, efficiency, favorSynergy],
+    queryKey: ["sweep", commanderId, commandZoneKey(entries), deckSig, efficiency, favorSynergy],
     queryFn: () =>
       upgradeSweep(entries, commanderId!, { efficiency, favorSynergy, weak: 16 }),
     enabled: isOpen && commanderId != null,

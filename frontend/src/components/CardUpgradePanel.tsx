@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { findCardUpgrades } from "@/lib/api";
+import { commandZoneKey, findCardUpgrades } from "@/lib/api";
 import { useDeck } from "@/store/deck";
 import { useUpgradeStore } from "@/store/upgrade";
 import { useRelationshipStore } from "@/store/relationship";
@@ -71,6 +71,7 @@ export function CardUpgradePanel() {
       "upgrade",
       target?.id,
       commanderId,
+      commandZoneKey(entries),
       efficiency,
       favorSynergy,
       favorFlexibility,

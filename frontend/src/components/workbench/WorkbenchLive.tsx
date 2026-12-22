@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { analyzeDeck, analyzeQueryKey, postDeckCombos, recommendCards, upgradeSweep } from "@/lib/api";
+import { analyzeDeck, analyzeQueryKey, commandZoneKey, postDeckCombos, recommendCards, upgradeSweep } from "@/lib/api";
 import { suggestionSections } from "@/lib/suggestSections";
 import { bracketView } from "@/lib/bracket";
 import { clampCutTarget, postCutsTo100 } from "@/lib/cuts";
@@ -137,6 +137,7 @@ export function WorkbenchLive({ children }: { children?: ReactNode }) {
   const cutTarget =
     cutTargetOverride && cutTargetOverride.at === count ? cutTargetOverride.n : clampCutTarget(overByLocal || 1);
   const sig = entries.map((e) => `${e.id}:${e.quantity}`).sort().join(",");
+  const zoneKey = commandZoneKey(entries);
 
   const ledger: LedgerEntry[] = useMemo(() => {
     const have: Record<string, number> = {};
@@ -169,7 +170,7 @@ export function WorkbenchLive({ children }: { children?: ReactNode }) {
   const bracket = analysis.data ? bracketView(analysis.data) : null;
 
   const suggest = useQuery({
-    queryKey: ["suggest", commanderId, sig],
+    queryKey: ["suggest", commanderId, zoneKey, sig],
     queryFn: () => recommendCards(entries, commanderId!, { limit: 24, explain: true }),
     enabled: commanderId != null,
     staleTime: 30_000,
@@ -182,7 +183,7 @@ export function WorkbenchLive({ children }: { children?: ReactNode }) {
 
   const quotaSig = JSON.stringify(quotas);
   const cuts = useQuery({
-    queryKey: ["cuts-to-100", commanderId, sig, cutTarget, quotaSig],
+    queryKey: ["cuts-to-100", commanderId, zoneKey, sig, cutTarget, quotaSig],
     queryFn: () => postCutsTo100(entries, commanderId!, cutTarget, { template: quotas }),
     enabled: commanderId != null && count > 100,
     staleTime: 30_000,
@@ -198,7 +199,7 @@ export function WorkbenchLive({ children }: { children?: ReactNode }) {
   // Same endpoint/key shape as DeckCombosPanel; only fetched while the Combos tab is showing.
   const railTab = useUI((s) => s.railTab);
   const combos = useQuery({
-    queryKey: ["deck-combos", commanderId, entries.map((e) => e.id).sort().join(",")],
+    queryKey: ["deck-combos", commanderId, zoneKey, entries.map((e) => e.id).sort().join(",")],
     queryFn: () => postDeckCombos(entries, commanderId),
     enabled: railTab === "combos" && entries.length > 0,
     staleTime: 30_000,
@@ -209,7 +210,7 @@ export function WorkbenchLive({ children }: { children?: ReactNode }) {
   const sweepEfficiency = useSweepStore((s) => s.efficiency);
   const sweepSynergy = useSweepStore((s) => s.favorSynergy);
   const sweep = useQuery({
-    queryKey: ["sweep", commanderId, sig, sweepEfficiency, sweepSynergy],
+    queryKey: ["sweep", commanderId, zoneKey, sig, sweepEfficiency, sweepSynergy],
     queryFn: () => upgradeSweep(entries, commanderId!, { efficiency: sweepEfficiency, favorSynergy: sweepSynergy, weak: 16 }),
     enabled: railTab === "tuneup" && commanderId != null,
     staleTime: 30_000,
@@ -219,7 +220,7 @@ export function WorkbenchLive({ children }: { children?: ReactNode }) {
     : undefined;
 
   const pivot = useQuery({
-    queryKey: ["pivot", commanderId, sig, pivotIncludeAll],
+    queryKey: ["pivot", commanderId, zoneKey, sig, pivotIncludeAll],
     queryFn: () => findCommanderPivots(entries, commanderId, { includeAll: pivotIncludeAll, limit: 10 }),
     enabled: railTab === "pivot" && commanderId != null,
     staleTime: 30_000,
