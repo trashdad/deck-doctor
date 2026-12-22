@@ -164,21 +164,22 @@ def index(store) -> Index:
         return cached
     data = rules()
     cards = store._cards                                         # noqa: SLF001
+    fast = _ids(store, data["permanent_fast_mana"])
     if any("game_changer" in c for c in cards.values()):
         gc = frozenset(cid for cid, c in cards.items() if c.get("game_changer"))
         source = "card file"
+        fast &= gc       # Permanent Fast Mana is a kind of Game Changer: both must hold
     else:
         snap = data["game_changers_snapshot"]
         gc = _ids(store, snap["names"])
         source = f"list saved {snap['as_of']}"
-    fast = _ids(store, data["permanent_fast_mana"])
     pairs: dict[str, list] = {}
     for combo in store._spellbook:                               # noqa: SLF001
         if is_two_card(combo):
             a, b = sorted(set(combo["members"]))
             pairs.setdefault(a, []).append((b, combo))
             pairs.setdefault(b, []).append((a, combo))
-    built = Index(gc, fast & gc if gc else fast, source, pairs,
+    built = Index(gc, fast, source, pairs,
                   bool(getattr(store, "spellbook_templates_known", False)))
     store._bracket_index = built                                 # noqa: SLF001
     return built

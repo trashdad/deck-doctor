@@ -146,6 +146,17 @@ def test_card_file_flag_wins_over_the_snapshot():
     assert facts.game_changers == ("New Changer",) and facts.gc_source == "card file"
 
 
+def test_fast_mana_does_not_depend_on_an_unrelated_flag():
+    # With the card file's flags, Permanent Fast Mana is the named list AND flagged; an
+    # unrelated card's flag changes nothing. Without the flags, the named list alone.
+    for flagged in (set(), {"Other"}):
+        store = FakeStore(["Chrome Mox", "Other"], flagged=flagged)
+        assert not brackets.is_fast_mana(store, "Chrome Mox"), flagged
+    assert brackets.is_fast_mana(FakeStore(["Chrome Mox", "Other"], flagged={"Chrome Mox"}),
+                                 "Chrome Mox")
+    assert brackets.is_fast_mana(FakeStore(["Chrome Mox", "Other"]), "Chrome Mox")
+
+
 def test_unknown_templates_are_reported_not_assumed():
     store = FakeStore(GC_NAMES, combos=[ORACLE], templates_known=False)
     facts = brackets.deck_facts(store, ["Thassa's Oracle", "Demonic Consultation"])
