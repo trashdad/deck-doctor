@@ -114,7 +114,8 @@ export function DeckCombosPanel({
           )}
         </div>
 
-        <CombosFooter data={data ?? NO_COMBOS} className="border-t border-accent/30 px-4 py-2" />
+        {/* Counts only from a real answer: none while loading or after an error. */}
+        {data && <CombosFooter data={data} className="border-t border-accent/30 px-4 py-2" />}
       </div>
     </>
   );
