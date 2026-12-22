@@ -98,7 +98,7 @@ export function HowWeCalcModal({
               items={[
                 {
                   name: "Core for this commander",
-                  text: "Cards that decks of this commander play and yours does not, in the order of how many of those decks on EDHREC play them. Nothing else counts here. If EDHREC has no page for your commander, this list shows generic staples in your colors instead, and says so.",
+                  text: "Cards other than lands that decks of this commander play and yours does not, in the order of how many of those decks on EDHREC play them. Nothing else counts here. If EDHREC has no page for your commander, this list shows generic staples in your colors instead, and says so.",
                 },
                 {
                   name: "Fits your deck",
@@ -122,7 +122,7 @@ export function HowWeCalcModal({
           <Part title="When a combo moves a card up">
             <p>
               A card gets a bonus when it is the one card you are missing for a known combo, and the combo
-              names every card it needs. If the combo is only two cards, the bonus counts only
+              names every card it needs. A card that would complete any combo of only two cards gets the bonus only
               when your deck already fits Bracket 4 or higher. At most three cards per list hold their place
               through the bonus alone.
             </p>
@@ -163,7 +163,7 @@ export function HowWeCalcModal({
                 },
                 {
                   name: "Cuts",
-                  text: "Rates each card on three things: popularity, being played with your other cards, and texts that work together. The lowest come first, and the first line says where the card falls furthest below your deck's average. Your commander and the cards of a complete combo are never listed. The Cuts tab also looks at roles you have too much of and at crowded mana costs.",
+                  text: "Rates each card on three things: popularity, being played with your other cards, and texts that work together. The lowest come first, and the first line says where the card falls furthest below your deck's average. Your commander and the cards of a complete combo are never listed. The Cuts tab also looks at roles you have too much of and at crowded mana costs, and it can cut lands, which it rates only on how popular they are overall.",
                 },
                 {
                   name: "Fill in my lands",

@@ -1812,6 +1812,7 @@ test.describe("Suggestions: Core, Fits your deck, Lands", () => {
       "It is a floor", "extra turns", "mass land denial",               // the bracket floor
       "do not use the efficiency score", "do not check whether you have enough ramp",
       "several cards that do the same job",
+      "Cards other than lands", "would complete any combo of only two cards", "it can cut lands",
     ]) await expect(how, said).toContainText(said);
     for (const gone of [/sanity check/i, /eight versions/i, /covers a job/i, /four-way/i, /break ties/i, /isn.t calculating/i])
       await expect(how).not.toContainText(gone);

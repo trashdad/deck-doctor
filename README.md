@@ -53,7 +53,7 @@ that engine so the advice keeps getting smarter on its own.
 
 Think of the app as a **library with a card-recommendation librarian**.
 
-- The **library** is a set of databases: ~31,000 Magic cards, ~4,300 real human decklists, EDHREC's
+- The **library** is a set of databases: ~32,000 Magic cards, ~5,300 real human decklists, EDHREC's
   community statistics, and ~88,000 known card combos.
 - The **librarian** (the *scoring pipeline*) reads the whole library **once, offline**, and writes
   index cards: "card A goes well with card B (here's a number)", "these two cards are basically
@@ -75,7 +75,8 @@ Think of the app as a **library with a card-recommendation librarian**.
 
 > **Why no live AI?** A full table of "how good is every card with every other card" is
 > 31,000 × 31,000 ≈ **960 million** pairs. You can't compute that per click. So we pre-compute the
-> useful slices and store them in indexed SQLite tables that answer in O(1). The site stays
+> useful slices and store them in indexed tables, and a request reads only the rows about the
+> cards in your deck. The site stays
 > instant and cheap, and works without a GPU.
 
 ---
@@ -90,30 +91,30 @@ Everything is a one-way river from raw public data on the left to your screen on
 
   ┌───────────┐            ┌──────────────────┐     ┌──────────────┐     ┌───────────────────────┐       ┌─────────────────┐     ┌──────────────┐
   │  EDHREC    │──┐         │ scrape_decklists │     │ decks.sqlite │     │ build_relationships.py│       │ cards (IER,     │     │ FastAPI      │
-  │ (stats +   │  │         │   runner.py      │────▶│  5,263 decks │────▶│  → similarity,        │──┐    │   tags)         │     │  :8001       │
+  │ (stats +   │  │         │   runner.py      │────▶│  5,288 decks │────▶│  → similarity,        │──┐    │   tags)         │     │  :8001       │
   │  decklists)│  ├────────▶│ (per-host        │     │              │     │    synergy, engines   │  │    │ card_relation-  │     │              │
-  ├───────────┤  │ JSONL    │  throttled,      │     ├──────────────┤     ├───────────────────────┤  ├───▶│   ships 201,893 │────▶│ /deck/recom- │
+  ├───────────┤  │ JSONL    │  throttled,      │     ├──────────────┤     ├───────────────────────┤  ├───▶│   ships 201,948 │────▶│ /deck/recom- │
   │ Archidekt  │──┤ append-  │  resumable,      │     │ edhrec.sqlite│     │ build_cooccurrence.py │  │    │ card_cooccur-   │     │   mend       │     ┌──────────┐
-  │  (deck API)│  │ only     │  parallel        │────▶│ 354 cmdrs    │────▶│  → lift, jaccard,     │──┘    │   rence 97,598  │     │ /deck/combos │────▶│ Your     │
-  ├───────────┤  │          │  workers)        │     │ 94,970 rows  │     │    fused synergy      │       │ engines 35,028  │     │ /deck/complete│    │ browser  │
+  │  (deck API)│  │ only     │  parallel        │────▶│ 355 cmdrs    │────▶│  → lift, jaccard,     │──┘    │   rence 116,713 │     │ /deck/combos │────▶│ Your     │
+  ├───────────┤  │          │  workers)        │     │ 94,673 rows  │     │    fused synergy      │       │ engines 33,771  │     │ /deck/complete│    │ browser  │
   │  Moxfield  │──┘          └──────────────────┘     └──────────────┘     └───────────────────────┘       └─────────────────┘     │ /deck/graph  │     │ :3000    │
   └───────────┘                                                                                            ┌─────────────────┐     │ /deck/cuts   │     └──────────┘
   ┌───────────┐            ┌──────────────────┐     ┌──────────────┐                                       │ spellbook.sqlite│     │              │
-  │ Commander  │───────────▶│ import_spellbook │────▶│ 87,980 combos│──────────────────────────────────────▶│ (loaded into   │────▶│ Suggestions, │
+  │ Commander  │───────────▶│ import_spellbook │────▶│ 88,144 combos│──────────────────────────────────────▶│ (loaded into   │────▶│ Suggestions, │
   │ Spellbook  │  REST/JSON │  runner+load     │     │              │                                       │  memory)        │     │ Combos, Graph│
   └───────────┘            └──────────────────┘     └──────────────┘                                       └─────────────────┘     └──────────────┘
 
   └──────────────────────────── deploy/refresh_corpus.sh runs this whole river daily, then POSTs /admin/reload ────────────────────────────────┘
 ```
 
-The key databases (all gitignored, rebuilt from the pipelines; sizes as of this writing):
+The key databases (all gitignored, rebuilt from the pipelines; sizes on the dev box, 2026-12-22):
 
 | File | What's in it | Built by |
 |---|---|---|
 | `data/cards.json` | ~31k Magic cards (Scryfall fields) — *committed* | bundled |
-| `data/decks.sqlite` | 5,263 real human decklists (which cards appear together) | `scrape_decklists` |
-| `data/edhrec.sqlite` | EDHREC's per-commander card stats (354 commanders, 94,970 rows) — **historical; no longer collected** (see the compliance note at the top) | `scrape_decklists` (disabled) |
-| `data/spellbook.sqlite` | 87,980 curated two-to-six-card combos | `import_spellbook` |
+| `data/decks.sqlite` | 5,288 real human decklists (which cards appear together) | `scrape_decklists` |
+| `data/edhrec.sqlite` | EDHREC's per-commander card stats (355 commanders, 94,673 rows) — **historical; no longer collected** (see the compliance note at the top) | `scrape_decklists` (disabled) |
+| `data/spellbook.sqlite` | 88,144 curated two-to-six-card combos | `import_spellbook` |
 | `data/scores.sqlite` | the **query store**: per-card power, card↔card relationships, co-occurrence, engines | `scoring/build_*.py` |
 
 ---
@@ -134,7 +135,7 @@ replacement.
 
 ### Signal 2 — Co-occurrence lift: "do real decks actually run these together?"
 
-This is the empirical heart of the system. We scraped 5,263 real decks. For any two cards A and B
+This is the empirical heart of the system. We scraped 5,288 real decks. For any two cards A and B
 we ask: **do they appear together more often than random chance would predict?** That's the
 classic *market-basket "lift"* from association-rule mining:
 
@@ -292,7 +293,7 @@ reasons keep a fixed order.
 
 ## 5. Cold-start tiers
 
-~354 commanders have rich EDHREC data; ~2,000 legendary creatures don't. The engine degrades
+~355 commanders have rich EDHREC data; ~2,000 legendary creatures don't. The engine degrades
 gracefully through three tiers so **every legal commander gets useful advice**:
 
 ```
@@ -308,7 +309,7 @@ gracefully through three tiers so **every legal commander gets useful advice**:
 ```
 
 The active tier is returned with the response and shown as a badge (`EDHREC` / `CO-OCCURRENCE` /
-`STAPLES`) so you always know how strong the evidence behind your suggestions is.
+`STAPLES`; in the workbench a "Source:" line) so you always know how strong the evidence behind your suggestions is.
 
 ---
 
@@ -354,16 +355,20 @@ The mirror image of §4: instead of scoring outside cards *against* your deck, i
 already *in* your deck against the rest of it, and lists the **lowest contributors** first:
 
 ```
-   contribution(c) = w_edh·max(synergy(cmd,c), inclusion(cmd,c), staple popularity(c))
-                   + w_cooc·mean_lift(c, deck∖c) + w_struct·mean_syn(c, deck∖c)
+   contribution(c) = ( w_edh·max(synergy(cmd,c), inclusion(cmd,c), overall popularity(c))
+                     + w_cooc·mean_liftnorm(c, deck∖c) + w_struct·mean_syn(c, deck∖c) )
+                     / (w_edh + w_cooc + w_struct + w_engine)
 
-   cards that real decks rarely run alongside the rest of YOUR deck sink to the bottom.
-   (Lands, your commander, and any card that's part of a complete combo are protected from cuts.)
+   the two means are over the whole deck, but only c's 30 strongest partners can add to them.
+   Cards that real decks rarely run alongside the rest of YOUR deck sink to the bottom.
+   (Your commander and the cards of a complete combo are never listed. Lands are not in this
+   list; the Cuts tab, which also weighs roles and the mana curve, can cut them, and rates a
+   non-basic land on overall popularity alone.)
 ```
 
 Each cut says why it is weak **in this deck**: its reasons start with the one of the three terms on
 which it falls furthest below the average of the deck's nonland cards, and `reason` is that as a
-sentence, with how many of your other cards rate higher.
+sentence, with how many of your other nonland cards rate higher. Every copy counts.
 
 The first term takes the strongest of *synergy*, *inclusion* and overall popularity. Synergy alone scores format
 staples (*Sol Ring*, *Arcane Signet*) near zero because every deck plays them, which used to put
@@ -381,7 +386,7 @@ synergy — so side-grades are not offered.
 ## 7. Combos
 
 [Commander Spellbook](https://commanderspellbook.com) is the community's canonical database of
-proven combos. We scrape all **87,980** commander-legal combos (each: the cards it needs and what
+proven combos. We scrape all **88,144** commander-legal combos (each: the cards it needs and what
 it produces — "Infinite mana", "Win the game", etc.) into `spellbook.sqlite`.
 
 This powers the product's killer feature, the **Combos panel**, which classifies every combo
@@ -472,12 +477,12 @@ built.* This happens in **two distinct senses**, and the app handles both:
 
 The recommendation endpoints recompute **from scratch on every request** against your current deck.
 Add *Sol Ring*, and the very next suggestions/combos/graph call already accounts for it — there is
-no cache to invalidate, no model to retrain. This is the whole point of the O(1)-lookup design: the
+no cache to invalidate, no model to retrain. This is the whole point of the lookup design: the
 deck is an *input*, not part of the precomputed store.
 
 ```
    you add a card  ──▶  React deck state changes  ──▶  panels refetch (react-query)
-                   ──▶  engine re-blends the §4 formula over the new deck  ──▶  new advice, ~30 ms
+                   ──▶  engine re-blends the §4 formula over the new deck  ──▶  new advice, ~90 ms
 ```
 
 ### Sense 2 — the world builds new decks → the engine's *evidence base* grows
@@ -497,7 +502,7 @@ the server**:
                                                               │
    The backend keeps the query store in memory for speed.    ▼
    /admin/reload drops that in-memory copy so the next request rebuilds it from the
-   freshly-written sqlite — new decks are now live, with ZERO downtime.
+   freshly loaded Postgres tables — new decks are now live, with ZERO downtime.
 ```
 
 \* EDHREC, Archidekt and Moxfield are disabled for compliance (see the note at the top); the
@@ -552,16 +557,19 @@ colours — strong evidence it's modelling genuine synergy, not just popularity.
 ```
    frontend/   Next.js 14 (App Router, TypeScript) — card-art builder, zones, drag-drop,
                Suggestions / Combos / Doctor / Graph / Decks panels. zustand + react-query + Tailwind.
-   backend/    FastAPI (:8001 dev, :8002 prod) — every read is an O(1) lookup against the in-memory
-               Store, loaded once from Postgres (DATABASE_URL). No model inference at request time.
+   backend/    FastAPI (:8001 dev, :8002 prod) — reads go to the in-memory Store, loaded once
+               from Postgres (DATABASE_URL), and to indexed Postgres tables for the links between
+               cards. No model inference at request time.
    scoring/    Offline Python pipeline (stdlib-only) — IER, relationships, co-occurrence, eval harness.
    tools/      The scrapers, load_to_postgres.py (SQLite build artifacts → Postgres), backup_db.py.
    deploy/     deploy.sh / backup.sh / refresh_corpus.sh + systemd units (prod), Dockerfiles (alt).
    data/       cards.json (committed) + generated sqlite build artifacts (gitignored).
 ```
 
-The backend is built around a single in-memory `Store` (`backend/app/store.py`) loaded once at
-startup: cards, EDHREC stats, engines, co-occurrence neighbours, and the spellbook. Each engine —
+The backend is built around a single in-memory `Store` (`backend/app/store.py`) loaded once, on
+the first request: cards, EDHREC stats, overall popularity, engines, and the spellbook. The links between
+cards (co-occurrence and text pairs) are too many to hold and are read from Postgres for the cards of
+the deck in the request. Each engine —
 `suggest.py` (recommendations), `doctor.py` (completion/cuts), `graph.py` (synergy graph) — is a
 thin, pure function over that store.
 
@@ -620,9 +628,9 @@ DATABASE_URL=postgresql://deckdoctor@127.0.0.1:55433/<your>_test tools/test_all.
 DATABASE_URL=...                                                    tools/test_all.sh --live   # + browser tests on a real backend (:8001)
 ```
 
-As of 2026-12-22 everything passes with 0 failures and 0 warnings: backend 358, scoring 167,
-card_update 212, scrape_decklists 276, mocked browser 94, live browser 15. (The browser suites
-run each spec on desktop and mobile and skip the half that does not apply to that device.)
+Everything passes with 0 failures, and no failing test is accepted as known: fix it or delete it.
+(The browser suites run each spec on desktop and mobile and skip the half that does not apply to
+that device.)
 
 The backend tests read and **mutate** the database in `DATABASE_URL` (they truncate the userdecks
 tables and swap the combo tables aside), so `backend/tests/conftest.py` only runs them against a
