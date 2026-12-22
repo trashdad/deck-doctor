@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { Card, Suggestion, SuggestionResponse } from "@/lib/types";
+import type { SuggestionSection } from "@/lib/suggestSections";
 import { matchingZones } from "@/lib/functions";
 import { CardSurface } from "@/components/card/CardSurface";
 import { RailRow } from "./RailRow";
@@ -15,6 +16,8 @@ export interface SuggestTabProps {
   loading?: boolean;
   /** The /deck/recommend request failed (review F-09). */
   error?: boolean;
+  /** Core / Fits / Lands (plan F7); null or absent: an older back end, one list. */
+  sections?: SuggestionSection[] | null;
 }
 
 const TIER_COPY: Record<SuggestionResponse["tier"], string> = {
@@ -24,11 +27,30 @@ const TIER_COPY: Record<SuggestionResponse["tier"], string> = {
 };
 
 /** Suggest tab (§4.4): source line in words, filter row, rows with reasons as sentences. */
-export function SuggestTab({ commander, tier, suggestions, onAdd, loading, error }: SuggestTabProps) {
-  const [hideStaples, setHideStaples] = useState(true);
-  const rows = hideStaples
-    ? suggestions.filter((s) => !(s.reasons.length > 0 && s.reasons.every((r) => r.signal === "staple")))
-    : suggestions;
+export function SuggestTab({ commander, tier, suggestions, onAdd, loading, error, sections }: SuggestTabProps) {
+  // Off by default: with sections it hides the whole Core list, not only generic picks.
+  const [hideStaples, setHideStaples] = useState(false);
+  const isStaple = (s: Suggestion) => s.reasons.length > 0 && s.reasons.every((r) => r.signal === "staple");
+  const visible = (list: Suggestion[]) => (hideStaples ? list.filter((s) => !isStaple(s)) : list);
+  const shown = sections
+    ?.filter((sec) => !(hideStaples && sec.key === "core"))
+    .map((sec) => ({ ...sec, rows: visible(sec.rows) }))
+    .filter((sec) => sec.rows.length > 0);
+  const rows = shown ? shown.flatMap((sec) => sec.rows) : visible(suggestions);
+  const row = (s: Suggestion) => (
+    <RailRow
+      key={s.card.id}
+      card={s.card}
+      context="suggest"
+      surfaceId="rail-suggest"
+      role={s.card.wincon ? "Win Conditions" : matchingZones(s.card)[0]}
+      reasons={s.reasons}
+      commanderName={commander?.name ?? null}
+      primaryLabel="+"
+      primaryTitle="Add to deck"
+      onPrimary={() => onAdd(s.card)}
+    />
+  );
 
   if (!commander) {
     return (
@@ -74,22 +96,19 @@ export function SuggestTab({ commander, tier, suggestions, onAdd, loading, error
         </EmptyState>
       ) : (
         <CardSurface id="rail-suggest" orientation="column" label="Suggested cards" className="min-h-0 flex-1 overflow-y-auto">
-          <ul>
-            {rows.map((s) => (
-              <RailRow
-                key={s.card.id}
-                card={s.card}
-                context="suggest"
-                surfaceId="rail-suggest"
-                role={s.card.wincon ? "Win Conditions" : matchingZones(s.card)[0]}
-                reasons={s.reasons}
-                commanderName={commander.name}
-                primaryLabel="+"
-                primaryTitle="Add to deck"
-                onPrimary={() => onAdd(s.card)}
-              />
-            ))}
-          </ul>
+          {shown ? (
+            shown.map((sec) => (
+              <section key={sec.key} data-testid={`suggest-section-${sec.key}`} aria-label={sec.title}>
+                <h3 className="border-b border-edge px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
+                  {sec.title}
+                </h3>
+                {sec.note && <p className="px-3 pt-1 text-[11px] text-amber-300">{sec.note}</p>}
+                <ul>{sec.rows.map(row)}</ul>
+              </section>
+            ))
+          ) : (
+            <ul>{rows.map(row)}</ul>
+          )}
         </CardSurface>
       )}
     </section>

@@ -5,7 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { recommendCards } from "@/lib/api";
 import { useDeck } from "@/store/deck";
 import { useRelationshipStore } from "@/store/relationship";
-import type { Card, DeckEntry, Reason } from "@/lib/types";
+import type { Card, DeckEntry, Reason, Suggestion } from "@/lib/types";
+import { suggestionSections } from "@/lib/suggestSections";
 import { ReasonLine } from "./reason/ReasonLine";
 import { formatSignal } from "@/lib/formatSignal";
 
@@ -83,11 +84,77 @@ export function SuggestionsPanel({
     staleTime: 30_000,
   });
 
+  const row = (s: Suggestion) => {
+    const art = s.card.image_uris?.normal;
+    return (
+      <li
+        key={s.card.id}
+        data-testid="suggestion-row"
+        className="flex items-center gap-3 px-3 py-2 transition hover:bg-accent/[0.06] hover:shadow-neon"
+      >
+        <button
+          title="Explore relationships"
+          onClick={() => openExplorer(s.card, "synergy")}
+          className="h-14 w-10 shrink-0 overflow-hidden rounded border border-accent/30 bg-zinc-900"
+        >
+          {art ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={art}
+              alt={s.card.name}
+              loading="lazy"
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <span className="block px-0.5 pt-1 text-[7px] leading-tight text-zinc-400">
+              {s.card.name}
+            </span>
+          )}
+        </button>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <p className="truncate text-xs font-semibold text-zinc-200">
+              {s.card.name}
+            </p>
+            <span className="shrink-0 text-[10px] font-bold text-accent">
+              {s.score.toFixed(2)}
+            </span>
+          </div>
+          <div className="mt-0.5 h-1 w-full overflow-hidden rounded bg-panel2/60">
+            <div
+              className="h-full rounded bg-gradient-to-r from-cyan to-magenta"
+              style={{ width: `${Math.min(s.score * 100, 100)}%` }}
+            />
+          </div>
+          <ReasonLine
+            reasons={s.reasons}
+            commanderName={commander?.name ?? null}
+            context="suggest"
+            className="mt-1"
+          />
+        </div>
+
+        <button
+          title="Add to deck"
+          data-testid="suggestion-add"
+          onClick={() => add(s.card)}
+          className="shrink-0 rounded-full border border-cyan/60 px-2.5 py-1.5 text-sm
+                     font-bold text-cyan transition hover:bg-cyan/15 hover:shadow-neon"
+        >
+          ＋
+        </button>
+      </li>
+    );
+  };
+
   if (!isOpen) return null;
 
   const tier = data ? TIER_STYLE[data.tier] : null;
   // Hide anything added since the last fetch so the list reacts instantly.
   const visible = (data?.suggestions ?? []).filter((s) => !cards[s.card.id]);
+  const sections = suggestionSections(data, (id) => !!cards[id])?.filter((sec) => sec.rows.length > 0);
+  const count = sections ? sections.reduce((n, sec) => n + sec.rows.length, 0) : visible.length;
 
   return (
     <>
@@ -144,83 +211,31 @@ export function SuggestionsPanel({
             </p>
           )}
 
-          {commander && data && visible.length === 0 && !isFetching && (
+          {commander && data && count === 0 && !isFetching && (
             <p className="px-4 py-10 text-center text-xs text-zinc-500">
               No suggestions — try adding a few cards first.
             </p>
           )}
 
-          <ul className="divide-y divide-accent/10">
-            {visible.map((s) => {
-              const art = s.card.image_uris?.normal;
-              return (
-                <li
-                  key={s.card.id}
-                  data-testid="suggestion-row"
-                  className="flex items-center gap-3 px-3 py-2 transition hover:bg-accent/[0.06] hover:shadow-neon"
-                >
-                  <button
-                    title="Explore relationships"
-                    onClick={() => openExplorer(s.card, "synergy")}
-                    className="h-14 w-10 shrink-0 overflow-hidden rounded border border-accent/30 bg-zinc-900"
-                  >
-                    {art ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={art}
-                        alt={s.card.name}
-                        loading="lazy"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <span className="block px-0.5 pt-1 text-[7px] leading-tight text-zinc-400">
-                        {s.card.name}
-                      </span>
-                    )}
-                  </button>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <p className="truncate text-xs font-semibold text-zinc-200">
-                        {s.card.name}
-                      </p>
-                      <span className="shrink-0 text-[10px] font-bold text-accent">
-                        {s.score.toFixed(2)}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 h-1 w-full overflow-hidden rounded bg-panel2/60">
-                      <div
-                        className="h-full rounded bg-gradient-to-r from-cyan to-magenta"
-                        style={{ width: `${Math.min(s.score * 100, 100)}%` }}
-                      />
-                    </div>
-                    <ReasonLine
-                      reasons={s.reasons}
-                      commanderName={commander?.name ?? null}
-                      context="suggest"
-                      className="mt-1"
-                    />
-                  </div>
-
-                  <button
-                    title="Add to deck"
-                    data-testid="suggestion-add"
-                    onClick={() => add(s.card)}
-                    className="shrink-0 rounded-full border border-cyan/60 px-2.5 py-1.5 text-sm
-                               font-bold text-cyan transition hover:bg-cyan/15 hover:shadow-neon"
-                  >
-                    ＋
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          {sections ? (
+            sections.map((sec) => (
+              <section key={sec.key} data-testid={`suggestion-section-${sec.key}`}>
+                <p className="px-4 pb-1 pt-3 font-display text-[9px] uppercase tracking-wider text-accent">
+                  {sec.title}
+                </p>
+                {sec.note && <p className="px-4 pb-1 text-[10px] text-amber-300">{sec.note}</p>}
+                <ul className="divide-y divide-accent/10">{sec.rows.map(row)}</ul>
+              </section>
+            ))
+          ) : (
+            <ul className="divide-y divide-accent/10">{visible.map(row)}</ul>
+          )}
         </div>
 
         {/* Footer */}
         {data && (
           <div className="border-t border-accent/30 px-4 py-2 text-[10px] text-zinc-500">
-            {visible.length} suggestions · blended from EDHREC, deck co-occurrence,
+            {count} suggestions · blended from EDHREC, deck co-occurrence,
             structural synergy & combo completion
           </div>
         )}

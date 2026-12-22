@@ -15,6 +15,17 @@ card's strongest partner. The text-pair mean is still an accumulation over each
 member's top NEIGHBOR_K neighbors. Both sums are divided by |deck| at the end; missing
 pairs contribute 0.
 
+Two lists, each scored for its own job (plan F7), returned beside `suggestions` (above,
+unchanged for old clients):
+  core  - what most decks of this commander play that this deck lacks: EDHREC inclusion
+          alone. A commander with no EDHREC page gets the color staples, labelled
+          core_source "color_staple" (a generic fallback).
+  fits  - what goes with THIS deck: co-occurrence with its cards, commander-specific
+          EDHREC synergy, the text pairs and the combo bonus (same rules and cap); no
+          inclusion term (FITS_WEIGHTS, fitted, not chosen by hand). Nothing core shows.
+  lands - non-basic lands by the front face, out of the other two, ranked as
+          `suggestions` ranks them.
+
 Cold-start tiers when the commander has no EDHREC rows:
   1. "edhrec"        — full blend.
   2. "cooccurrence"  — w_edh dropped; candidates seeded from the commander's own
@@ -29,6 +40,7 @@ import math
 from collections import defaultdict
 
 from . import brackets
+from .commanders import front_face
 from .commanders import is_commander  # noqa: F401  (re-exported: one rule everywhere)
 from .store import Store
 
@@ -52,6 +64,24 @@ SPELLBOOK_BONUS = 1.2    # curated Commander Spellbook combos outrank both
 # its no-bonus score. Does not depend on the requested length (_rank_with_cap).
 SPELLBOOK_BONUS_ONLY_CAP = 3
 STAPLE_SCORE = 0.05      # below any signal-driven score; staples are a last resort
+# The `fits` list (plan F7): the deck-specific terms of WEIGHTS without inclusion, and a
+# popularity power on the co-occurrence sum: cooc / (freq / top) ** FITS_POP_POWER, freq
+# the card's corpus frequency (Store._deck_freq) and top the most-played card's. The
+# combo/engine bonus keeps its 0.10 share of the total, as in WEIGHTS.
+# FITTED, not set by hand (2026-12-22, tools/eval/fit_two_lists.py). Grid: the shares
+# c, e, s of co-occurrence, EDHREC synergy and text pairs in the other 0.90 (steps of 0.1,
+# 66 points) times the power p in {-0.5, -0.25, 0, 0.25, 0.5}: 330 settings scored on
+# `suggest_eval.py --fold fit`, picked by `fits` non-staple recall at 25. Winner c 0.5,
+# e 0.3, s 0.2, p 0 (the weights below): 0.351 on the fit half and 0.349 on the report
+# half (real eval runs e-f7-fit / e-f7-report, code 1cd67cf plus the commit that sets
+# these weights; the offline scorer gave 0.3509 / 0.3489), engine 0.318 / 0.313.
+# Today's ratio without inclusion (0.45 / 0.30 / 0.15) gives 0.345 / 0.342 offline: the
+# fitted ratio is only slightly better (+0.007), the grid is flat near its top, and most
+# of the gain over the engine comes from dropping inclusion and lands, not from the ratio.
+# Every popularity power lost non-staples (best with p = -0.25: 0.342; p = 0.25: 0.322):
+# lift already divides by the candidate's frequency.
+FITS_WEIGHTS = {"edh": 0.27, "cooc": 0.45, "struct": 0.18, "engine": 0.10}
+FITS_POP_POWER = 0.0
 # Interaction-record signal (app/interactions.py). OFF by default: weight 0 and no
 # records unless INTERACTIONS_JSONL is set, so existing scores are unchanged.
 INTERACTION_WEIGHT = 0.0
@@ -146,23 +176,22 @@ def _suggestable(card: dict, ci: set[str]) -> bool:
     return set(card.get("color_identity") or []) <= ci
 
 
-def recommend(store: Store, commander_id: str, deck_ids: list[str],
-              limit: int = 12, explain: bool = False,
-              interactions: list | None = None,
-              interaction_weight: float = INTERACTION_WEIGHT,
-              partner_ids: list[str] | None = None) -> dict:
-    """Rank the best next cards for the commander + partial deck. See module docstring.
+def _front_is_land(card: dict) -> bool:
+    """A land by its front face: a modal spell with a land on its back stays a spell."""
+    if "Land" not in (card.get("type_line") or "") and not card.get("card_faces"):
+        return False                      # most candidates: no need to read the face
+    return "Land" in front_face(card)["type_line"].partition("—")[0].split()
 
-    `partner_ids`: the other command-zone card (partner or Background). The zone's
-    colors are the union, its EDHREC rows come from edhrec_for_zone, and it is part of
-    the deck: never suggested."""
-    from .interactions import lookup as _ix_lookup
+
+def _signals(store: Store, commander_id: str, deck_ids: list[str],
+             partner_ids: list[str] | None = None) -> dict:
+    """Every per-card signal recommend() ranks by, before any weight: {command, ci,
+    deck_set, n, edh, acc}, acc[card] = {edh, inc, cooc, cooc_hits, struct, struct_hits,
+    engine, engine_with, combo, combo_with}. tools/eval/fit_two_lists.py reads it too."""
     command = command_zone(store, commander_id, partner_ids)
     ci = zone_identity(store, command)
-    cmd_name = _zone_label(store, command)
     deck_set = set(deck_ids) | set(command)
     members = sorted(deck_set)            # commander counts as a deck member
-    n = len(members)
 
     acc: dict[str, dict] = defaultdict(lambda: {
         "edh": 0.0, "inc": 0.0, "cooc": 0.0, "struct": 0.0, "engine": 0.0,
@@ -189,7 +218,6 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
                 (bonus, brackets.is_two_card(combo), kind, source))
 
     edh = edhrec_for_zone(store, command)
-    tier = "edhrec" if edh else "cooccurrence"
     for cid, (synergy, inclusion) in edh.items():
         acc[cid]["edh"] = _unit(synergy)
         acc[cid]["inc"] = _unit(inclusion)
@@ -241,12 +269,62 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
         a["combo_with"] = source if kind == "engine" else {
             "asserted": True, "kind": "spellbook", "members": source["members"],
             "produces": source["produces"], "engine_id": source["combo_id"]}
+    return {"command": command, "ci": ci, "deck_set": deck_set, "n": len(members),
+            "edh": edh, "acc": acc}
+
+
+def pop_discount(freq: int | float, top: int | float, power: float = FITS_POP_POWER) -> float:
+    """Factor on a card's co-occurrence sum in `fits`: 1 / (freq / top) ** power. 1 when
+    the power is 0 or the Store has no corpus frequency (top 0); a card with no stored
+    frequency counts as frequency 1."""
+    if not power or not top:
+        return 1.0
+    return (max(freq, 1) / top) ** -power
+
+
+def fits_terms(a: dict, n: int, weights: dict, discount: float = 1.0) -> dict[str, float]:
+    """The deck-specific terms of a card's `fits` score, by reason signal, before the
+    division by the weights' total; its combo/engine term is weights["engine"] times
+    max(engine, combo), or times engine alone for the no-bonus score."""
+    return {"edhrec": weights["edh"] * a["edh"],
+            "cooccurrence": weights["cooc"] * a["cooc"] / n * discount,
+            "synergy": weights["struct"] * a["struct"] / n}
+
+
+def recommend(store: Store, commander_id: str, deck_ids: list[str],
+              limit: int = 12, explain: bool = False,
+              interactions: list | None = None,
+              interaction_weight: float = INTERACTION_WEIGHT,
+              partner_ids: list[str] | None = None,
+              core_limit: int | None = None) -> dict:
+    """Rank the best next cards for the commander + partial deck. See module docstring.
+
+    `partner_ids`: the other command-zone card (partner or Background). The zone's
+    colors are the union, its EDHREC rows come from edhrec_for_zone, and it is part of
+    the deck: never suggested.
+
+    Lengths: `suggestions` and `lands` hold at most `limit` cards; `core` holds
+    `core_limit` (default half of `limit`, never more than `limit`) and `fits` the rest of
+    `limit`, so core and fits together are the list of `limit` a user sees."""
+    from .interactions import lookup as _ix_lookup
+    sig = _signals(store, commander_id, deck_ids, partner_ids)
+    command, ci, deck_set, n, edh, acc = (
+        sig[k] for k in ("command", "ci", "deck_set", "n", "edh", "acc"))
+    cmd_name = _zone_label(store, command)
+    tier = "edhrec" if edh else "cooccurrence"
 
     weights = dict(WEIGHTS)
     if not edh:
         weights["edh"] = 0.0
     total_w = sum(weights.values())
     inclusion_w = INCLUSION_WEIGHT if edh else 0.0
+    fits_w = dict(FITS_WEIGHTS)
+    if not edh:
+        fits_w["edh"] = 0.0
+    fits_total = sum(fits_w.values())
+    freq = getattr(store, "_deck_freq", None) or {}
+    staples = getattr(store, "_staples", None)
+    top_freq = staples[0][1] if staples else 0
 
     # The full co-occurrence read gives a 99-card deck some 15,000 candidates: filter them
     # on the card file's record (name, type line, colors), not on Store.get, which copies
@@ -254,6 +332,9 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
     records = getattr(store, "_cards", None)
     record = records.get if records is not None else store.get
     scored: list[tuple[float, str, dict, float]] = []   # (score, id, signals, no-bonus score)
+    fits: list[tuple[float, str, dict, float]] = []     # the same, scored for `fits`
+    lands: list[tuple[float, str, dict, float]] = []    # `scored`'s lands
+    core_ids: list[tuple[float, str, dict]] = []        # (inclusion, id, signals)
     for cid, a in acc.items():
         if cid in deck_set:
             continue
@@ -282,6 +363,23 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
                 a["interaction_with"] = hits
                 score += interaction_weight * a["interaction"]
                 base += interaction_weight * a["interaction"]
+        # _rank_with_cap clears the combo bonus of a card it ranks without it: every
+        # section ranks its own copy of such a card's signals.
+        own = dict if a["combo"] > 0.0 else (lambda x: x)
+        if _front_is_land(card):
+            if score > 0.0:
+                lands.append((score, cid, own(a), base))
+        else:
+            mine = own(a)                 # core and fits share it: fits never ranks core's
+            if a["inc"] > 0.0 and edh:
+                core_ids.append((a["inc"], cid, mine))
+            terms = sum(fits_terms(a, n, fits_w, pop_discount(
+                freq.get(cid, 0), top_freq)).values())
+            ix = interaction_weight * a.get("interaction", 0.0)
+            f_base = (terms + fits_w["engine"] * a["engine"]) / fits_total + ix
+            f_score = (terms + fits_w["engine"] * max(a["engine"], a["combo"])) / fits_total + ix
+            if f_score > 0.0:
+                fits.append((f_score, cid, mine, f_base))
         if score <= 0.0:
             continue
         scored.append((score, cid, a, base))
@@ -293,35 +391,105 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
         if not scored:
             tier = "color_staple"
         have = {cid for _, cid, _ in scored}
-        top_freq = None
         # Staples are a last resort: keep every one below the weakest signal-driven pick.
         ceiling = min(STAPLE_SCORE, scored[-1][0] / 2) if scored else STAPLE_SCORE
-        for cid, freq in store.staples_for_colors(ci, limit=limit * 3, exclude=deck_set | have):
-            card = store.get(cid)
-            if card is None or card["name"] in BANLIST:
-                continue
-            top_freq = top_freq or max(freq, 1)
-            staple_fill.append((ceiling * freq / top_freq, cid,
-                                {"staple_freq": freq}))
-            if len(scored) + len(staple_fill) >= limit:
-                break
+        staple_fill = _staple_fill(store, ci, deck_set | have, limit - len(scored), ceiling,
+                                   ask=limit * 3)
 
-    suggestions = []
-    for score, cid, a in scored:
-        entry = {"card": store.get(cid), "score": round(score, 6), "reasons": []}
-        if explain:
-            entry["reasons"] = _reasons(store, a, n, cmd_name)
-        suggestions.append(entry)
-    for score, cid, a in staple_fill:
-        entry = {"card": store.get(cid), "score": round(score, 6), "reasons": []}
-        if explain:
-            entry["reasons"] = [{
-                "signal": "staple", "value": round(score, 6),
-                "detail": "format staple in your colors (generic fallback)",
-            }]
-        suggestions.append(entry)
+    def entry(score: float, cid: str, reasons: list) -> dict:
+        return {"card": store.get(cid), "score": round(score, 6), "reasons": reasons}
 
-    return {"tier": tier, "suggestions": suggestions}
+    suggestions = [entry(score, cid, _reasons(store, a, n, cmd_name) if explain else [])
+                   for score, cid, a in scored]
+    suggestions += [entry(score, cid, _staple_reasons(score) if explain else [])
+                    for score, cid, _a in staple_fill]
+
+    # ---- core: inclusion alone; no page -> the color staples, labelled (plan F7) ----
+    k_core = max(0, min(limit // 2 if core_limit is None else core_limit, limit))
+    if edh:
+        core_source = "edhrec"
+        core_ids.sort(key=lambda t: (-t[0], -freq.get(t[1], 0), t[1]))
+        core = [entry(inc, cid, _lead(_reasons(store, a, n, cmd_name),
+                                      {"edhrec_inclusion": inc}) if explain else [])
+                for inc, cid, a in core_ids[:k_core]]
+    else:
+        core_source = "color_staple"
+        fill = _staple_fill(store, ci, deck_set, k_core, STAPLE_SCORE,
+                            ask=k_core * 3 + 30, keep=lambda c: not _front_is_land(c))
+        core = [entry(score, cid, _staple_reasons(score) if explain else [])
+                for score, cid, _a in fill]
+
+    # ---- fits: the deck's own signals, nothing core shows ----
+    shown = {e["card"]["id"] for e in core}
+    fits_ranked = _rank_with_cap([t for t in fits if t[1] not in shown], limit - len(core))
+    fits_out = []
+    for score, cid, a in fits_ranked:
+        reasons = []
+        if explain:
+            parts = fits_terms(a, n, fits_w, pop_discount(freq.get(cid, 0), top_freq))
+            parts["engine"] = fits_w["engine"] * max(a["engine"], a["combo"])
+            parts["interaction"] = interaction_weight * a.get("interaction", 0.0) * fits_total
+            reasons = _lead(_reasons(store, a, n, cmd_name), parts)
+        fits_out.append(entry(score, cid, reasons))
+
+    # ---- lands: ranked as `suggestions` ranks them, filled from land staples ----
+    lands_ranked = _rank_with_cap(lands, limit)
+    lands_out = []
+    for score, cid, a in lands_ranked:
+        reasons = []
+        if explain:
+            keep = 1.0 - inclusion_w
+            parts = {"edhrec": keep * weights["edh"] * a["edh"] / total_w,
+                     "edhrec_inclusion": inclusion_w * a["inc"],
+                     "cooccurrence": keep * weights["cooc"] * a["cooc"] / n / total_w,
+                     "synergy": keep * weights["struct"] * a["struct"] / n / total_w,
+                     "engine": weights["engine"] * max(a["engine"], a["combo"]) / total_w,
+                     "interaction": interaction_weight * a.get("interaction", 0.0)}
+            reasons = _lead(_reasons(store, a, n, cmd_name), parts)
+        lands_out.append(entry(score, cid, reasons))
+    if len(lands_ranked) < limit:
+        have = {cid for _, cid, _ in lands_ranked}
+        ceiling = (min(STAPLE_SCORE, lands_ranked[-1][0] / 2) if lands_ranked
+                   else STAPLE_SCORE)
+        lands_out += [entry(score, cid, _staple_reasons(score) if explain else [])
+                      for score, cid, _a in _staple_fill(
+                          store, ci, deck_set | have, limit - len(lands_ranked), ceiling,
+                          ask=limit * 3 + 60, keep=_front_is_land)]
+
+    return {"tier": tier, "suggestions": suggestions, "core": core,
+            "core_source": core_source, "fits": fits_out, "lands": lands_out}
+
+
+def _staple_fill(store: Store, ci: set[str], exclude: set[str], want: int, ceiling: float,
+                 ask: int, keep=None) -> list[tuple[float, str, dict]]:
+    """Up to `want` format staples in the colors (Store.staples_for_colors, `ask` of them
+    read), scored at most `ceiling` in proportion to the first one's frequency; `keep`
+    filters the cards (all by default)."""
+    out: list[tuple[float, str, dict]] = []
+    if want <= 0:
+        return out
+    top_freq = None
+    for cid, freq in store.staples_for_colors(ci, limit=ask, exclude=exclude):
+        card = store.get(cid)
+        if card is None or card["name"] in BANLIST or (keep is not None and not keep(card)):
+            continue
+        top_freq = top_freq or max(freq, 1)
+        out.append((ceiling * freq / top_freq, cid, {"staple_freq": freq}))
+        if len(out) >= want:
+            break
+    return out
+
+
+def _staple_reasons(score: float) -> list[dict]:
+    return [{"signal": "staple", "value": round(score, 6),
+             "detail": "format staple in your colors (generic fallback)"}]
+
+
+def _lead(reasons: list[dict], parts: dict[str, float]) -> list[dict]:
+    """The same reasons, the one whose term added most to the section's score first: a
+    stable sort by `parts` (signal -> contribution), so reasons that added nothing keep
+    their order after those that did."""
+    return sorted(reasons, key=lambda r: -parts.get(r["signal"], 0.0))
 
 
 def _rank_with_cap(scored: list, limit: int) -> list[tuple[float, str, dict]]:

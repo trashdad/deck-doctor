@@ -7,6 +7,7 @@ import type { PivotResponse } from "@/lib/pivot";
 import { useUI, type RailTab, type RailView } from "@/store/ui";
 import { RAIL_PANEL_ID, RailTabs, railTabId } from "./RailTabs";
 import { SuggestTab } from "./rail/SuggestTab";
+import type { SuggestionSection } from "@/lib/suggestSections";
 import { CutsTab } from "./rail/CutsTab";
 import { TuneUpTab, type TuneUpTabProps } from "./rail/TuneUpTab";
 import { CombosTab } from "./rail/CombosTab";
@@ -24,7 +25,13 @@ export interface RailMeta {
 export interface DoctorRailProps {
   commander: Card | null;
   count: number;
-  suggest: { tier: SuggestionResponse["tier"] | null; suggestions: Suggestion[]; loading?: boolean; error?: boolean };
+  suggest: {
+    tier: SuggestionResponse["tier"] | null;
+    suggestions: Suggestion[];
+    sections?: SuggestionSection[] | null;
+    loading?: boolean;
+    error?: boolean;
+  };
   cuts: {
     target: number;
     candidates: CutRow[];
@@ -120,7 +127,7 @@ export function DoctorRail({
       {renderView ? renderView(top) : <p className="px-4 py-6 text-[13px] text-zinc-400">This view moves into the rail in phase 2.</p>}
     </div>
   ) : tab === "suggest" ? (
-    <SuggestTab commander={commander} tier={suggest.tier} suggestions={suggest.suggestions} onAdd={onAdd} loading={suggest.loading} error={suggest.error} />
+    <SuggestTab commander={commander} tier={suggest.tier} suggestions={suggest.suggestions} sections={suggest.sections} onAdd={onAdd} loading={suggest.loading} error={suggest.error} />
   ) : tab === "cuts" ? (
     <CutsTab
       commander={commander}

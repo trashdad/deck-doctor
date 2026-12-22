@@ -1,0 +1,693 @@
+{
+ "none|12|True": [
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Piece",
+    "name": "Piece",
+    "type_line": "Artifact"
+   },
+   "reasons": [
+    {
+     "detail": "played alongside 1 of your cards",
+     "signal": "cooccurrence",
+     "value": 0.0737
+    },
+    {
+     "detail": "completes combo \u2192 Infinite mana: Have + Also + Piece",
+     "signal": "engine",
+     "value": 1.2
+    }
+   ],
+   "score": 0.2584
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Friend",
+    "name": "Friend",
+    "type_line": "Artifact"
+   },
+   "reasons": [
+    {
+     "detail": "played alongside 2 of your cards",
+     "signal": "cooccurrence",
+     "value": 0.369
+    },
+    {
+     "detail": "mechanical synergy with 1 of your cards",
+     "signal": "synergy",
+     "value": 0.2
+    }
+   ],
+   "score": 0.255812
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Niche",
+    "name": "Niche",
+    "type_line": "Artifact"
+   },
+   "reasons": [
+    {
+     "detail": "played alongside 2 of your cards",
+     "signal": "cooccurrence",
+     "value": 0.2189
+    }
+   ],
+   "score": 0.11942
+  },
+  {
+   "card": {
+    "card_faces": [
+     {
+      "name": "Modal front",
+      "type_line": "Sorcery"
+     },
+     {
+      "name": "Modal back",
+      "type_line": "Land"
+     }
+    ],
+    "color_identity": [],
+    "id": "Modal",
+    "name": "Modal",
+    "type_line": "Sorcery // Land"
+   },
+   "reasons": [
+    {
+     "detail": "played alongside 1 of your cards",
+     "signal": "cooccurrence",
+     "value": 0.1759
+    }
+   ],
+   "score": 0.095933
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Text",
+    "name": "Text",
+    "type_line": "Artifact"
+   },
+   "reasons": [
+    {
+     "detail": "mechanical synergy with 1 of your cards",
+     "signal": "synergy",
+     "value": 0.3
+    }
+   ],
+   "score": 0.081818
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Tower",
+    "name": "Tower",
+    "type_line": "Land"
+   },
+   "reasons": [
+    {
+     "detail": "played alongside 1 of your cards",
+     "signal": "cooccurrence",
+     "value": 0.0737
+    }
+   ],
+   "score": 0.040218
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Staple A",
+    "name": "Staple A",
+    "type_line": "Artifact"
+   },
+   "reasons": [
+    {
+     "detail": "played alongside 1 of your cards",
+     "signal": "cooccurrence",
+     "value": 0.0392
+    }
+   ],
+   "score": 0.021364
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Arbor",
+    "name": "Arbor",
+    "type_line": "Land Creature \u2014 Forest Dryad"
+   },
+   "reasons": [
+    {
+     "detail": "played alongside 1 of your cards",
+     "signal": "cooccurrence",
+     "value": 0.0163
+    }
+   ],
+   "score": 0.008867
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Sol",
+    "name": "Sol",
+    "type_line": "Artifact"
+   },
+   "reasons": [
+    {
+     "detail": "format staple in your colors (generic fallback)",
+     "signal": "staple",
+     "value": 0.004434
+    }
+   ],
+   "score": 0.004434
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Outpost",
+    "name": "Outpost",
+    "type_line": "Land"
+   },
+   "reasons": [
+    {
+     "detail": "format staple in your colors (generic fallback)",
+     "signal": "staple",
+     "value": 0.00399
+    }
+   ],
+   "score": 0.00399
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Signet",
+    "name": "Signet",
+    "type_line": "Artifact"
+   },
+   "reasons": [
+    {
+     "detail": "format staple in your colors (generic fallback)",
+     "signal": "staple",
+     "value": 0.003547
+    }
+   ],
+   "score": 0.003547
+  }
+ ],
+ "none|3|False": [
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Piece",
+    "name": "Piece",
+    "type_line": "Artifact"
+   },
+   "reasons": [],
+   "score": 0.2584
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Friend",
+    "name": "Friend",
+    "type_line": "Artifact"
+   },
+   "reasons": [],
+   "score": 0.255812
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Niche",
+    "name": "Niche",
+    "type_line": "Artifact"
+   },
+   "reasons": [],
+   "score": 0.11942
+  }
+ ],
+ "page|12|False": [
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Tower",
+    "name": "Tower",
+    "type_line": "Land"
+   },
+   "reasons": [],
+   "score": 0.300484
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Staple A",
+    "name": "Staple A",
+    "type_line": "Artifact"
+   },
+   "reasons": [],
+   "score": 0.278225
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Staple B",
+    "name": "Staple B",
+    "type_line": "Artifact"
+   },
+   "reasons": [],
+   "score": 0.25575
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Lonely",
+    "name": "Lonely",
+    "type_line": "Artifact"
+   },
+   "reasons": [],
+   "score": 0.21
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Niche",
+    "name": "Niche",
+    "type_line": "Artifact"
+   },
+   "reasons": [],
+   "score": 0.201977
+  },
+  {
+   "card": {
+    "card_faces": [
+     {
+      "name": "Modal front",
+      "type_line": "Sorcery"
+     },
+     {
+      "name": "Modal back",
+      "type_line": "Land"
+     }
+    ],
+    "color_identity": [],
+    "id": "Modal",
+    "name": "Modal",
+    "type_line": "Sorcery // Land"
+   },
+   "reasons": [],
+   "score": 0.191434
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Piece",
+    "name": "Piece",
+    "type_line": "Artifact"
+   },
+   "reasons": [],
+   "score": 0.166984
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Arbor",
+    "name": "Arbor",
+    "type_line": "Land Creature \u2014 Forest Dryad"
+   },
+   "reasons": [],
+   "score": 0.156414
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Friend",
+    "name": "Friend",
+    "type_line": "Artifact"
+   },
+   "reasons": [],
+   "score": 0.098488
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Text",
+    "name": "Text",
+    "type_line": "Artifact"
+   },
+   "reasons": [],
+   "score": 0.0315
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Sol",
+    "name": "Sol",
+    "type_line": "Artifact"
+   },
+   "reasons": [],
+   "score": 0.01575
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Outpost",
+    "name": "Outpost",
+    "type_line": "Land"
+   },
+   "reasons": [],
+   "score": 0.014175
+  }
+ ],
+ "page|12|True": [
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Tower",
+    "name": "Tower",
+    "type_line": "Land"
+   },
+   "reasons": [
+    {
+     "detail": "in 95% of Cmd decks on EDHREC",
+     "signal": "edhrec_inclusion",
+     "value": 0.95
+    },
+    {
+     "detail": "played alongside 1 of your cards",
+     "signal": "cooccurrence",
+     "value": 0.0737
+    }
+   ],
+   "score": 0.300484
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Staple A",
+    "name": "Staple A",
+    "type_line": "Artifact"
+   },
+   "reasons": [
+    {
+     "detail": "in 90% of Cmd decks on EDHREC",
+     "signal": "edhrec_inclusion",
+     "value": 0.9
+    },
+    {
+     "detail": "played alongside 1 of your cards",
+     "signal": "cooccurrence",
+     "value": 0.0392
+    }
+   ],
+   "score": 0.278225
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Staple B",
+    "name": "Staple B",
+    "type_line": "Artifact"
+   },
+   "reasons": [
+    {
+     "detail": "EDHREC synergy with Cmd",
+     "signal": "edhrec",
+     "value": 0.05
+    },
+    {
+     "detail": "in 80% of Cmd decks on EDHREC",
+     "signal": "edhrec_inclusion",
+     "value": 0.8
+    }
+   ],
+   "score": 0.25575
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Lonely",
+    "name": "Lonely",
+    "type_line": "Artifact"
+   },
+   "reasons": [
+    {
+     "detail": "in 70% of Cmd decks on EDHREC",
+     "signal": "edhrec_inclusion",
+     "value": 0.7
+    }
+   ],
+   "score": 0.21
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Niche",
+    "name": "Niche",
+    "type_line": "Artifact"
+   },
+   "reasons": [
+    {
+     "detail": "EDHREC synergy with Cmd",
+     "signal": "edhrec",
+     "value": 0.4
+    },
+    {
+     "detail": "in 10% of Cmd decks on EDHREC",
+     "signal": "edhrec_inclusion",
+     "value": 0.1
+    },
+    {
+     "detail": "played alongside 2 of your cards",
+     "signal": "cooccurrence",
+     "value": 0.2189
+    }
+   ],
+   "score": 0.201977
+  },
+  {
+   "card": {
+    "card_faces": [
+     {
+      "name": "Modal front",
+      "type_line": "Sorcery"
+     },
+     {
+      "name": "Modal back",
+      "type_line": "Land"
+     }
+    ],
+    "color_identity": [],
+    "id": "Modal",
+    "name": "Modal",
+    "type_line": "Sorcery // Land"
+   },
+   "reasons": [
+    {
+     "detail": "EDHREC synergy with Cmd",
+     "signal": "edhrec",
+     "value": 0.3
+    },
+    {
+     "detail": "in 20% of Cmd decks on EDHREC",
+     "signal": "edhrec_inclusion",
+     "value": 0.2
+    },
+    {
+     "detail": "played alongside 1 of your cards",
+     "signal": "cooccurrence",
+     "value": 0.1759
+    }
+   ],
+   "score": 0.191434
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Piece",
+    "name": "Piece",
+    "type_line": "Artifact"
+   },
+   "reasons": [
+    {
+     "detail": "EDHREC synergy with Cmd",
+     "signal": "edhrec",
+     "value": 0.1
+    },
+    {
+     "detail": "played alongside 1 of your cards",
+     "signal": "cooccurrence",
+     "value": 0.0737
+    },
+    {
+     "detail": "completes combo \u2192 Infinite mana: Have + Also + Piece",
+     "signal": "engine",
+     "value": 1.2
+    }
+   ],
+   "score": 0.166984
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Arbor",
+    "name": "Arbor",
+    "type_line": "Land Creature \u2014 Forest Dryad"
+   },
+   "reasons": [
+    {
+     "detail": "EDHREC synergy with Cmd",
+     "signal": "edhrec",
+     "value": 0.2
+    },
+    {
+     "detail": "in 30% of Cmd decks on EDHREC",
+     "signal": "edhrec_inclusion",
+     "value": 0.3
+    },
+    {
+     "detail": "played alongside 1 of your cards",
+     "signal": "cooccurrence",
+     "value": 0.0163
+    }
+   ],
+   "score": 0.156414
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Friend",
+    "name": "Friend",
+    "type_line": "Artifact"
+   },
+   "reasons": [
+    {
+     "detail": "played alongside 2 of your cards",
+     "signal": "cooccurrence",
+     "value": 0.369
+    },
+    {
+     "detail": "mechanical synergy with 1 of your cards",
+     "signal": "synergy",
+     "value": 0.2
+    }
+   ],
+   "score": 0.098488
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Text",
+    "name": "Text",
+    "type_line": "Artifact"
+   },
+   "reasons": [
+    {
+     "detail": "mechanical synergy with 1 of your cards",
+     "signal": "synergy",
+     "value": 0.3
+    }
+   ],
+   "score": 0.0315
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Sol",
+    "name": "Sol",
+    "type_line": "Artifact"
+   },
+   "reasons": [
+    {
+     "detail": "format staple in your colors (generic fallback)",
+     "signal": "staple",
+     "value": 0.01575
+    }
+   ],
+   "score": 0.01575
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Outpost",
+    "name": "Outpost",
+    "type_line": "Land"
+   },
+   "reasons": [
+    {
+     "detail": "format staple in your colors (generic fallback)",
+     "signal": "staple",
+     "value": 0.014175
+    }
+   ],
+   "score": 0.014175
+  }
+ ],
+ "page|3|True": [
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Tower",
+    "name": "Tower",
+    "type_line": "Land"
+   },
+   "reasons": [
+    {
+     "detail": "in 95% of Cmd decks on EDHREC",
+     "signal": "edhrec_inclusion",
+     "value": 0.95
+    },
+    {
+     "detail": "played alongside 1 of your cards",
+     "signal": "cooccurrence",
+     "value": 0.0737
+    }
+   ],
+   "score": 0.300484
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Staple A",
+    "name": "Staple A",
+    "type_line": "Artifact"
+   },
+   "reasons": [
+    {
+     "detail": "in 90% of Cmd decks on EDHREC",
+     "signal": "edhrec_inclusion",
+     "value": 0.9
+    },
+    {
+     "detail": "played alongside 1 of your cards",
+     "signal": "cooccurrence",
+     "value": 0.0392
+    }
+   ],
+   "score": 0.278225
+  },
+  {
+   "card": {
+    "color_identity": [],
+    "id": "Staple B",
+    "name": "Staple B",
+    "type_line": "Artifact"
+   },
+   "reasons": [
+    {
+     "detail": "EDHREC synergy with Cmd",
+     "signal": "edhrec",
+     "value": 0.05
+    },
+    {
+     "detail": "in 80% of Cmd decks on EDHREC",
+     "signal": "edhrec_inclusion",
+     "value": 0.8
+    }
+   ],
+   "score": 0.25575
+  }
+ ]
+}

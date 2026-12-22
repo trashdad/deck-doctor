@@ -63,8 +63,33 @@ def engine_list(store, commander: str, deck: list[str], limit: int) -> list[str]
     return [s["card"]["id"] for s in recommend(store, commander, deck, limit=limit)["suggestions"]]
 
 
+CORE_SHOWN = 12            # core cards a user sees beside fits (plan F7: 12 + 13 = TOP)
+
+
+def core_list(store, commander: str, deck: list[str], limit: int) -> list[str]:
+    """`core` alone: EDHREC inclusion (a commander with no page: color staples)."""
+    from app.suggest import recommend
+    return [s["card"]["id"] for s in
+            recommend(store, commander, deck, limit=limit, core_limit=limit)["core"]]
+
+
+def fits_list(store, commander: str, deck: list[str], limit: int) -> list[str]:
+    """`fits` ranked on its own (no core beside it, so nothing is left out for core)."""
+    from app.suggest import recommend
+    return [s["card"]["id"] for s in
+            recommend(store, commander, deck, limit=limit, core_limit=0)["fits"]]
+
+
+def split_list(store, commander: str, deck: list[str], limit: int) -> list[str]:
+    """What a user sees, lands apart: the first CORE_SHOWN of core, then fits, which
+    never repeats them."""
+    from app.suggest import recommend
+    res = recommend(store, commander, deck, limit=limit, core_limit=CORE_SHOWN)
+    return [s["card"]["id"] for s in res["core"] + res["fits"]]
+
+
 # name -> callable(store, commander_id, deck_ids, limit) -> ordered card ids
-METHODS = {"engine": engine_list}
+METHODS = {"engine": engine_list, "core": core_list, "fits": fits_list, "split": split_list}
 BASELINES = ("pop", "inc")
 
 

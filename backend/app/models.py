@@ -78,6 +78,12 @@ class Suggestion(BaseModel):
 class SuggestionResponse(BaseModel):
     tier: str  # "edhrec" | "cooccurrence" | "color_staple"
     suggestions: list[Suggestion]
+    # Two lists, each scored for its own job (plan F7), and lands apart. Defaults keep
+    # a response built without them (an older recommend) valid.
+    core: list[Suggestion] = []      # what most decks of this commander play: inclusion
+    core_source: str | None = None   # "edhrec" | "color_staple" (no page: generic fallback)
+    fits: list[Suggestion] = []      # what goes with this deck; never repeats core
+    lands: list[Suggestion] = []     # non-basic lands, by the front face
 
 
 # ---- Card Upgrade Finder (replace-this-card-with-a-better-one) ----

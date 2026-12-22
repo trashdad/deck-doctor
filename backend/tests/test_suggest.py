@@ -268,3 +268,41 @@ def test_scores_never_increase_down_the_list_including_staple_fill():
         assert scores == sorted(scores, reverse=True), store.get(cmd)["name"]
         filled += any(r["signal"] == "staple" for s in body["suggestions"] for r in s["reasons"])
     assert filled, "expected at least one case to reach the staple fill"
+
+
+# ── Two lists (plan F7): core, fits and lands beside the unchanged suggestions ──
+def _front_is_land(card):
+    from app.commanders import front_face
+    return "Land" in front_face(card)["type_line"].partition("—")[0].split()
+
+
+def test_recommend_returns_core_fits_and_lands():
+    cmd = _id("The Ur-Dragon")
+    deck = list(store._edhrec[cmd].keys())[:5]
+    body = _recommend(cmd, deck, limit=24, explain=True).json()
+    assert body["core_source"] == "edhrec"
+    core, fits, lands = ([s["card"]["id"] for s in body[k]] for k in ("core", "fits", "lands"))
+    assert len(core) == 12 and len(fits) == 12 and lands
+    assert len(core + fits + lands) == len(set(core + fits + lands))
+    assert not set(core + fits + lands) & (set(deck) | {cmd})
+    edh = store.edhrec_for(cmd)
+    inclusion = [edh[c][1] for c in core]
+    assert inclusion == sorted(inclusion, reverse=True)
+    assert all(s["reasons"][0]["signal"] == "edhrec_inclusion" for s in body["core"])
+    assert all(_front_is_land(s["card"]) for s in body["lands"])
+    assert not any(_front_is_land(s["card"]) for s in body["core"] + body["fits"])
+
+
+def test_recommend_without_a_page_labels_core_as_color_staples():
+    cmd = next(
+        (cid for cid, card in store._cards.items()
+         if is_commander(card) and cid not in store._edhrec
+         and store.cooccurrence_neighbors(cid, 5)),
+        None,
+    )
+    assert cmd, "no cold-start commander with cooccurrence data found"
+    body = _recommend(cmd, limit=12, explain=True).json()
+    assert body["core_source"] == "color_staple" and body["core"]
+    for s in body["core"]:
+        assert s["reasons"][0]["signal"] == "staple"
+        assert "generic fallback" in s["reasons"][0]["detail"]

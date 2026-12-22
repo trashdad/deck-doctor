@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { analyzeDeck, analyzeQueryKey, postDeckCombos, recommendCards, upgradeSweep } from "@/lib/api";
+import { suggestionSections } from "@/lib/suggestSections";
 import { bracketView } from "@/lib/bracket";
 import { clampCutTarget, postCutsTo100 } from "@/lib/cuts";
 import { findCommanderPivots } from "@/lib/pivot";
@@ -177,6 +178,7 @@ export function WorkbenchLive({ children }: { children?: ReactNode }) {
   });
   // Hide anything added since the last fetch so the list reacts instantly.
   const suggestions = (suggest.data?.suggestions ?? []).filter((s) => !cards[s.card.id]);
+  const suggestSections = suggestionSections(suggest.data, (id) => !!cards[id]);
 
   const quotaSig = JSON.stringify(quotas);
   const cuts = useQuery({
@@ -267,7 +269,7 @@ export function WorkbenchLive({ children }: { children?: ReactNode }) {
     <DoctorRail
       commander={commander}
       count={count}
-      suggest={{ tier: suggest.data?.tier ?? null, suggestions, loading: suggest.isFetching, error: suggest.isError }}
+      suggest={{ tier: suggest.data?.tier ?? null, suggestions, sections: suggestSections, loading: suggest.isFetching, error: suggest.isError }}
       cuts={{
         target: cutTarget,
         candidates,

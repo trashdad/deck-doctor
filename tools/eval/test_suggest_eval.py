@@ -254,6 +254,28 @@ def test_aggregate_render_and_compare(tiny):
         suggest_eval.compare(result, other)
 
 
+def test_two_list_adapters(tiny):
+    """Plan F7: `core`, `fits` ranked on its own, and `split` (the core cards a user
+    sees, then fits without them) come from the real recommend(); no lands in either."""
+    from app.suggest import recommend
+    cards, store = suggest_eval.G["cards"], tiny["store"]
+    pages = set()
+    for d in tiny["testset"]["decks"]:
+        deck = d["cards"][:40]
+        core = suggest_eval.ranked("core", d["commander"], deck, 30)
+        fits = suggest_eval.ranked("fits", d["commander"], deck, 30)
+        split = suggest_eval.ranked("split", d["commander"], deck, 25)
+        shown = core[:suggest_eval.CORE_SHOWN]
+        assert len(shown) == suggest_eval.CORE_SHOWN and fits
+        beside = [s["card"]["id"] for s in recommend(
+            store, d["commander"], deck, limit=25, core_limit=suggest_eval.CORE_SHOWN)["fits"]]
+        assert beside == [c for c in fits if c not in shown][:len(beside)]
+        assert split == shown + beside and len(split) <= 25
+        assert not any(cards.land[cards.index[c]] for c in core + fits)
+        pages.add(bool(store.edhrec_for(d["commander"])))
+    assert pages == {True, False}                     # Commander B has no page
+
+
 def test_cache_is_reused(tiny):
     tmp = tiny["tmp"]
     before = sorted(p.name for p in (tmp / "cache").iterdir())
