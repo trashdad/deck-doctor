@@ -27,6 +27,7 @@
  */
 import type { Page, Route } from "@playwright/test";
 import fx from "./cards.json";
+import bracketRules from "../../../backend/data/bracket_rules.json";
 
 export interface Card {
   id: string;
@@ -43,6 +44,7 @@ export interface Card {
   ier: number | null;
   mechanic_tags: string[];
   wincon?: boolean;
+  game_changer?: boolean;
 }
 
 export const FX = fx as unknown as {
@@ -58,6 +60,11 @@ export const FX = fx as unknown as {
 };
 
 export const API_PREFIX = "/deck-doctor/api";
+
+/** What the API sets on each card while the card file predates Scryfall's flag: the rules
+ * file's dated Game Changer list (backend/data/bracket_rules.json). */
+const GAME_CHANGERS = new Set<string>(bracketRules.game_changers_snapshot.names);
+export const withGameChanger = (c: Card): Card => ({ ...c, game_changer: GAME_CHANGERS.has(c.name) });
 
 /** Zone a card lands in — mirrors lib/functions.ts matchingZones + store/deck.ts add(). */
 export function zoneFor(card: Card): string {
@@ -142,6 +149,65 @@ export function analyzeResponse(cardCount: number) {
     bracket_reasons: ["fixture: 1 two-card infinite combo", "fixture: no mass land denial"],
     top_synergies: [],
     keepable_hand_pct: 84.0,
+  };
+}
+
+/**
+ * The bracket part of a real /deck/analyze response (backend 674b135, test card file of
+ * 2026-12-22, old combo tables) for Thassa's Oracle, Demonic Consultation, Time Warp,
+ * Armageddon and Sol Ring. Not the seeded deck: it tests how the floor is shown.
+ */
+export function analyzeFloorResponse(cardCount: number) {
+  const reasons = ["2 Game Changers", "1 two-card combo"];
+  return {
+    ...analyzeResponse(cardCount),
+    bracket: 4,
+    bracket_reasons: reasons,
+    bracket_floor: {
+      floor: 4,
+      floor_name: "High-Power",
+      label: "fits the card limits of Bracket 4 or higher",
+      reasons,
+      game_changers: ["Demonic Consultation", "Thassa's Oracle"],
+      fast_mana: [],
+      two_card_combos: [
+        { combo_id: "742-1295", cards: ["Demonic Consultation", "Thassa's Oracle"], produces: ["Exile your library", "Win the game"] },
+      ],
+      not_checked: [
+        "extra turns (at most one extra-turn card below Bracket 4)",
+        "mass land denial (barred below Bracket 5)",
+        "a third combo piece that is very easy to find",
+        "how fast the deck usually wins",
+        "combo template slots (combo data predates them, so a pair counted here may need a third piece)",
+      ],
+      game_changers_source: "list saved 2026-12-21",
+      rules: {
+        effective: "2026-12-14",
+        source: "Wizards of the Coast, Commander Brackets Beta Update, December 14, 2026",
+        source_url: "https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-december-14-2026",
+      },
+    },
+    bracket_check_by_hand: [
+      { topic: "extra turns", cards: ["Time Warp"], note: "Rules text says a player takes an extra turn. The floor does not count extra turns; check these by hand. Cards worded otherwise are not listed." },
+      { topic: "mass land denial", cards: ["Armageddon"], note: "Rules text reads like mass land denial. The floor does not count it; check these by hand. Cards worded otherwise are not listed." },
+    ],
+  };
+}
+
+/** The same shape with no card limit triggered. */
+export function analyzeNoFlagsResponse(cardCount: number) {
+  const base = analyzeFloorResponse(cardCount);
+  const reasons = ["no Game Changers and no two-card combos found"];
+  return {
+    ...base,
+    bracket: 1,
+    bracket_reasons: reasons,
+    bracket_floor: {
+      ...base.bracket_floor, floor: 1, floor_name: "Exhibition",
+      label: "fits the card limits of Bracket 1 or higher", reasons,
+      game_changers: [], two_card_combos: [], not_checked: base.bracket_floor.not_checked.slice(0, 4),
+    },
+    bracket_check_by_hand: [],
   };
 }
 
@@ -477,7 +543,7 @@ export async function mockBackend(page: Page): Promise<MockCalls> {
     if (method === "GET" && path === "/cards/commanders") return json(route, [FX.commander]);
     if (method === "GET" && path === "/cards") {
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
-      return json(route, q ? FX.find.filter((c) => c.name.toLowerCase().includes(q)) : FX.find);
+      return json(route, (q ? FX.find.filter((c) => c.name.toLowerCase().includes(q)) : FX.find).map(withGameChanger));
     }
     if (method === "POST") {
       const body = req.postDataJSON() as { cards?: { quantity: number }[] } | null;

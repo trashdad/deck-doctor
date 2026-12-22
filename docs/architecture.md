@@ -47,7 +47,7 @@ for a **FAISS ANN top-K** query (full scale) without changing anything downstrea
 
 ### `frontend/` — React-first Next.js
 Client-rendered builder (`"use client"`): `SearchPanel` → `ZoneColumn`s (dnd-kit droppables) → `StatsSidebar`
-(DeckCheck-style gauges, Moxfield-style bracket badge, Deckstats-style curve/pips/hypergeometric). Real card
+(DeckCheck-style gauges, bracket floor, Deckstats-style curve/pips/hypergeometric). Real card
 art via `<img>` from Scryfall's CDN (swap host in `next.config.mjs` once simmander's image host is known).
 A Vite SPA is a drop-in alternative — same components.
 
@@ -63,8 +63,11 @@ core, unit-tested, dependency-free).
 ## Deck analysis (Doc B parity)
 
 `backend/app/analysis.py` produces in one pass: mana curve, color-pip & type distributions, a hypergeometric
-playability probability, DeckCheck-style **Efficiency/Impact/Score(1000)** gauges, and a Moxfield-style
-**minimum Bracket (1–5)** with the flags that set it (mass land denial, extra turns, fast mana, Lift pairs).
+playability probability, DeckCheck-style **Efficiency/Impact/Score(1000)** gauges, and the **bracket floor**
+of `backend/app/brackets.py`: the lowest bracket (1–5) whose card limits (Game Changers, Permanent Fast Mana,
+two-card combos; `backend/data/bracket_rules.json`) the deck fits, with its reasons and what it did not check.
+Extra turns and mass land denial are not counted; cards whose wording matches them are listed to check by
+hand, apart from the floor.
 
 ## Integration seams (Phase 0)
 

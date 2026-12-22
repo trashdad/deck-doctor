@@ -5,7 +5,7 @@ import type { Zone } from "@/lib/zones";
 import { MANA_COLORS } from "@/lib/zones";
 import { CountPill } from "./CountPill";
 import { RoleLedger, type LedgerEntry } from "./RoleLedger";
-import { BracketVital } from "./BracketVital";
+import { BracketVital, type BracketVitalData } from "./BracketVital";
 
 export interface DeckHeaderProps {
   commander: Card | null;
@@ -13,7 +13,7 @@ export interface DeckHeaderProps {
   target: 100;
   ledger: LedgerEntry[];
   curve: { cmc: number; count: number }[];
-  bracket: { floor: number; flags: string[] } | null;
+  bracket: BracketVitalData | null;
   /** The /deck/analyze request failed. */
   bracketError?: boolean;
   onOpenCuts: (n: number) => void;

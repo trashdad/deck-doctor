@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import path from "node:path";
-import { API_PREFIX, FX, SEEDED_COUNT, mockBackend, pivotEmptyResponse, seedDeckStorage, zoneFor, type MockCalls } from "./fixtures/live";
+import { API_PREFIX, FX, SEEDED_COUNT, analyzeFloorResponse, analyzeNoFlagsResponse, mockBackend, pivotEmptyResponse, seedDeckStorage, withGameChanger, zoneFor, type MockCalls } from "./fixtures/live";
 
 /*
  * LIVE app (/deck-doctor) with every backend call mocked via page.route — no :8001.
@@ -1052,5 +1052,80 @@ test.describe("Review triage 2026-11-24 (mocked backend)", () => {
     const undo = page.locator('[data-testid="toast"]').last().locator('[data-testid="toast-action"]');
     await expect(undo).toBeVisible();
     expect((await undo.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  });
+});
+
+// ---------------------------------------------------------------- Bracket floor (plan F5)
+test.describe("Bracket floor (mocked /deck/analyze)", () => {
+  const analyzeWith = (body: (n: number) => unknown) => async (p: Page) => {
+    await p.route(`**${API_PREFIX}/deck/analyze**`, (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body(SEEDED_COUNT)) }));
+  };
+
+  test("BF1 the stats panel says what the floor fits, why, what was not checked, what to check by hand", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "desktop sidebar");
+    await gotoDeck(page, { before: analyzeWith(analyzeFloorResponse) });
+    const sidebar = page.locator('[data-testid="stats-sidebar"]');
+    await expect(sidebar).toContainText("≥ Bracket 4");
+    const floor = sidebar.locator('[data-testid="bracket-floor"]');
+    await expect(floor).toContainText("Fits the card limits of Bracket 4 or higher.");
+    await expect(floor).toContainText("2 Game Changers");
+    await expect(floor).toContainText("1 two-card combo");
+    await expect(floor).toContainText("Demonic Consultation + Thassa's Oracle");
+    await expect(floor.locator('[data-testid="bracket-not-checked"] li')).toHaveCount(5);
+    await expect(floor.locator('[data-testid="bracket-not-checked"]')).toContainText("mass land denial (barred below Bracket 5)");
+    const hand = floor.locator('[data-testid="bracket-hand-check"]');
+    await expect(hand).toContainText("not counted in the floor");
+    await expect(hand).toContainText("extra turns: Time Warp");
+    await expect(hand).toContainText("mass land denial: Armageddon");
+    await expect(floor).toContainText("Game Changers from the list saved 2026-12-21; rules of 2026-12-14");
+  });
+
+  test("BF2 the workbench header shows the same floor, not-checked count and hand checks", async ({ page }) => {
+    await gotoDeck(page, { workbench: true, before: analyzeWith(analyzeFloorResponse) });
+    const vital = page.locator('[data-testid="bracket-vital"]');
+    await expect(vital).toContainText("≥ Bracket 4");
+    await expect(vital).toContainText("2 Game Changers");
+    await expect(vital.locator('[data-testid="bracket-not-checked"]')).toContainText("5 not checked");
+    await expect(vital.locator('[data-testid="bracket-hand-check"]')).toContainText("check by hand");
+    const title = (await vital.getAttribute("title")) ?? "";
+    expect(title).toContain("Fits the card limits of Bracket 4 or higher.");
+    expect(title).toContain("Not checked: extra turns");
+    expect(title).toContain("Check by hand: extra turns: Time Warp; mass land denial: Armageddon.");
+  });
+
+  test("BF3 no card limit triggered: the reason line is not shown as a flag", async ({ page, isMobile }) => {
+    await gotoDeck(page, { workbench: true, before: analyzeWith(analyzeNoFlagsResponse) });
+    const vital = page.locator('[data-testid="bracket-vital"]');
+    await expect(vital).toContainText("≥ Bracket 1");
+    await expect(vital).toContainText("no Game Changers, fast mana or two-card combos");
+    await expect(vital.locator("button")).toHaveCount(0);
+    if (!isMobile) {
+      await gotoDeck(page, { before: analyzeWith(analyzeNoFlagsResponse) });
+      await expect(page.locator('[data-testid="bracket-floor"]')).toContainText("No Game Changers, fast mana or two-card combos found.");
+    }
+  });
+
+  test("BF4 an API older than the floor: its keyword number is shown as an estimate", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "desktop sidebar");
+    await gotoDeck(page);
+    const floor = page.locator('[data-testid="bracket-floor"]');
+    await expect(floor).toContainText("Bracket 3 or higher (estimate).");
+    await expect(floor).toContainText("fixture: 1 two-card infinite combo");
+    await expect(floor).not.toContainText("Fits the card limits");
+    await expect(floor.locator('[data-testid="bracket-not-checked"]')).toHaveCount(0);
+  });
+
+  test("BF5 a Game Changer in the Find grid carries the GC badge", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "desktop Find grid");
+    await gotoDeck(page);
+    await openFind(page);
+    // The mock flags cards from the rules file's dated list, as the API does today.
+    const flagged = FX.find.map(withGameChanger).filter((c) => c.game_changer);
+    const plain = FX.find.map(withGameChanger).find((c) => !c.game_changer)!;
+    expect(flagged.length).toBeGreaterThan(0);
+    await expect(page.locator(`${FIND} .dd-badge-gc`)).toHaveCount(flagged.length);
+    await expect(page.locator(`${FIND} [data-card-id="${flagged[0].id}"] .dd-badge-gc`)).toHaveText("GC");
+    await expect(page.locator(`${FIND} [data-card-id="${plain.id}"] .dd-badge-gc`)).toHaveCount(0);
   });
 });

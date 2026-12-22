@@ -1,8 +1,13 @@
 "use client";
 
+import { FLOOR_COPY, handCheckLines, type BracketView } from "@/lib/bracket";
+
+/** The header needs only `floor` and `flags`; the rest comes from `bracketView` (lib/bracket.ts). */
+export type BracketVitalData = Pick<BracketView, "floor" | "flags"> & Partial<BracketView>;
+
 export interface BracketVitalProps {
   /** null until an analysis has run. */
-  bracket: { floor: number; flags: string[] } | null;
+  bracket: BracketVitalData | null;
   /** The analysis request failed (review F-09): say so instead of "run an analysis". */
   error?: boolean;
   onFlagClick?: (flag: string) => void;
@@ -11,17 +16,28 @@ export interface BracketVitalProps {
   className?: string;
 }
 
-const FLOOR_COPY = "This is a floor from card flags, not a verdict. Your pod decides the bracket.";
-
 /**
- * "≥ Bracket N · fast mana, 1 combo pair" — always "at least", never a bare
- * number, never a percentage (§5.3). Flags are chips; clicking one highlights
- * the triggering cards on the board (the caller does the highlighting).
+ * "≥ Bracket N · 2 Game Changers, 1 two-card combo · 4 not checked" — always "at
+ * least", never a bare number, never a percentage (§5.3). It means the deck fits the
+ * card limits of Bracket N or higher; the title says so and lists what was not checked
+ * and the cards to check by hand. Flags are chips; clicking one calls `onFlagClick`.
  */
 export function BracketVital({ bracket, error, onFlagClick, compact, className }: BracketVitalProps) {
   const flags = bracket?.flags ?? [];
   const shown = compact ? flags.slice(0, 2) : flags;
   const hidden = flags.length - shown.length;
+  const notChecked = bracket?.notChecked ?? [];
+  const handChecks = handCheckLines(bracket?.handChecks ?? []);
+  const label = bracket ? bracket.label ?? `Fits the card limits of Bracket ${bracket.floor} or higher` : null;
+  const title = [
+    label ? `${label}.` : null,
+    FLOOR_COPY,
+    flags.length ? `Flags: ${flags.join(", ")}.` : null,
+    notChecked.length ? `Not checked: ${notChecked.join("; ")}.` : null,
+    handChecks.length ? `Check by hand: ${handChecks.join("; ")}.` : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
     <div
       data-testid="bracket-vital"
@@ -32,19 +48,19 @@ export function BracketVital({ bracket, error, onFlagClick, compact, className }
       ]
         .filter(Boolean)
         .join(" ")}
-      title={flags.length ? `${FLOOR_COPY} Flags: ${flags.join(", ")}` : FLOOR_COPY}
+      title={title}
     >
       <span className="shrink-0 whitespace-nowrap text-[13px] font-semibold text-zinc-100">
         {bracket ? `≥ Bracket ${bracket.floor}` : "≥ Bracket —"}
       </span>
-      <span className="sr-only">at least. {FLOOR_COPY}</span>
+      <span className="sr-only">{label ? `${label}. ` : "at least. "}{FLOOR_COPY}</span>
       <span className="text-zinc-500">·</span>
       {!bracket && error ? (
         <span className="truncate text-[11px] text-amber-200">analysis failed</span>
       ) : !bracket ? (
         <span className="truncate text-[11px] text-zinc-400">run an analysis to see flags</span>
       ) : flags.length === 0 ? (
-        <span className="truncate text-[11px] text-zinc-400">no flags found</span>
+        <span className="truncate text-[11px] text-zinc-400">no Game Changers, fast mana or two-card combos</span>
       ) : (
         <>
           {shown.map((f) => (
@@ -67,6 +83,26 @@ export function BracketVital({ bracket, error, onFlagClick, compact, className }
             </span>
           )}
         </>
+      )}
+      {bracket && notChecked.length > 0 && (
+        <span
+          data-testid="bracket-not-checked"
+          className="shrink-0 whitespace-nowrap text-[11px] text-zinc-500"
+          title={`Not checked: ${notChecked.join("; ")}`}
+        >
+          · {notChecked.length} not checked
+          <span className="sr-only">: {notChecked.join("; ")}</span>
+        </span>
+      )}
+      {bracket && handChecks.length > 0 && (
+        <span
+          data-testid="bracket-hand-check"
+          className="shrink-0 whitespace-nowrap text-[11px] text-amber-200"
+          title={`Check by hand (not counted in the floor): ${handChecks.join("; ")}`}
+        >
+          · check by hand
+          <span className="sr-only">: {handChecks.join("; ")}</span>
+        </span>
       )}
     </div>
   );

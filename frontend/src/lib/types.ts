@@ -30,6 +30,8 @@ export interface Card {
   wincon?: boolean;
   /** Commander popularity = corpus decks led by this card (commanders only). */
   deck_count?: number | null;
+  /** A Game Changer under the bracket rules: the card file's flag, else the dated list. */
+  game_changer?: boolean;
 }
 
 export type CommanderSort = "popularity" | "name" | "ier";
@@ -289,6 +291,31 @@ export interface DeckDiagnosis {
   vitals: Vital[];
 }
 
+/** /deck/analyze `bracket_floor` (backend brackets.DeckFacts.as_dict): the lowest
+ * bracket whose card limits the deck fits. A floor, never a verdict. */
+export interface BracketFloor {
+  floor: number;
+  floor_name: string;
+  /** "fits the card limits of Bracket N or higher" */
+  label: string;
+  reasons: string[];
+  game_changers: string[];
+  fast_mana: string[];
+  two_card_combos: { combo_id: string; cards: string[]; produces: string[] }[];
+  /** What the floor did not test (extra turns, mass land denial, …). */
+  not_checked: string[];
+  /** "card file" | "list saved <date>" */
+  game_changers_source: string;
+  rules: { effective: string; source: string; source_url: string };
+}
+
+/** Cards whose wording matches something the floor does not count. Not part of the floor. */
+export interface BracketHandCheck {
+  topic: string;
+  cards: string[];
+  note: string;
+}
+
 export interface DeckAnalysis {
   card_count: number;
   mana_curve: { cmc: number; count: number }[];
@@ -298,8 +325,12 @@ export interface DeckAnalysis {
   impact: number;
   average_playability: number;
   score: number;
+  /** The floor (= bracket_floor.floor); kept for old clients. */
   bracket: number;
   bracket_reasons: string[];
+  /** Absent from an API older than the bracket floor. */
+  bracket_floor?: BracketFloor | null;
+  bracket_check_by_hand?: BracketHandCheck[];
   top_synergies: SynergyEdge[];
   keepable_hand_pct: number;
 }

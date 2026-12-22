@@ -49,7 +49,7 @@ export const CardFrame = forwardRef<HTMLDivElement, CardFrameProps>(function Car
   const [broken, setBroken] = useState(false);
   const showArt = Boolean(art) && !broken;
   const wincon = state.wincon ?? card.wincon ?? false;
-  // Numbers and glyph badges only at tile/hero (§3.3); pile gets the 14 px win-con mark,
+  // Numbers, glyph and text badges (IER, cut, GC) only at tile/hero (§3.3); pile gets the 14 px win-con mark,
   // thumb a 10 px dot. Ghost / off-color text strips collapse to a 2 px bar below tile.
   const large = size === "tile" || size === "hero";
   const pill = !large || state.cutCandidate ? null : state.ierPill ?? (card.ier != null ? String(card.ier) : null);
@@ -98,6 +98,14 @@ export const CardFrame = forwardRef<HTMLDivElement, CardFrameProps>(function Car
       )}
 
       {wincon && <span className="dd-badge dd-badge-tl dd-badge-wincon" title="Win condition" />}
+      {large && card.game_changer && (
+        <span
+          className={`dd-badge ${wincon ? "dd-badge-tl2" : "dd-badge-tl"} dd-badge-gc`}
+          title="Game Changer: counts toward the bracket card limits"
+        >
+          GC
+        </span>
+      )}
       {state.cutCandidate && large ? (
         <span className="dd-badge dd-badge-tr dd-badge-cut" title="Cut candidate">
           ✂
