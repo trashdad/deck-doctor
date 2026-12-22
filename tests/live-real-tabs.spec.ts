@@ -80,14 +80,17 @@ const respTo = (page: Page, re: RegExp) =>
   page.waitForResponse((r: Response) => re.test(r.url()) && r.request().method() === "POST" && r.status() === 200, { timeout: SLOW });
 
 const subset = (a: string[] | undefined, b: string[] | undefined) => (a ?? []).every((c) => (b ?? []).includes(c));
-const staplesOnly = (s: any) => s.reasons.length > 0 && s.reasons.every((r: any) => r.signal === "staple");
 const isDesktopProject = () => !test.info().project.name.includes("mobile");
 const tabs = (page: Page) => page.locator(isDesktopProject() ? '[data-testid="rail-tabs"]' : '[data-testid="rail-tabbar"]');
 
-/** Suggest rows must be exactly the response's suggestions minus staple-only and in-deck cards, in order. */
+/** What the Suggest tab lists for a response: Core, Fits your deck, Lands, each in the
+ *  response's order (an older back end sends one list, `suggestions`). */
+const listed = (body: any): any[] => (body.core ? [...body.core, ...body.fits, ...body.lands] : body.suggestions);
+
+/** Suggest rows must be exactly those, minus cards already in the deck. "Hide staples" is off by default. */
 async function assertSuggestMatches(page: Page, body: any) {
   const inDeck = new Set(Object.keys(deckState.state.cards));
-  const expected = body.suggestions.filter((s: any) => !staplesOnly(s) && !inDeck.has(s.card.id));
+  const expected = listed(body).filter((s: any) => !inDeck.has(s.card.id));
   expect(expected.length, "backend returned something to show").toBeGreaterThan(0);
   const rows = page.getByTestId("suggest-panel").getByTestId("rail-row");
   await expect(rows).toHaveCount(expected.length, { timeout: SLOW });
@@ -125,7 +128,8 @@ test.describe("desktop rail", () => {
       const details = s.reasons.map((r: any) => r.detail);
       const chipTitles = await row.locator("[data-reason-chip]").evaluateAll((els) => els.map((e) => e.getAttribute("title")));
       expect(chipTitles.length).toBeGreaterThan(0);
-      for (const t of chipTitles) expect(details).toContain(t);
+      // The chips keep the back end's order: its first reason leads.
+      expect(chipTitles).toEqual(details.slice(0, chipTitles.length));
       await expect(row.locator("[data-reason-sentence]")).not.toHaveText("No evidence returned for this card.");
       await row.getByRole("button", { name: /why/i }).click();
       const ev = row.locator("[data-reason-evidence] li");
@@ -156,7 +160,7 @@ test.describe("desktop rail", () => {
     const body = await recResp.then((r) => r.json());
     const ci = commander.color_identity ?? [];
     expect(ci.length, "commander identity").toBeGreaterThan(0);
-    const offColor = body.suggestions.filter((s: any) => !subset(s.card.color_identity, ci)).map((s: any) => s.card.name);
+    const offColor = listed(body).filter((s: any) => !subset(s.card.color_identity, ci)).map((s: any) => s.card.name);
     expect(offColor, "suggestions outside the commander's identity").toEqual([]);
     const { rows, expected } = await assertSuggestMatches(page, body);
     // The widest-identity row shown (exercises the store's subset gate with >1 colour).
