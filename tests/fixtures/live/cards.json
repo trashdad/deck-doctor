@@ -2047,5 +2047,163 @@
     "partner—survivors"
    ]
   }
+ ],
+ "partnerNamed": [
+  {
+   "id": "a223c85f-3952-40d0-88d4-d5c3e8cd864d",
+   "name": "Frodo, Adventurous Hobbit",
+   "cmc": 2.0,
+   "type_line": "Legendary Creature — Halfling Scout",
+   "oracle_text": "Partner with Sam, Loyal Attendant\nVigilance\nWhenever Frodo attacks, if you gained 3 or more life this turn, the Ring tempts you. Then if Frodo is your Ring-bearer and the Ring has tempted you two or more times this game, draw a card.",
+   "colors": [
+    "B",
+    "W"
+   ],
+   "color_identity": [
+    "B",
+    "W"
+   ],
+   "power": "1",
+   "toughness": "3",
+   "keywords": [
+    "Partner with",
+    "Vigilance",
+    "Partner"
+   ],
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/a/2/a223c85f-3952-40d0-88d4-d5c3e8cd864d.jpg?1783914221"
+   },
+   "ier": 11.8,
+   "mechanic_tags": [
+    "card_draw"
+   ],
+   "is_commander": true,
+   "commander_identity": [
+    "W",
+    "B"
+   ],
+   "partner_seeks": [
+    "partner with: frodo, adventurous hobbit + sam, loyal attendant"
+   ],
+   "partner_fills": [
+    "partner with: frodo, adventurous hobbit + sam, loyal attendant"
+   ]
+  },
+  {
+   "id": "cfdfa303-2578-455b-929c-a217a0261bb3",
+   "name": "Sam, Loyal Attendant",
+   "cmc": 3.0,
+   "type_line": "Legendary Creature — Halfling Peasant",
+   "oracle_text": "Partner with Frodo, Adventurous Hobbit (When this creature enters, target player may put Frodo into their hand from their library, then shuffle.)\nAt the beginning of combat on your turn, create a Food token. (It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 life.\")\nActivated abilities of Foods you control cost {1} less to activate.",
+   "colors": [
+    "G",
+    "W"
+   ],
+   "color_identity": [
+    "G",
+    "W"
+   ],
+   "power": "2",
+   "toughness": "4",
+   "keywords": [
+    "Partner with",
+    "Food",
+    "Partner"
+   ],
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/c/f/cfdfa303-2578-455b-929c-a217a0261bb3.jpg?1783914212"
+   },
+   "ier": 7.9,
+   "mechanic_tags": [
+    "lifegain",
+    "token_producer"
+   ],
+   "is_commander": true,
+   "commander_identity": [
+    "W",
+    "G"
+   ],
+   "partner_seeks": [
+    "partner with: frodo, adventurous hobbit + sam, loyal attendant"
+   ],
+   "partner_fills": [
+    "partner with: frodo, adventurous hobbit + sam, loyal attendant"
+   ]
+  },
+  {
+   "id": "915d4b61-136b-41b8-8de3-9a1b40f90216",
+   "name": "Amy Pond",
+   "cmc": 3.0,
+   "type_line": "Legendary Creature — Human",
+   "oracle_text": "Partner with Rory Williams (When this creature enters, target player may put Rory into their hand from their library, then shuffle.)\nWhenever Amy Pond deals combat damage to a player, choose a suspended card you own and remove that many time counters from it.\nDoctor's companion (You can have two commanders if the other is the Doctor.)",
+   "colors": [
+    "R"
+   ],
+   "color_identity": [
+    "R"
+   ],
+   "power": "2",
+   "toughness": "2",
+   "keywords": [
+    "Partner with",
+    "Partner",
+    "Doctor's companion"
+   ],
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/9/1/915d4b61-136b-41b8-8de3-9a1b40f90216.jpg?1783914547"
+   },
+   "ier": 7.37,
+   "mechanic_tags": [],
+   "is_commander": true,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [
+    "partner with: amy pond + rory williams",
+    "time lord doctor"
+   ],
+   "partner_fills": [
+    "partner with: amy pond + rory williams"
+   ]
+  },
+  {
+   "id": "10ea9e80-0d3a-4b75-8f29-56e88d6fe66a",
+   "name": "The Tenth Doctor",
+   "cmc": 5.0,
+   "type_line": "Legendary Creature — Time Lord Doctor",
+   "oracle_text": "Allons-y! — Whenever you attack, exile cards from the top of your library until you exile a nonland card. Put three time counters on it. If it doesn't have suspend, it gains suspend.\nTimey-Wimey — {7}: Time travel three times. Activate only as a sorcery. (For each suspended card you own and each permanent you control with a time counter on it, you may add or remove a time counter. Then do it two more times.)",
+   "colors": [
+    "R",
+    "U"
+   ],
+   "color_identity": [
+    "R",
+    "U"
+   ],
+   "power": "3",
+   "toughness": "5",
+   "keywords": [
+    "Allons-y!",
+    "Time Travel",
+    "Timey-Wimey"
+   ],
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/1/0/10ea9e80-0d3a-4b75-8f29-56e88d6fe66a.jpg?1783914608"
+   },
+   "ier": 5.78,
+   "mechanic_tags": [
+    "counter_payoff",
+    "counter_producer"
+   ],
+   "is_commander": true,
+   "commander_identity": [
+    "U",
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": [
+    "time lord doctor"
+   ]
+  }
  ]
 }

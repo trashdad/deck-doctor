@@ -5,7 +5,6 @@ import { useQuery } from "@tanstack/react-query";
 import { searchCards, getCommanders } from "@/lib/api";
 import type { Card, CommanderSort } from "@/lib/types";
 import { useDeck, commanderIdentity, withinIdentity } from "@/store/deck";
-import { isValidPartner } from "@/lib/partners";
 import { useUI } from "@/store/ui";
 import { CardTile } from "./CardTile";
 import { CardInteractive } from "./card/CardInteractive";
@@ -125,25 +124,22 @@ export function SearchPanel({ onAdd }: { onAdd: (card: Card) => void }) {
 
   // Server sorts (popularity/name/ier) + filters by color identity; the free-text
   // box filters the returned list instantly client-side (no refetch per keystroke).
+  // While choosing a partner it lists the cards the API pairs with the commander, among
+  // them Backgrounds, which can never lead a deck alone.
+  const partnerFor = partnerPick ? existingCommander?.id : undefined;
   const commandersQuery = useQuery({
-    queryKey: ["commanders", cmdColors, cmdSort],
-    queryFn: () => getCommanders({ colors: cmdColors.join(""), sort: cmdSort }),
+    queryKey: ["commanders", cmdColors, cmdSort, partnerFor ?? ""],
+    queryFn: () => getCommanders({ colors: cmdColors.join(""), sort: cmdSort, partner_for: partnerFor }),
     staleTime: 60_000,
     enabled: tab === "commanders",
   });
 
   const commandersList = commandersQuery.data ?? [];
-  let filteredCommanders = cmdQ.trim()
+  const filteredCommanders = cmdQ.trim()
     ? commandersList.filter((c) =>
         c.name.toLowerCase().includes(cmdQ.toLowerCase()),
       )
     : commandersList;
-  // While choosing a partner, only show cards that legally pair with the commander.
-  if (partnerPick && existingCommander) {
-    filteredCommanders = filteredCommanders.filter((c) =>
-      isValidPartner(c, existingCommander),
-    );
-  }
 
   return (
     <section className="flex w-80 shrink-0 flex-col border-r border-accent/30 bg-panel/80 backdrop-blur-sm">

@@ -1588,24 +1588,38 @@ test.describe("Partners and colors follow the API (backend app/commanders.py)", 
     expect(await offered(page, faceless, [giants, wyll, dargo])).toEqual(names(giants, wyll));
   });
 
-  test("PR3 the partner picker lists only the cards the API's fields pair", async ({ page }) => {
+  test("PR3 the partner picker asks the API who can partner this commander", async ({ page }) => {
+    // Raised by Giants cannot lead a deck alone, so the plain commander list never has it.
     await gotoDeck(page, {
-      state: deckLedBy([wyll]),
+      state: deckLedBy([faceless]),
       before: (p) =>
-        p.route(`**${API_PREFIX}/cards/commanders**`, (route) =>
-          route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([thrasios, dargo, faceless, atreus]) })),
+        p.route(`**${API_PREFIX}/cards/commanders**`, (route) => {
+          const lead = new URL(route.request().url()).searchParams.get("partner_for");
+          const list = lead === faceless.id ? [giants, wyll] : [thrasios, dargo, faceless, atreus];
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(list) });
+        }),
     });
     await page.locator('[data-testid="add-partner"]').click();
     const find = page.locator('[data-testid="find-panel"]');
-    await expect(find).toContainText("1 of 4 commanders");
-    await expect(find.getByText(faceless.name).first()).toBeVisible();
+    await expect(find).toContainText("2 of 2 commanders");
+    await find.locator('[data-testid="commander-tile"]').first().click();
+    await expect(page.locator(`[data-card-id="${giants.id}"][data-context="commander"]`).first()).toBeVisible();
+    await expect(page.locator(`[data-card-id="${faceless.id}"][data-context="commander"]`).first()).toBeVisible();
   });
 
   test("PR4 card objects saved before the API sent the fields still pair, and never wrongly", async ({ page }) => {
     const old = ({ partner_seeks: _s, partner_fills: _f, ...c }: Card): Card => c;
     expect(await offered(page, old(thrasios), [dargo, atreus].map(old))).toEqual(names(dargo));
-    // A saved commander beside a card the API just sent.
-    expect(await offered(page, old(wyll), [giants, thrasios])).toEqual(names(giants));
+    // A saved commander beside cards the API just sent. Faceless One is a Background too.
+    expect(await offered(page, old(wyll), [giants, faceless, thrasios])).toEqual(names(giants, faceless));
+  });
+
+  test("PR6 saved cards: a comma in a \"Partner with\" name, two abilities, \"Partner—[text]\"", async ({ page }) => {
+    const old = ({ partner_seeks: _s, partner_fills: _f, ...c }: Card): Card => c;
+    const [frodo, sam, amy, doctor] = FX.partnerNamed;
+    expect(await offered(page, old(frodo), [sam, doctor])).toEqual(names(sam));
+    expect(await offered(page, old(amy), [doctor, sam])).toEqual(names(doctor));
+    expect(await offered(page, old(atreus), [kratos, ellie])).toEqual(names(kratos));
   });
 
   test("PR5 the pips show the colors the API gives the command zone", async ({ page }) => {

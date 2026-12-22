@@ -75,6 +75,9 @@ export const FX = fx as unknown as {
    * Frontiers (Choose a Background); Raised by Giants (a Background); Atreus and Kratos
    * (Partner—Father & son); Ellie, Brick Master (Partner—Survivors). */
   partnerRule: Card[];
+  /** Frodo and Sam ("Partner with" each other, a comma in both names); Amy Pond (Partner
+   * with Rory Williams, and Doctor's companion); The Tenth Doctor. */
+  partnerNamed: Card[];
 };
 
 export const API_PREFIX = "/deck-doctor/api";

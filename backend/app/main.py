@@ -205,13 +205,16 @@ def commanders(
     colors: str = "",
     sort: Literal["popularity", "name", "ier"] = "popularity",
     limit: int = Query(0, le=2000),
+    partner_for: str = "",
 ) -> list[dict]:
-    """Cards that may lead a deck (app/commanders.is_commander), with `deck_count`.
+    """Cards that may lead a deck (app/commanders.is_commander), with `deck_count`; with
+    `partner_for` = a commander's card id, the cards that may be its second commander.
 
     Defaults to most-played-first (corpus deck count). `q` = name substring,
     `colors` = WUBRG color-identity subset filter, `sort` = popularity|name|ier.
     """
-    return get_store().commanders(q=q, colors=colors, sort=sort, limit=limit)
+    return get_store().commanders(q=q, colors=colors, sort=sort, limit=limit,
+                                  partner_for=partner_for)
 
 
 @app.get("/cards/oracle", response_model=list[Card])

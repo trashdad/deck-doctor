@@ -93,7 +93,7 @@ _COMPLEMENT_PAIRS: list[tuple[str, str]] = [
 ]
 
 from . import brackets, config, db
-from .commanders import WUBRG, commander_identity, is_commander, partner_tokens
+from .commanders import WUBRG, commander_identity, is_commander, is_partner_pair, partner_tokens
 
 # EDHREC kill switch (docs/plans/2026-11-24-edhrec-compliance.md).
 # DECKDOCTOR_EDHREC_SIGNAL=on (default) | off. When off, edhrec_metrics is not
@@ -469,8 +469,10 @@ class Store:
         print(f"land_meta: {len(self.land_meta)} entries loaded")
 
     def commanders(self, q: str = "", colors: str = "", sort: str = "popularity",
-                   limit: int = 0) -> list[dict]:
+                   limit: int = 0, partner_for: str = "") -> list[dict]:
         """Cards that may lead a deck (app/commanders.is_commander), with `deck_count`.
+        With `partner_for` (a card id): the cards that may stand beside that commander
+        instead (commanders.is_partner_pair), Backgrounds included.
 
         q = case-insensitive name substring; colors = WUBRG subset the colors the
         commander gives its zone must contain (commanders.commander_identity: all five
@@ -479,9 +481,10 @@ class Store:
         """
         q = q.lower().strip()
         color_set = {c.upper() for c in colors if c.strip()}
+        lead = self._cards.get(partner_for)
         out: list[dict] = []
         for cid, card in self._cards.items():
-            if not is_commander(card):
+            if not (is_partner_pair(card, lead) if partner_for else is_commander(card)):
                 continue
             if q and q not in (card.get("name") or "").lower():
                 continue

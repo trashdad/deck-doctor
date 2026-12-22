@@ -107,13 +107,14 @@ export function searchCards(params: {
 }
 
 export function getCommanders(
-  params: { q?: string; colors?: string; sort?: CommanderSort; limit?: number } = {},
+  params: { q?: string; colors?: string; sort?: CommanderSort; limit?: number; partner_for?: string } = {},
 ): Promise<Card[]> {
   const qs = new URLSearchParams();
   if (params.q) qs.set("q", params.q);
   if (params.colors) qs.set("colors", params.colors);
   if (params.sort) qs.set("sort", params.sort);
   if (params.limit != null) qs.set("limit", String(params.limit));
+  if (params.partner_for) qs.set("partner_for", params.partner_for);
   const suffix = qs.toString();
   return get<Card[]>(`/cards/commanders${suffix ? `?${suffix}` : ""}`);
 }

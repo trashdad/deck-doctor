@@ -229,6 +229,35 @@ def test_store_commanders_color_filter_reads_the_zone_identity(card):
     assert {c["name"] for c in s.commanders(colors="R")} == set(names)
 
 
+def test_store_commanders_lists_who_can_partner_a_commander(card):
+    """The partner picker's list: Backgrounds cannot lead alone, so the commander list
+    never had them and Faceless One was offered no partner at all (review-G finding 1)."""
+    names = ["Faceless One", "Raised by Giants", "Wyll, Blade of Frontiers",
+             "Krenko, Mob Boss", "Thrasios, Triton Hero", "Ardenn, Intrepid Archaeologist"]
+    s = _store_with({card(n)["id"]: card(n) for n in names})
+
+    def partners(name, **kw):
+        return {c["name"] for c in s.commanders(partner_for=card(name)["id"], **kw)}
+    assert partners("Faceless One") == {"Raised by Giants", "Wyll, Blade of Frontiers"}
+    assert partners("Wyll, Blade of Frontiers") == {"Raised by Giants", "Faceless One"}
+    assert partners("Thrasios, Triton Hero") == {"Ardenn, Intrepid Archaeologist"}
+    assert partners("Krenko, Mob Boss") == set()
+    assert partners("Faceless One", colors="G") == {"Raised by Giants"}
+    assert s.commanders(partner_for="no such card") == []
+
+
+def test_the_api_lists_who_can_partner_a_commander(card):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    r = TestClient(app).get("/cards/commanders",
+                            params={"partner_for": card("Faceless One")["id"], "sort": "name"})
+    assert r.status_code == 200
+    got = {c["name"]: c for c in r.json()}
+    assert "Raised by Giants" in got and "Wyll, Blade of Frontiers" in got
+    assert "Faceless One" not in got and "Krenko, Mob Boss" not in got
+    assert got["Raised by Giants"]["is_commander"] is False
+
+
 COMMANDER_FLAG_CASES = [
     ("Krenko, Mob Boss", True),                           # legendary creature
     ("Shorikai, Genesis Engine", True),                   # legendary Vehicle with P/T
