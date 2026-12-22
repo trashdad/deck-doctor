@@ -8,8 +8,9 @@ meets a database error answers 503 with a plain sentence instead of an empty lis
 
 Optional, by the Store's own loaders: the scores build's `cards` (IER, mechanic tags), the
 semantic tag tables, `edhrec_metrics`, `engines`, `corpus_decks` and the Spellbook tables.
-Required: `card_cooccurrence` (the staples and every suggestion), `synergies`,
-`card_relationships`.
+Required (store.REQUIRED_TABLES): `card_cooccurrence` (the staples and every suggestion),
+`synergies` (/deck/analyze), `card_relationships` (suggestions, cuts, completion). The Store
+does not build without them, and /health says which are missing.
 """
 
 import sys
@@ -116,6 +117,53 @@ def test_a_missing_required_table_raises(fake_db, table):
     fake_db(absent=[table])
     with pytest.raises(psycopg2.Error):
         _load_all(_store())
+
+
+@pytest.fixture
+def fresh_store_cache():
+    """Let a test make get_store() build again, and leave the real Store to the others."""
+    get_store.cache_clear()
+    yield
+    get_store.cache_clear()
+
+
+REQUIRED = ("card_cooccurrence", "card_relationships", "synergies")
+
+
+@pytest.mark.parametrize("table", REQUIRED)
+def test_the_store_does_not_build_without_a_required_table(fake_db, tmp_path, table):
+    """`synergies` and `card_relationships` were read only per request, so a Store without
+    them started, /health said ok, and /deck/analyze or /deck/recommend then failed."""
+    fake_db(absent=[table])
+    with pytest.raises(store_mod.MissingTables) as caught:
+        Store(tmp_path / "no-cards.json")
+    assert caught.value.tables == [table] and table in str(caught.value)
+
+
+def test_every_missing_required_table_is_named_at_once(fake_db, tmp_path):
+    fake_db(absent=REQUIRED)
+    with pytest.raises(store_mod.MissingTables) as caught:
+        Store(tmp_path / "no-cards.json")
+    assert caught.value.tables == sorted(REQUIRED)
+
+
+def test_a_store_with_the_required_tables_alone_builds(fake_db, tmp_path):
+    fake_db(absent=OPTIONAL)
+    assert Store(tmp_path / "no-cards.json")._engines == []
+
+
+def test_health_says_what_is_missing(fake_db, fresh_store_cache):
+    from app.main import DATABASE_UNAVAILABLE, app
+    fake_db(absent=["synergies", "card_relationships", "engines"])
+    client = TestClient(app, raise_server_exceptions=False)
+    r = client.get("/health")
+    assert r.status_code == 503
+    body = r.json()
+    assert body["status"] == "unavailable"
+    assert body["missing_tables"] == ["card_relationships", "synergies"]    # engines may be absent
+    # every other request that needs the Store gives the sentence, not a table name
+    other = client.get("/cards/commanders")
+    assert other.status_code == 503 and other.json()["detail"] == DATABASE_UNAVAILABLE
 
 
 @pytest.mark.parametrize("table", OPTIONAL[:7] + ("card_cooccurrence",))

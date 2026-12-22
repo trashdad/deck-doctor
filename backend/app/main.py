@@ -35,7 +35,7 @@ from .models import (Card, CompleteResponse, CutsResponse, DeckAnalysis, DeckCom
                      UpgradeResponse, UpgradeSweepResponse)
 from . import brackets, db
 from .auth import current_user, require_local_or_admin, require_user
-from .store import get_store
+from .store import MissingTables, get_store
 from .commanders import COMMANDER_RULE, command_zone_problem, commander_identity
 from .suggest import recommend
 from . import suggest as suggest_module
@@ -134,8 +134,16 @@ for _error in DATABASE_UNAVAILABLE_ERRORS:
 
 
 @app.get("/health")
-def health() -> dict:
-    store = get_store()
+def health():
+    """"ok" with the Store's counts. 503 when the Store cannot be built; when that is
+    because required tables are absent, `missing_tables` names them."""
+    try:
+        store = get_store()
+    except MissingTables as exc:
+        log.warning("health: %s", exc)            # table names only (store.REQUIRED_TABLES)
+        return JSONResponse(status_code=503, headers={"Retry-After": "30"},
+                            content={"status": "unavailable", "detail": DATABASE_UNAVAILABLE,
+                                     "missing_tables": exc.tables})
     return {
         "status": "ok",
         "scores_loaded": store.scores_loaded,

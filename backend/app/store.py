@@ -13,6 +13,8 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
+import psycopg2.errors
+
 
 def is_wincon(card: dict) -> bool:
     """Heuristic: can this card reasonably END the game on its own?
@@ -122,6 +124,27 @@ def land_meta_path() -> Path:
     return Path(raw) if raw else DEFAULT_LAND_META_PATH
 
 
+# What the Store cannot work without, with every column its SQL reads: the staples and every
+# suggestion, the typed pairs (/deck/recommend, /deck/complete, /deck/cuts, /deck/graph) and
+# the pair scores (/deck/analyze). Everything else may be absent: its loader asks first.
+REQUIRED_TABLES = {
+    "card_cooccurrence": ("a", "b", "co_count", "lift", "jaccard", "support"),
+    "card_relationships": ("a", "b", "similarity", "synergy_ab", "synergy_ba",
+                           "anti_synergy", "combo", "combo_id"),
+    "synergies": ("card_a", "card_b", "css", "der", "lift"),
+}
+
+
+class MissingTables(psycopg2.errors.UndefinedTable):
+    """The database lacks tables in REQUIRED_TABLES (or columns of theirs). An
+    UndefinedTable, so it is handled as the failing read it stands in for: a 503, and the
+    next request builds the Store again. /health names `tables`."""
+
+    def __init__(self, tables: list[str]):
+        super().__init__("missing required tables: " + ", ".join(tables))
+        self.tables = tables
+
+
 # A positive, finite lift: the rows Store.cooccurrence_totals adds up (see there).
 _LIFT_OK = "lift > 1 AND lift <= 1.7976931348623157e308"
 
@@ -132,6 +155,7 @@ class Store:
         self._ier: dict[str, float] = {}
         self._tags: dict[str, list[str]] = {}
         self.scores_loaded = False
+        self._require_tables()
         self._load_cards(cards_path)
         self._load_score_enrichment()
         self._load_semantics()
@@ -142,6 +166,12 @@ class Store:
         self._load_spellbook()
         self._load_commander_decks()
         self._load_land_meta(cards_path)
+
+    def _require_tables(self) -> None:
+        missing = sorted(t for t, columns in REQUIRED_TABLES.items()
+                         if not db.has_table(t, *columns))
+        if missing:
+            raise MissingTables(missing)
 
     def _load_cards(self, path: Path) -> None:
         if not path.exists():
