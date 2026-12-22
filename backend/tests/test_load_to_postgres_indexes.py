@@ -75,3 +75,64 @@ def test_real_index_list_and_analyze(conn):
         cur.execute("SELECT COUNT(*) FROM pg_stat_user_tables WHERE schemaname = %s "
                     "AND last_analyze IS NOT NULL", (SCHEMA,))
         assert cur.fetchone()[0] == 2
+
+
+def test_a_column_list_and_include_are_checked_like_one_column(conn):
+    """A composite or covering index is skipped when its table or any column is absent,
+    and created when all are there (the old pattern only understood `ON t(col)`)."""
+    lp = _loader()
+    with conn.cursor() as cur:
+        cur.execute("CREATE TABLE pairs_fx (a TEXT, b TEXT, lift DOUBLE PRECISION)")
+    stmts = [
+        "CREATE INDEX IF NOT EXISTS idx_x2 ON no_such_table(a, lift) INCLUDE (b)",
+        "CREATE INDEX IF NOT EXISTS idx_c2 ON pairs_fx(a, no_such_col) INCLUDE (b)",
+        "CREATE INDEX IF NOT EXISTS idx_i2 ON pairs_fx(a, lift) INCLUDE (no_such_col)",
+        "CREATE INDEX IF NOT EXISTS idx_ok2 ON pairs_fx(a, lift DESC) INCLUDE (b)",
+    ]
+    assert lp.create_indexes(conn, stmts) == []
+    assert {"idx_x2", "idx_c2", "idx_i2"}.isdisjoint(_indexes(conn))
+    assert "idx_ok2" in _indexes(conn)
+
+
+def test_cooccurrence_indexes_make_the_store_reads_index_only(conn, monkeypatch):
+    """Plan F6: the loader's own indexes, then its VACUUM ANALYZE, serve the Store's deck
+    aggregate as an index-only scan on both sides (no heap fetches) and the per-card top
+    K as a backward index scan. Seq and bitmap scans are switched off so the planner shows
+    whether the indexes CAN serve the reads; a tiny table would otherwise be scanned."""
+    from app import db
+    from app.store import Store
+    from app.suggest import LIFT_K, LIFT_NORM_CAP
+
+    lp = _loader()
+    with conn.cursor() as cur:
+        cur.execute("CREATE TABLE card_cooccurrence (a TEXT, b TEXT, co_count BIGINT, "
+                    "lift DOUBLE PRECISION, jaccard DOUBLE PRECISION, support BIGINT)")
+        cur.execute("INSERT INTO card_cooccurrence SELECT 'c' || i, 'c' || j, 20, "
+                    "1 + ((i * 7 + j) % 13) / 4.0, 0.1, 20 FROM generate_series(1, 60) i, "
+                    "generate_series(1, 60) j WHERE 'c' || i < 'c' || j")
+    conn.commit()
+    assert lp.create_indexes(conn) == []
+    assert {"idx_cooc_a_lift", "idx_cooc_b_lift"} <= _indexes(conn)
+    lp.analyze_tables(conn, ["card_cooccurrence"])
+
+    seen = []
+    monkeypatch.setattr(db, "query", lambda sql, params=(): seen.append((sql, params)) or [])
+    store = Store.__new__(Store)
+    store.cooccurrence_totals(["c1", "c2", "c3"], LIFT_K, LIFT_NORM_CAP)
+    store.cooccurrence_neighbors("c1", 30)
+
+    def plan(sql, params):
+        with conn.cursor() as cur:
+            cur.execute("SET enable_seqscan = off")
+            cur.execute("SET enable_bitmapscan = off")
+            cur.execute("EXPLAIN (ANALYZE, COSTS OFF) " + sql, params)
+            return "\n".join(r[0] for r in cur.fetchall())
+
+    totals = plan(*seen[0])
+    assert "Index Only Scan using idx_cooc_a_lift" in totals, totals
+    assert "Index Only Scan using idx_cooc_b_lift" in totals, totals
+    assert totals.count("Heap Fetches: 0") == 2, totals
+    top_k = plan(*seen[1])
+    assert "Index Scan Backward using idx_cooc_a_lift" in top_k, top_k
+    assert "Sort" not in top_k, top_k
+    conn.rollback()

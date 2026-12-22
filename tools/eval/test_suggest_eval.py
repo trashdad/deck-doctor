@@ -49,6 +49,47 @@ def test_backend_raises_instead_of_returning_nothing(tmp_path):
         backend.query("DELETE FROM t")              # read-only
 
 
+def test_store_cooccurrence_totals_through_the_stand_in(tmp_path, monkeypatch):
+    """Plan F6: the Store's one-query co-occurrence aggregate runs through the stand-in
+    and equals the Python accumulation over every partner (no top K). The same check on
+    Postgres is backend/tests/test_cooccurrence_totals.py."""
+    from app.store import Store
+    from app.suggest import LIFT_K, LIFT_NORM_CAP, lift_to_norm
+    rng = random.Random(6)
+    cards = [f"c{i:03d}" for i in range(60)]
+    pairs = set()
+    while len(pairs) < 900:
+        pairs.add(tuple(sorted(rng.sample(cards, 2))))
+    rows = [(a, b, rng.choice([None, 1.0, 0.4, 1e6]) if k % 37 == 0 else rng.uniform(0.2, 9.0))
+            for k, (a, b) in enumerate(sorted(pairs))]
+    part = tmp_path / "cooc.sqlite"
+    con = sqlite3.connect(part)
+    con.execute("CREATE TABLE card_cooccurrence (a TEXT, b TEXT, co_count INT, lift REAL, "
+                "jaccard REAL, support INT, PRIMARY KEY (a, b)) WITHOUT ROWID")
+    con.executemany("INSERT INTO card_cooccurrence VALUES (?, ?, 1, ?, 0.1, 1)", rows)
+    con.commit()
+    con.close()
+    deck = cards[:12] + ["not-a-card"]
+    expected: dict = {}
+    for a, b, lift in rows:
+        for mine, other in ((a, b), (b, a)):
+            norm = lift_to_norm(lift or 0.0)
+            if mine in deck and norm > 0.0:
+                total, hits = expected.get(other, (0.0, 0))
+                expected[other] = (total + norm, hits + 1)
+    assert len(expected) > 40
+
+    _keep_db(monkeypatch)
+    evaldb.SqliteBackend([part]).install()
+    store = Store.__new__(Store)
+    got = store.cooccurrence_totals(deck, LIFT_K, LIFT_NORM_CAP)
+    assert set(got) == set(expected)
+    for cid, (total, hits) in expected.items():
+        assert got[cid][0] == pytest.approx(total, abs=1e-6) and got[cid][1] == hits, cid
+    assert store.cooccurrence_totals([], LIFT_K, LIFT_NORM_CAP) == {}
+    assert store.cooccurrence_totals(["no-such-card"], LIFT_K, LIFT_NORM_CAP) == {}
+
+
 def test_backend_refuses_a_table_in_two_parts(tmp_path):
     for name in ("a", "b"):
         sqlite3.connect(tmp_path / f"{name}.sqlite").executescript("CREATE TABLE t (a TEXT);")

@@ -226,11 +226,19 @@ def test_high_inclusion_card_without_synergy_can_be_suggested():
     # old blend scored them 0 for an empty deck and dropped them.
     cmd = _id("The Ur-Dragon")
     edh = store.edhrec_for(cmd)
+    # Plan F6: co-occurrence now reads every partner of the deck (93 for Ur-Dragon alone
+    # in the test database, against a top 30 before), so more cards score and such a
+    # card sits lower in the list (Exotic Orchard: rank 51 -> 72) with a higher score
+    # (0.182 -> 0.205). The rule is that it is scored by its inclusion, not dropped.
+    from app.suggest import INCLUSION_WEIGHT, recommend
     picks = [cid for cid, (syn, inc) in edh.items() if (syn or 0) <= 0 and (inc or 0) >= 0.5]
     assert picks, "expected an Ur-Dragon card with synergy <= 0 and inclusion >= 50%"
-    body = _recommend(cmd, limit=60).json()
-    got = {s["card"]["id"] for s in body["suggestions"]}
-    assert got & set(picks)
+    body = recommend(store, cmd, [], limit=120)        # the endpoint stops at 60
+    got = {s["card"]["id"]: s["score"] for s in body["suggestions"]}
+    found = set(got) & set(picks)
+    assert found
+    for cid in found:
+        assert got[cid] >= INCLUSION_WEIGHT * edh[cid][1] - 1e-6
 
 
 def test_unit_clamp_treats_nan_and_none_as_zero():

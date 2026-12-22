@@ -625,6 +625,34 @@ class Store:
         rows.sort(key=lambda r: -(r[1] or 0.0))
         return [(r[0], r[1] or 0.0, r[2] or 0.0) for r in rows[:limit]]
 
+    def cooccurrence_totals(self, card_ids, lift_k: float,
+                            cap: float) -> dict[str, tuple[float, int]]:
+        """{other_id: (sum, hits)} over EVERY stored pair of `other` with a card of
+        `card_ids` whose lift is above 1: sum of min(1 - exp(-lift_k * (lift - 1)), cap),
+        hits = how many of `card_ids` it is paired with. One query for the whole deck.
+        `lift_k` and `cap` are suggest.LIFT_K and suggest.LIFT_NORM_CAP (suggest imports
+        this module, so the caller passes them). A card of `card_ids` that pairs with
+        another one appears too; empty or unknown ids give {}.
+
+        Written as k * (1 - lift), not -k * (lift - 1): psycopg2 pastes a parameter in as
+        text, and a minus sign before a negative one would start an SQL comment. The
+        exponent is floored at -700 because Postgres RAISES on exp() underflow (below
+        about -745; the eval's production-size table has lifts up to about 4,750), and
+        db.query would turn that error into no co-occurrence at all. The floor changes no value: any exponent
+        below ln(1 - cap), about -13.8, already gives the cap, in SQL as in Python."""
+        ids = sorted({c for c in card_ids if c})
+        if not ids:
+            return {}
+        rows = db.query(
+            "SELECT other, SUM(LEAST(1 - EXP(GREATEST(%s * (1 - lift), -700)), %s)), "
+            "COUNT(*) FROM ("
+            "SELECT b AS other, lift FROM card_cooccurrence WHERE a = ANY(%s) AND lift > 1 "
+            "UNION ALL "
+            "SELECT a AS other, lift FROM card_cooccurrence WHERE b = ANY(%s) AND lift > 1"
+            ") AS pairs GROUP BY other",
+            (float(lift_k), float(cap), ids, ids))
+        return {other: (float(total), int(hits)) for other, total, hits in rows}
+
     def synergy_neighbors(self, card_id: str, limit: int = 30) -> list[tuple[str, float]]:
         """[(other_id, max(synergy_ab, synergy_ba))] ordered desc."""
         rows = db.query(

@@ -51,8 +51,17 @@ INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_syn_b ON synergies(card_b)",
     "CREATE INDEX IF NOT EXISTS idx_rel_a ON card_relationships(a)",
     "CREATE INDEX IF NOT EXISTS idx_rel_b ON card_relationships(b)",
-    "CREATE INDEX IF NOT EXISTS idx_cooc_a ON card_cooccurrence(a)",
-    "CREATE INDEX IF NOT EXISTS idx_cooc_b ON card_cooccurrence(b)",
+    # card_cooccurrence, one per side. Key (side, lift) serves the per-card top K
+    # (Store.cooccurrence_neighbors: WHERE a = %s ORDER BY lift DESC LIMIT k, a backward
+    # scan with no sort) and the deck aggregate (Store.cooccurrence_totals: WHERE
+    # a = ANY(..) AND lift > 1); INCLUDE the other side makes the aggregate an index-only
+    # scan once VACUUM has set the visibility map (VACUUM_TABLES). Chosen from the plans
+    # on a 2.73M-pair table (plan F6, 2026-12-22): with single-column (a) and (b) the
+    # b side read ~45k scattered heap blocks (aggregate 123-133 ms median for a 99-card
+    # deck, top-K path 312-372 ms); with these, no heap reads (aggregate 68-75 ms, top-K
+    # 56-57 ms). They cost ~295 MB each on that table, against ~20 MB for (a) or (b).
+    "CREATE INDEX IF NOT EXISTS idx_cooc_a_lift ON card_cooccurrence(a, lift) INCLUDE (b)",
+    "CREATE INDEX IF NOT EXISTS idx_cooc_b_lift ON card_cooccurrence(b, lift) INCLUDE (a)",
     "CREATE INDEX IF NOT EXISTS idx_edhrec_cmd ON edhrec_metrics(commander)",
     "CREATE INDEX IF NOT EXISTS idx_corpus_decks_cmd ON corpus_decks(commander)",
     # /v1/simmander per-commander + decklist reads (and the export's ordered stream)
@@ -105,24 +114,38 @@ def load_table(scur, pcur, store: str, table: str) -> int:
     return total
 
 
-_INDEX_TARGET = re.compile(r"\bON\s+(\w+)\s*\((\w+)\)")
+# Tables VACUUMed (not only ANALYZEd) after a reload: their reads are index-only scans,
+# which need the visibility map that only VACUUM sets on freshly loaded rows.
+VACUUM_TABLES = frozenset({"card_cooccurrence"})
+
+# `ON table (col [DESC], ...) [INCLUDE (col, ...)]`
+_INDEX_TARGET = re.compile(r"\bON\s+(\w+)\s*\(([^)]*)\)(?:\s*INCLUDE\s*\(([^)]*)\))?",
+                           re.IGNORECASE)
+
+
+def _index_columns(m: re.Match) -> list[str]:
+    """Column names of an index statement's key list and INCLUDE list."""
+    parts = (m.group(2) or "").split(",") + (m.group(3) or "").split(",")
+    return [p.split()[0] for p in parts if p.strip()]
 
 
 def create_indexes(pconn, indexes=INDEXES) -> list[str]:
     """Create each index in its own SAVEPOINT, so one failure never rolls back the
-    others. An index whose table or column does not exist (a store file was absent,
-    or an older schema) is skipped with a note; any other error is returned so the
-    caller exits non-zero."""
+    others. An index whose table or any column (key or INCLUDE) does not exist (a store
+    file was absent, or an older schema) is skipped with a note; any other error is
+    returned so the caller exits non-zero."""
     failed: list[str] = []
     with pconn.cursor() as cur:
         for stmt in indexes:
             m = _INDEX_TARGET.search(stmt)
             if m:
-                cur.execute("SELECT 1 FROM information_schema.columns WHERE "
-                            "table_schema = current_schema() AND table_name = %s "
-                            "AND column_name = %s", (m.group(1), m.group(2)))
-                if cur.fetchone() is None:
-                    print(f"[index] skip, {m.group(1)}.{m.group(2)} absent: {stmt}",
+                cur.execute("SELECT column_name FROM information_schema.columns WHERE "
+                            "table_schema = current_schema() AND table_name = %s",
+                            (m.group(1),))
+                have = {r[0] for r in cur.fetchall()}
+                missing = [c for c in _index_columns(m) if c not in have]
+                if missing:
+                    print(f"[index] skip, {m.group(1)}.{','.join(missing)} absent: {stmt}",
                           file=sys.stderr)
                     continue
             cur.execute("SAVEPOINT idx")
@@ -139,14 +162,22 @@ def create_indexes(pconn, indexes=INDEXES) -> list[str]:
 
 def analyze_tables(pconn, tables: list[str]) -> None:
     """Fresh planner statistics for the reloaded tables (they are empty after a
-    DROP/CREATE until autovacuum gets to them)."""
+    DROP/CREATE until autovacuum gets to them). VACUUM_TABLES are vacuumed as well, so
+    their index-only scans need no heap fetches from the first request on. PARALLEL 0
+    (Postgres 13 or later; production runs 14): on this branch's test database a
+    parallel vacuum of the 2.7M-pair table asked for a 64 MB shared-memory segment and
+    was refused ("No space left on device"); a freshly loaded table has no dead rows
+    for parallel workers to clean anyway."""
     pconn.commit()
     old = pconn.autocommit
     pconn.autocommit = True
     try:
         with pconn.cursor() as cur:
             for t in tables:
-                cur.execute(f'ANALYZE "{t}"')
+                if t in VACUUM_TABLES:
+                    cur.execute(f'VACUUM (ANALYZE, PARALLEL 0) "{t}"')
+                else:
+                    cur.execute(f'ANALYZE "{t}"')
     finally:
         pconn.autocommit = old
 

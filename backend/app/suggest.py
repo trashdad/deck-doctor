@@ -7,10 +7,13 @@ Online, read-time blend over the prebuilt tables (no offline build of its own):
              + w_struct * mean synergy(c, d) over deck members d
              + w_engine * engine_completion(c, deck)
 
-The means are computed by ACCUMULATION: one pass over each deck member's indexed
-neighbor list adds that member's contribution to the candidate's running sum, and
-the sum is divided by |deck| at the end. Missing pairs contribute 0 — identical
-math to the spec's mean(), but O(|deck| * K) instead of O(|deck|^2 * K) queries.
+Co-occurrence is read in ONE aggregate query (Store.cooccurrence_totals): for every
+card stored as a partner of any deck member with lift > 1, the sum of liftnorm over
+those members and how many there are. Every stored partner counts, not a top K per
+member: a card played with many of the deck's cards adds up even when it is no single
+card's strongest partner. The text-pair mean is still an accumulation over each
+member's top NEIGHBOR_K neighbors. Both sums are divided by |deck| at the end; missing
+pairs contribute 0.
 
 Cold-start tiers when the commander has no EDHREC rows:
   1. "edhrec"        — full blend.
@@ -40,7 +43,7 @@ WEIGHTS = {"edh": 0.45, "cooc": 0.30, "struct": 0.15, "engine": 0.10}
 # The engine/combo-completion bonus is added outside the mix, so a missing combo piece is
 # not pushed out by popular staples (same Recall@25 as mixing it, measured 2026-10-07).
 INCLUSION_WEIGHT = 0.3
-NEIGHBOR_K = 30          # neighbors pulled per deck member per signal
+NEIGHBOR_K = 30          # per-member top K: recommend's text pairs, doctor.py's cuts
 ENGINE_BONUS_ASSERTED = 1.0    # an asserted engines row: a combo, under the combo rules
 ENGINE_BONUS_CANDIDATE = 0.3   # a mined engines row (from card text): not a combo
 SPELLBOOK_BONUS = 1.2    # curated Commander Spellbook combos outrank both
@@ -61,7 +64,9 @@ def _unit(x) -> float:
 
 
 # Mirror of scoring/cooccurrence/fuse.py::lift_to_norm (backend must not import scoring/).
+# Stated once: lift_to_norm below and the SQL of Store.cooccurrence_totals use these two.
 LIFT_K = 0.25
+LIFT_NORM_CAP = 0.999999
 
 # Commander bans now update themselves: scoring/prep_cards.py keeps only cards Scryfall
 # marks legal in Commander, and the card_update job (deckdoctor-cardupdate.timer, nightly)
@@ -77,7 +82,7 @@ def lift_to_norm(lift: float) -> float:
     """Map raw lift in [0, inf) to [0, 1): 0 when lift <= 1 (no positive association)."""
     if lift <= 1.0:
         return 0.0
-    return min(1.0 - math.exp(-LIFT_K * (lift - 1.0)), 0.999999)
+    return min(1.0 - math.exp(-LIFT_K * (lift - 1.0)), LIFT_NORM_CAP)
 
 
 def command_zone(store: Store, commander_id: str,
@@ -188,11 +193,13 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
         acc[cid]["edh"] = _unit(synergy)
         acc[cid]["inc"] = _unit(inclusion)
 
+    # Every stored partner of every member, summed in the database (plan F6).
+    for other, (total, hits) in store.cooccurrence_totals(
+            members, LIFT_K, LIFT_NORM_CAP).items():
+        a = acc[other]
+        a["cooc"] = total
+        a["cooc_hits"] = hits
     for d in members:
-        for other, lift, _jac in store.cooccurrence_neighbors(d, NEIGHBOR_K):
-            a = acc[other]
-            a["cooc"] += lift_to_norm(lift)
-            a["cooc_hits"] += 1
         for other, synergy in store.synergy_neighbors(d, NEIGHBOR_K):
             a = acc[other]
             a["struct"] += synergy
@@ -240,11 +247,16 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
     total_w = sum(weights.values())
     inclusion_w = INCLUSION_WEIGHT if edh else 0.0
 
+    # The full co-occurrence read gives a 99-card deck some 15,000 candidates: filter them
+    # on the card file's record (name, type line, colors), not on Store.get, which copies
+    # and enriches every card (about 15 us each: 311 -> 194 ms median a request in the eval).
+    records = getattr(store, "_cards", None)
+    record = records.get if records is not None else store.get
     scored: list[tuple[float, str, dict, float]] = []   # (score, id, signals, no-bonus score)
     for cid, a in acc.items():
         if cid in deck_set:
             continue
-        card = store.get(cid)
+        card = record(cid)
         if card is None or not _suggestable(card, ci):
             continue
         blend = (weights["edh"] * a["edh"]

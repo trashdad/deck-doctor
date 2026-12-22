@@ -52,6 +52,16 @@ class FakeStore:
     def cooccurrence_neighbors(self, d, _k):
         return self._cooc.get(d, [])
 
+    def cooccurrence_totals(self, ids, _lift_k, _cap):
+        """Store.cooccurrence_totals over the hand-set pairs: every pair, lift > 1."""
+        out: dict[str, tuple[float, int]] = {}
+        for d in dict.fromkeys(ids):
+            for other, lift, _jac in self._cooc.get(d, []):
+                if lift > 1.0:
+                    total, hits = out.get(other, (0.0, 0))
+                    out[other] = (total + suggest.lift_to_norm(lift), hits + 1)
+        return out
+
     def synergy_neighbors(self, _d, _k):
         return []
 
