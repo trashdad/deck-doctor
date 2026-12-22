@@ -74,3 +74,11 @@ def test_first_released_at_is_earliest_print_even_when_newest_is_kept():
     assert kept["id"] == "new" and kept["first_released_at"] == "1993-08-05"
     from prep_cards import _slim  # noqa: E402
     assert _slim(kept)["first_released_at"] == "1993-08-05" and _slim(kept)["released_at"] == "2026-11-01"
+
+
+def test_slim_keeps_the_game_changer_flag():
+    from prep_cards import _slim
+    base = {"id": "x", "name": "Rhystic Study"}
+    assert _slim({**base, "game_changer": True})["game_changer"] is True
+    # always written, so a card file built here is recognisable as carrying the flag
+    assert _slim(base)["game_changer"] is False

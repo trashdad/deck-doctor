@@ -71,6 +71,10 @@ def _slim(card: dict) -> dict:
         # Earliest release date of ANY kept print of this oracle card (set by select_prints):
         # `released_at` is the kept print's, which for a staple is its latest reprint.
         "first_released_at": card.get("first_released_at") or card.get("released_at", ""),
+        # Scryfall's Commander "Game Changer" flag. Always written (False when absent), so
+        # a card file built by this script is recognisable as carrying the flag and
+        # backend/app/brackets.py stops falling back to its dated snapshot.
+        "game_changer": bool(card.get("game_changer", False)),
     }
     img = _image(card)
     if img:

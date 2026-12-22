@@ -61,6 +61,7 @@ INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_corpus_decks_date ON corpus_decks(deck_date)",  # ?since=
     "CREATE INDEX IF NOT EXISTS idx_combo_cards_combo ON combo_cards(combo_id)",
     "CREATE INDEX IF NOT EXISTS idx_combo_cards_name ON combo_cards(card_name)",
+    "CREATE INDEX IF NOT EXISTS idx_combo_templates_combo ON combo_templates(combo_id)",
     "CREATE INDEX IF NOT EXISTS idx_tag_inv_tag ON tag_inverted_index(tag)",
 ]
 

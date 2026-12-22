@@ -424,21 +424,47 @@ class Store:
 
         Combos with any unresolvable member are skipped (counted + logged once).
         Empty tables ⇒ both structures stay empty (engine degrades, never breaks).
+
+        Each combo also carries what app/brackets.py needs to judge it:
+          templates       names of template slots still to be filled, one entry per piece
+                          (a combo with any is never "complete" on named cards alone)
+          commander_only  member ids that must be the commander
+          extra_copies    named copies beyond one of each card
+        `spellbook_templates_known` is False when the tables predate the template import
+        (no combos.template_count column): then `templates` is empty because it is
+        UNKNOWN, not because the combo needs none, and callers must say so.
         """
         self._spellbook: list[dict] = []
         self._spellbook_by_member: dict[str, list[int]] = {}
         combos = db.query(
             "SELECT combo_id, identity, popularity, bracket_tag, description, "
-            "mana_needed, produces FROM combos")
-        members_by_combo: dict[str, list[str]] = {}
-        for combo_id, card_name in db.query(
-                "SELECT combo_id, card_name FROM combo_cards"):
-            members_by_combo.setdefault(combo_id, []).append(card_name)
+            "mana_needed, produces, template_count FROM combos")
+        self.spellbook_templates_known = bool(combos)
+        if not combos:      # older tables (or none): same rows without the template count
+            combos = [row + (0,) for row in db.query(
+                "SELECT combo_id, identity, popularity, bracket_tag, description, "
+                "mana_needed, produces FROM combos")]
+        members_by_combo: dict[str, list[tuple]] = {}
+        member_rows = db.query(
+            "SELECT combo_id, card_name, must_be_commander, quantity FROM combo_cards")
+        if not member_rows:
+            member_rows = [row + (0, 1) for row in db.query(
+                "SELECT combo_id, card_name FROM combo_cards")]
+        for combo_id, card_name, must_be_commander, quantity in member_rows:
+            members_by_combo.setdefault(combo_id, []).append(
+                (card_name, bool(must_be_commander), int(quantity or 1)))
+        templates_by_combo: dict[str, list[str]] = {}
+        if self.spellbook_templates_known:
+            for combo_id, template_name, quantity in db.query(
+                    "SELECT combo_id, template_name, quantity FROM combo_templates"):
+                templates_by_combo.setdefault(combo_id, []).extend(
+                    [template_name] * max(1, int(quantity or 1)))
 
         skipped = 0
-        for combo_id, identity, popularity, bracket_tag, description, mana_needed, produces in combos:
-            names = members_by_combo.get(combo_id, [])
-            member_ids = [self._name_to_id.get((n or "").lower()) for n in names]
+        for (combo_id, identity, popularity, bracket_tag, description, mana_needed,
+             produces, _template_count) in combos:
+            rows = members_by_combo.get(combo_id, [])
+            member_ids = [self._name_to_id.get((n or "").lower()) for n, _, _ in rows]
             if not member_ids or any(m is None for m in member_ids):
                 skipped += 1
                 continue
@@ -452,6 +478,10 @@ class Store:
                 "description": description or "",
                 "produces": json.loads(produces or "[]"),
                 "mana_needed": mana_needed or "",
+                "templates": templates_by_combo.get(combo_id, []),
+                "commander_only": [m for m, (_, cmd_only, _) in zip(member_ids, rows)
+                                   if cmd_only],
+                "extra_copies": sum(q - 1 for _, _, q in rows if q > 1),
             })
             for m in member_ids:
                 self._spellbook_by_member.setdefault(m, []).append(idx)
