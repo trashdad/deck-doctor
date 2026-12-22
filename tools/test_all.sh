@@ -32,7 +32,9 @@ export DATABASE_URL
 [ -x "$PY" ] || { echo "no Python at $PY: python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt -r scoring/requirements.txt -r tools/scrape_decklists/requirements.txt pytest" >&2; exit 2; }
 
 FAILED=$(mktemp "${TMPDIR:-/tmp}/deckdoctor-test-failed.XXXX")
-trap 'rm -f "$FAILED"' EXIT
+API_PID=""
+trap 'rm -f "$FAILED"; [ -n "$API_PID" ] && kill "$API_PID" 2>/dev/null' EXIT
+trap 'kill $(jobs -p) 2>/dev/null; exit 130' INT TERM
 run() {  # run <name> <dir> <command...>
   local name=$1 dir=$2; shift 2
   local log; log=$(mktemp "${TMPDIR:-/tmp}/deckdoctor-test-${name// /_}.XXXX.log")
@@ -43,25 +45,25 @@ run() {  # run <name> <dir> <command...>
   if [ $status = FAIL ]; then echo "  $name: $log" >>"$FAILED"; else rm -f "$log"; fi
 }
 
+# The scraper tests wait out real pauses between requests, so they run as two halves.
+mapfile -t SCRAPE < <(find tools/scrape_decklists/tests -name 'test_*.py' -o -name '*_test.py' | sort)
+[ ${#SCRAPE[@]} -ge 2 ] || { echo "fewer than 2 scraper test files found" >&2; exit 2; }
+HALF=$(( ${#SCRAPE[@]} / 2 + 1 ))
 PYT=(-m pytest -q -p no:cacheprovider)
 { run backend        backend  "$PY" "${PYT[@]}"
   run scoring        scoring  "$PY" "${PYT[@]}"; } &
 run card_update      .        "$PY" "${PYT[@]}" tools/card_update/tests &
-# These tests wait out real pauses between requests, so they run as two halves.
-SCRAPE=(tools/scrape_decklists/tests/test_*.py); HALF=$(( ${#SCRAPE[@]} / 2 + 1 ))
 run "scrape 1 of 2"  .        "$PY" "${PYT[@]}" "${SCRAPE[@]:0:HALF}" &
 run "scrape 2 of 2"  .        "$PY" "${PYT[@]}" "${SCRAPE[@]:HALF}" &
 run eval             .        "$PY" "${PYT[@]}" tools/eval &
-run typecheck        frontend npx tsc --noEmit &
-if [ $BROWSER = 1 ]; then
-  run browser-mocked . npx playwright test --reporter=line --fully-parallel --workers=7 \
+# The browser tests may start a dev server, which writes the types that tsc reads: tsc first.
+{ run typecheck      frontend npx tsc --noEmit
+  [ $BROWSER = 0 ] || run browser-mocked . npx playwright test --reporter=line --fully-parallel --workers=7 \
     --project=ui-kit-desktop --project=ui-kit-laptop --project=ui-kit-mobile \
-    --project=live-mock-desktop --project=live-mock-mobile &
-fi
+    --project=live-mock-desktop --project=live-mock-mobile; } &
 wait
 
 if [ $LIVE = 1 ]; then
-  API_PID=""
   if ! curl -sf localhost:8001/health >/dev/null; then
     (cd backend && exec "$PY" -m uvicorn app.main:app --port 8001) >/dev/null 2>&1 &
     API_PID=$!
@@ -70,7 +72,6 @@ if [ $LIVE = 1 ]; then
   run browser-live . npx playwright test --reporter=line \
     --project=chromium --project=live-real-desktop \
     --project=live-real-tabs-desktop --project=live-real-tabs-mobile
-  [ -n "$API_PID" ] && kill "$API_PID" 2>/dev/null
 fi
 
 if [ -s "$FAILED" ]; then

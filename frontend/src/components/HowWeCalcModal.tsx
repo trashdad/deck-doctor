@@ -163,7 +163,7 @@ export function HowWeCalcModal({
                 },
                 {
                   name: "Cuts",
-                  text: "Rates each card on three things: popularity, being played with your other cards, and texts that work together. The lowest come first, and the first line says where the card falls furthest below your deck's average. Your commander and the cards of a complete combo are never listed. The Cuts tab also looks at roles you have too much of and at crowded mana costs, and it can cut lands, which it rates only on how popular they are overall.",
+                  text: "Rates each card on three things: popularity, being played with your other cards, and texts that work together. The lowest come first, and the first line says where the card falls furthest below your deck's average. Your commander and the cards of a complete combo are never listed. The Cuts tab also looks at roles you have too much of and at crowded mana costs, and it can cut lands: a non-basic land is rated only on how popular it is overall, and basics are all rated the same.",
                 },
                 {
                   name: "Fill in my lands",

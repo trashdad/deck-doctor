@@ -74,7 +74,7 @@ Think of the app as a **library with a card-recommendation librarian**.
 ```
 
 > **Why no live AI?** A full table of "how good is every card with every other card" is
-> 31,000 × 31,000 ≈ **960 million** pairs. You can't compute that per click. So we pre-compute the
+> 32,000 × 32,000 ≈ **1 billion** pairs. You can't compute that per click. So we pre-compute the
 > useful slices and store them in indexed tables, and a request reads only the rows about the
 > cards in your deck. The site stays
 > instant and cheap, and works without a GPU.
@@ -107,11 +107,14 @@ Everything is a one-way river from raw public data on the left to your screen on
   └──────────────────────────── deploy/refresh_corpus.sh runs this whole river daily, then POSTs /admin/reload ────────────────────────────────┘
 ```
 
+One step is not drawn: `tools/load_to_postgres.py` copies the `data/*.sqlite` files into Postgres, and
+that is what the FastAPI server reads.
+
 The key databases (all gitignored, rebuilt from the pipelines; sizes on the dev box, 2026-12-22):
 
 | File | What's in it | Built by |
 |---|---|---|
-| `data/cards.json` | ~31k Magic cards (Scryfall fields) — *committed* | bundled |
+| `data/cards.json` | ~32,000 Magic cards (Scryfall fields) — *committed* | bundled |
 | `data/decks.sqlite` | 5,288 real human decklists (which cards appear together) | `scrape_decklists` |
 | `data/edhrec.sqlite` | EDHREC's per-commander card stats (355 commanders, 94,673 rows) — **historical; no longer collected** (see the compliance note at the top) | `scrape_decklists` (disabled) |
 | `data/spellbook.sqlite` | 88,144 curated two-to-six-card combos | `import_spellbook` |
@@ -293,7 +296,7 @@ reasons keep a fixed order.
 
 ## 5. Cold-start tiers
 
-~355 commanders have rich EDHREC data; ~2,000 legendary creatures don't. The engine degrades
+354 of the 3,457 cards that can lead a deck have EDHREC data; the others don't. The engine degrades
 gracefully through three tiers so **every legal commander gets useful advice**:
 
 ```
@@ -326,7 +329,8 @@ short on** and **caps the categories you've already filled**:
 ```
    TEMPLATE (of 100):  37 lands · 10 ramp · 10 draw · 9 removal · 3 wipes · ~30 synergy/strategy
 
-   repeat until you have 62 non-land cards:
+   repeat until the slots left beside the lands are full (62 non-land cards with one commander and
+   37 lands; fewer with a partner, a bigger land quota, or more lands already in the deck):
        pool = the top 120 of `suggestions` (the blended score of §4)
        for each candidate, boosted = score × (1.5 if its category is under quota else 1.0)
        pick the highest boosted score   ← deficit categories jump the queue
@@ -334,7 +338,7 @@ short on** and **caps the categories you've already filled**:
        every 10 picks, recompute the pool against the growing deck
 
    then build the mana base:
-       • up to 12 non-basic "staple" lands in your colours
+       • up to 12 non-basic "staple" lands that suit your colours (the rules: backend/app/land_fit.py)
        • the rest as basic lands, split by your deck's actual coloured-mana demand:
 ```
 
@@ -495,9 +499,10 @@ the server**:
    deploy/refresh_corpus.sh  (deckdoctor-refresh.timer, daily 04:30)
    ┌──────────────────────────────────────────────────────────────────────────────┐
    │ 1. SCRAPE   more decks (permitted sources only*)     → data/decklists/*.jsonl  │
-   │ 2. LOAD     fold JSONL into the corpus DBs           → decks/edhrec.sqlite     │
+   │ 2. LOAD     fold JSONL into the corpus DB            → decks.sqlite            │
    │ 3. REBUILD  recompute relationships + co-occurrence  → scores.sqlite           │
-   │ 4. RELOAD   POST /admin/reload                       → backend swaps tables    │
+   │ 4. PUSH     tools/load_to_postgres.py                → Postgres                │
+   │ 5. RELOAD   POST /admin/reload                       → backend swaps tables    │
    └──────────────────────────────────────────────────────────────────────────────┘
                                                               │
    The backend keeps the query store in memory for speed.    ▼
@@ -505,8 +510,9 @@ the server**:
    freshly loaded Postgres tables — new decks are now live, with ZERO downtime.
 ```
 
-\* EDHREC, Archidekt and Moxfield are disabled for compliance (see the note at the top); the
-other sites' terms are UNKNOWN and must be checked first.
+\* EDHREC, Archidekt and Moxfield are disabled for compliance (see the note at the top). A site is
+walked only when its permission is on file in `tools/scrape_decklists/permissions.json`; today that is
+TappedOut.
 
 This was demonstrated live during build: the combo database was hot-reloaded from 10,646 → 87,980
 combos via a single `POST /admin/reload`, with the server never stopping. On the VPS the cycle is the
@@ -608,10 +614,15 @@ box — without config they point to bare product pages. To earn commissions, co
 # (The old first step, `runner.py seeds …`, scraped EDHREC and is disabled — see the compliance
 #  note at the top. Add decklists only from sources whose terms permit it.)
 python tools/scrape_decklists/load_corpus.py                              # → decks.sqlite
+python scoring/build_store.py --cards data/cards.json --out data/scores.sqlite  # → card scores, `synergies`
 python scoring/build_relationships.py  --db data/scores.sqlite     --catalog ../simmander/data/combo_catalog.json     --catalog ../simmander/data/known_combos.json                         # → relationships, engines
 python scoring/build_cooccurrence.py   --scores data/scores.sqlite ...    # → co-occurrence, synergy
 python tools/import_spellbook/runner.py && python tools/import_spellbook/load_spellbook.py  # combos
+python tools/load_to_postgres.py                                          # → Postgres, which the backend reads
 ```
+
+The backend answers 503, and `/health` names the table, until Postgres has `synergies` (build_store),
+`card_relationships` (build_relationships) and `card_cooccurrence` (build_cooccurrence).
 
 The two `--catalog` files are **shared data from the simmander repo** (`data/combo_catalog.json`,
 `data/known_combos.json` — hand-verified combos from the rules engine; the hub will later own the
@@ -670,12 +681,12 @@ spec → plan → build cycle under `docs/superpowers/`:
 |---|---|---|
 | SP1 | Relationship measurement | card↔card similarity / synergy / anti-synergy / combo edges |
 | SP2 | Card fingerprint | machine-read mechanical signature per card |
-| SP3 | Decklist co-occurrence | lift/jaccard from 5,263 real decks, fused with structural synergy |
+| SP3 | Decklist co-occurrence | lift/jaccard from real decks, fused with structural synergy |
 | — | Semantic Finder | tag-based card search over machine-read abilities |
 | SP4 | Relationship explorer UI | five-axis side panel: similar / synergizes / played-with / combos / tags |
 | SP5 | Suggestion engine | the blended score (§4) with tiered cold-start; since 2026-12 three lists: core, fits, lands |
-| SP6 | Deck persistence | save/load/import/export decks (Moxfield/Archidekt/MTGO/Arena formats) |
-| SP7 | Commander Spellbook | 87,980 curated combos → completion bonus + Combos panel |
+| SP6 | Deck persistence | save/load/import/export decks (export as text, Moxfield, Archidekt or Mana Pool) |
+| SP7 | Commander Spellbook | its curated combos → completion bonus + Combos panel |
 | SP8 | Deck Doctor | type-aware completion to 100 + cut suggestions |
 | SP9 | Synergy graph | d3-force visualization of the deck as a relationship web |
 | SP10 | Eval harness | objective recall@k / MRR measurement + weight grid search |
