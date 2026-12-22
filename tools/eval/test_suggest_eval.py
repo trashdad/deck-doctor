@@ -208,3 +208,14 @@ def test_cache_is_reused(tiny):
     evaldb.prepare(tmp / "cards.json", tmp / "decks.sqlite", tmp / "edhrec.sqlite", SPLIT,
                    tmp / "cache")
     assert sorted(p.name for p in (tmp / "cache").iterdir()) == before
+
+
+def test_backend_has_column_across_its_parts(tmp_path):
+    sqlite3.connect(tmp_path / "a.sqlite").executescript("CREATE TABLE t (a TEXT);")
+    sqlite3.connect(tmp_path / "b.sqlite").executescript("CREATE TABLE u (b TEXT, c TEXT);")
+    backend = evaldb.SqliteBackend([tmp_path / "a.sqlite", tmp_path / "b.sqlite"])
+    assert backend.has_column("t", "a") and backend.has_column("u", "c")
+    assert not backend.has_column("t", "b") and not backend.has_column("missing", "a")
+    backend.install()
+    from app import db
+    assert db.has_column("u", "b") and not db.has_column("u", "a")

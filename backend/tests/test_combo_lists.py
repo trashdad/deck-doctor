@@ -16,10 +16,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "import_s
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import db, doctor, graph  # noqa: E402
+from app import doctor, graph  # noqa: E402
 from app import main as main_module  # noqa: E402
 from app.cut_to_100 import cut_to_100  # noqa: E402
 from app.store import Store, get_store  # noqa: E402
+from tests.fixtures.sqlite_db import use_sqlite  # noqa: E402
 
 client = TestClient(main_module.app)
 HASTE = "Creature with haste"
@@ -75,7 +76,7 @@ def _store_with(tmp_path, monkeypatch, raw_combos, engines=()):
     store.__dict__.update({k: v for k, v in real.__dict__.items()
                            if k not in ("_bracket_index", "_spellbook_keys")})
     with monkeypatch.context() as m:
-        m.setattr(db, "query", lambda sql, params=(): con.execute(sql, params).fetchall())
+        use_sqlite(m, con)
         store._load_spellbook()
     assert store.spellbook_templates_known and len(store._spellbook) == len(raw_combos)
     store._engines, store._engines_by_member = [], {}          # new lists: never the real ones

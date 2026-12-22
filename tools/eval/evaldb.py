@@ -159,6 +159,15 @@ class SqliteBackend:
         s, p = translate(sql, params)
         return self._connect().execute(s, p).fetchall()
 
+    def has_column(self, table: str, column: str) -> bool:
+        """`app.db.has_column` over every part: does any part's `table` have `column`?"""
+        con = self._connect()
+        for _, schema, _ in con.execute("PRAGMA database_list").fetchall():
+            if con.execute("SELECT 1 FROM pragma_table_info(?, ?) WHERE name = ?",
+                           (table, schema, column)).fetchone():
+                return True
+        return False
+
     def install(self) -> None:
         """Point `app.db` at this backend and make every Postgres entry point raise."""
         from app import db
@@ -167,6 +176,7 @@ class SqliteBackend:
             raise RuntimeError("the eval never touches Postgres")
 
         db.query = self.query
+        db.has_column = self.has_column
         db.init_pool = refuse
         db.connection = refuse
         db.cursor = refuse

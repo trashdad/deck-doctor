@@ -11,8 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "import_s
 import pytest  # noqa: E402
 
 from app import brackets  # noqa: E402
-from app import db  # noqa: E402
 from app.store import Store  # noqa: E402
+from tests.fixtures.sqlite_db import use_sqlite  # noqa: E402
 
 RULES = brackets.rules()
 GC_NAMES = RULES["game_changers_snapshot"]["names"]
@@ -231,7 +231,7 @@ def test_templates_survive_import_and_reach_the_store(tmp_path, monkeypatch):
     assert con.execute("SELECT template_name, quantity, scryfall_query FROM combo_templates"
                        ).fetchall() == [("Creature with haste", 2, "t:creature kw:haste")]
 
-    monkeypatch.setattr(db, "query", lambda sql, params=(): con.execute(sql, params).fetchall())
+    use_sqlite(monkeypatch, con)
     store = Store.__new__(Store)
     store._name_to_id = {"alpha": "A", "beta": "B", "gamma": "G"}
     store._load_spellbook()

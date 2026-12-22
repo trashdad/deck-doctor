@@ -454,39 +454,44 @@ class Store:
                           (a combo with any is never "complete" on named cards alone)
           commander_only  member ids that must be the commander
           extra_copies    named copies beyond one of each card
-        `spellbook_templates_known` is False when the tables predate the template import
-        (no combos.template_count column): then `templates` is empty because it is
-        UNKNOWN, not because the combo needs none, and callers must say so.
+        `spellbook_templates_known` is True exactly when combos.template_count exists. On
+        tables that predate the template import it is False: then `templates` is empty
+        because it is UNKNOWN, not because the combo needs none, and callers must say so.
+        A combo counted with template slots but without template rows gets that many
+        "unnamed template slot" entries, so it is never taken for complete.
+
+        The queries are picked by the columns that exist (db.has_column), never by an
+        error the database layer swallowed: production's tables are older than this code.
         """
         self._spellbook: list[dict] = []
         self._spellbook_by_member: dict[str, list[int]] = {}
+        self.spellbook_templates_known = False
+        if not (db.has_column("combos", "combo_id") and db.has_column("combo_cards", "card_name")):
+            print("spellbook: no combo tables, 0 combos loaded")
+            return
+        self.spellbook_templates_known = db.has_column("combos", "template_count")
         combos = db.query(
-            "SELECT combo_id, identity, popularity, bracket_tag, description, "
-            "mana_needed, produces, template_count FROM combos")
-        self.spellbook_templates_known = bool(combos)
-        if not combos:      # older tables (or none): same rows without the template count
-            combos = [row + (0,) for row in db.query(
-                "SELECT combo_id, identity, popularity, bracket_tag, description, "
-                "mana_needed, produces FROM combos")]
+            "SELECT combo_id, identity, popularity, bracket_tag, description, mana_needed, "
+            "produces, " + ("template_count" if self.spellbook_templates_known else "0")
+            + " FROM combos")
         members_by_combo: dict[str, list[tuple]] = {}
-        member_rows = db.query(
-            "SELECT combo_id, card_name, must_be_commander, quantity FROM combo_cards")
-        if not member_rows:
-            member_rows = [row + (0, 1) for row in db.query(
-                "SELECT combo_id, card_name FROM combo_cards")]
-        for combo_id, card_name, must_be_commander, quantity in member_rows:
+        must = "must_be_commander" if db.has_column("combo_cards", "must_be_commander") else "0"
+        qty = "quantity" if db.has_column("combo_cards", "quantity") else "1"
+        for combo_id, card_name, must_be_commander, quantity in db.query(
+                f"SELECT combo_id, card_name, {must}, {qty} FROM combo_cards"):
             members_by_combo.setdefault(combo_id, []).append(
                 (card_name, bool(must_be_commander), int(quantity or 1)))
         templates_by_combo: dict[str, list[str]] = {}
-        if self.spellbook_templates_known:
+        if self.spellbook_templates_known and db.has_column("combo_templates", "template_name"):
+            t_qty = "quantity" if db.has_column("combo_templates", "quantity") else "1"
             for combo_id, template_name, quantity in db.query(
-                    "SELECT combo_id, template_name, quantity FROM combo_templates"):
+                    f"SELECT combo_id, template_name, {t_qty} FROM combo_templates"):
                 templates_by_combo.setdefault(combo_id, []).extend(
                     [template_name] * max(1, int(quantity or 1)))
 
         skipped = 0
         for (combo_id, identity, popularity, bracket_tag, description, mana_needed,
-             produces, _template_count) in combos:
+             produces, template_count) in combos:
             rows = members_by_combo.get(combo_id, [])
             member_ids = [self._name_to_id.get((n or "").lower()) for n, _, _ in rows]
             if not member_ids or any(m is None for m in member_ids):
@@ -502,7 +507,8 @@ class Store:
                 "description": description or "",
                 "produces": json.loads(produces or "[]"),
                 "mana_needed": mana_needed or "",
-                "templates": templates_by_combo.get(combo_id, []),
+                "templates": (templates_by_combo.get(combo_id)
+                              or ["unnamed template slot"] * int(template_count or 0)),
                 "commander_only": [m for m, (_, cmd_only, _) in zip(member_ids, rows)
                                    if cmd_only],
                 "extra_copies": sum(q - 1 for _, _, q in rows if q > 1),

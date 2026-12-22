@@ -87,6 +87,17 @@ def query(sql: str, params: tuple = ()) -> list[tuple]:
         return []
 
 
+def has_column(table: str, column: str) -> bool:
+    """True when `table` in the current schema has `column`; False when either is
+    missing. Unlike query(), an error (no connection, ...) raises: a loader that picks
+    its SQL by this answer must not take "could not ask" for "absent"."""
+    with cursor() as cur:
+        cur.execute(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+            "AND table_name = %s AND column_name = %s", (table, column))
+        return cur.fetchone() is not None
+
+
 def query_one(sql: str, params: tuple = ()) -> tuple | None:
     rows = query(sql, params)
     return rows[0] if rows else None

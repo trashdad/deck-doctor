@@ -7,6 +7,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scoring"))
 
+import psycopg2  # noqa: E402
+import pytest  # noqa: E402
+
 import eval_suggest as ev  # noqa: E402
 
 
@@ -41,7 +44,13 @@ def test_metrics_math():
 
 
 def test_runs_end_to_end_small():
-    store = ev.get_store()
+    # The old harness runs the Store, which reads Postgres. This suite runs with no
+    # DATABASE_URL; the Store no longer loads empty when it cannot reach its database
+    # (db.has_column raises), so there is nothing to score here: skip, and say so.
+    try:
+        store = ev.get_store()
+    except psycopg2.OperationalError:
+        pytest.skip("needs the Store's Postgres database, which is unreachable here")
     decks = ev.load_decks(ROOT / "data" / "decks.sqlite")
     agg = ev.run_eval(store, decks, "all", holdout=10, limit=50, max_decks=5)
     assert agg["n_decks"] == 5
