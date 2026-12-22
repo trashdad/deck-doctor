@@ -157,14 +157,42 @@ def test_a_must_be_commander_combo_counts_only_from_the_command_zone():
     assert not [c for c in in_99["two_card_combos"] if set(c["cards"]) == pair]
 
 
+def test_a_partner_in_the_commanders_zone_counts_for_a_must_be_commander_combo():
+    # Commander Spellbook 3327-4050: Dargo, the Shipwrecker must be a commander for its
+    # two-card combo with Phyrexian Altar. Thrasios is the commander_id; Dargo is the
+    # partner, sent only as a card in the "Commanders" zone.
+    pair = {"Dargo, the Shipwrecker", "Phyrexian Altar"}
+    thrasios, dargo, altar = (cid(n) for n in ("Thrasios, Triton Hero",
+                                                "Dargo, the Shipwrecker", "Phyrexian Altar"))
+
+    def floor(dargo_zone):
+        r = client.post("/deck/analyze", json={"commander_id": thrasios, "cards": [
+            {"id": thrasios, "zone": "Commanders"}, {"id": dargo, "zone": dargo_zone},
+            {"id": altar}] + [{"id": cid(n)} for n in FILLER]})
+        assert r.status_code == 200, r.text
+        return r.json()["bracket_floor"]
+
+    led = floor("Commanders")
+    assert [c for c in led["two_card_combos"] if set(c["cards"]) == pair]
+    assert led["floor"] == 4
+    in_99 = floor("Creatures")
+    assert not [c for c in in_99["two_card_combos"] if set(c["cards"]) == pair]
+    assert in_99["floor"] == 1
+
+
 def test_an_illegal_command_zone_still_gets_an_analysis():
     # A non-legendary card in the Commanders zone: other endpoints refuse (400); the stats
-    # panel still reads the deck, judging combos by commander_id alone.
+    # panel still reads the deck, judging combos by commander_id alone. Prossh must be the
+    # commander for its combo with Food Chain, so the floor shows commander_id was used.
     sol, prossh, elves = cid("Sol Ring"), cid("Prossh, Skyraider of Kher"), cid("Llanowar Elves")
     r = client.post("/deck/analyze", json={"commander_id": prossh, "cards": [
-        {"id": sol}, {"id": prossh, "zone": "Commanders"}, {"id": elves, "zone": "Commanders"}]})
+        {"id": sol}, {"id": cid("Food Chain")},
+        {"id": prossh, "zone": "Commanders"}, {"id": elves, "zone": "Commanders"}]})
     assert r.status_code == 200, r.text
-    assert r.json()["bracket_floor"]["floor"] == 1
+    floor = r.json()["bracket_floor"]
+    assert [set(c["cards"]) for c in floor["two_card_combos"]] == [
+        {"Prossh, Skyraider of Kher", "Food Chain"}]
+    assert floor["floor"] == 4
 
 
 # ---- where the Game Changers came from ---------------------------------------------
