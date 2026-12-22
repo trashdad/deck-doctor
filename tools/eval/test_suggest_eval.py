@@ -42,6 +42,7 @@ def test_backend_raises_instead_of_returning_nothing(tmp_path):
     sqlite3.connect(part).executescript("CREATE TABLE t (a TEXT); INSERT INTO t VALUES ('x');")
     backend = evaldb.SqliteBackend([part])
     assert backend.query("SELECT a FROM t WHERE a = ANY(%s)", (["x", "z"],)) == [("x",)]
+    assert backend.query("SELECT LEAST(%s, 2.0), GREATEST(1, 3), EXP(0)", (5,)) == [(2.0, 3, 1.0)]
     with pytest.raises(sqlite3.Error):
         backend.query("SELECT a FROM missing_table")
     with pytest.raises(sqlite3.Error):

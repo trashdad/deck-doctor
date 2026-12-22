@@ -334,7 +334,7 @@ def compare(new: dict, old: dict) -> str:
     """Paired difference in recall at 25 for every method both runs have, with a 95%
     interval from resampling whole commanders."""
     if new["meta"]["testset"] != old["meta"]["testset"]:
-        raise SystemExit("the two runs used different test sets or train tables; "
+        raise SystemExit("the two runs scored different test decks; "
                          f"not comparable ({new['meta']['testset']} vs {old['meta']['testset']})")
     lines = [f"### {new['meta']['label']} minus {old['meta']['label']} "
              f"({new['meta']['git']} vs {old['meta']['git']})", "",
@@ -432,7 +432,7 @@ def run(args) -> dict:
     summary = aggregate(records, testset)
     return {
         "meta": {"label": args.label, "git": git_rev(), "split": args.split,
-                 "testset": "+".join(testset["parts"][:1]) + f":{len(decks)}",
+                 "testset": f"{testset['id']}:{len(decks)}",
                  "parts": testset["parts"], "test_decks": len(decks),
                  "train_decks_mined": testset["train_decks_mined"], "pairs": testset["pairs"],
                  "filter": testset["filter"], "seconds": round(time.time() - t0, 1),

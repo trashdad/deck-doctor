@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import sqlite3
@@ -45,6 +46,7 @@ from cooccurrence import fuse as pfuse  # noqa: E402
 from cooccurrence import mine as pmine  # noqa: E402
 
 SEED = "suggest-eval-v1"
+BUILD_VERSION = "1"         # bump when this file changes what the cached parts contain
 MIN_SUPPORT = 20            # the product's build default (build_cooccurrence.py)
 MIN_DISTINCT = 60           # basics are collapsed in the corpus; below this a list is partial
 MAX_OFF_COLOR = 3           # the corpus stores one commander; a partner adds colors
@@ -129,6 +131,11 @@ class SqliteBackend:
                                   check_same_thread=False)
             for n, part in enumerate(self.parts[1:], 1):
                 con.execute(f"ATTACH DATABASE 'file:{part}?mode=ro' AS part{n}")
+            # Postgres functions a Store query may use that SQLite lacks or may lack.
+            con.create_function("exp", 1, math.exp, deterministic=True)
+            con.create_function("ln", 1, math.log, deterministic=True)
+            con.create_function("least", -1, lambda *a: min(a), deterministic=True)
+            con.create_function("greatest", -1, lambda *a: max(a), deterministic=True)
             con.execute("PRAGMA query_only = 1")
             con.execute("PRAGMA cache_size = -200000")
             self._con, self._pid = con, os.getpid()
@@ -291,9 +298,8 @@ def corpus_columns(decks_db: Path) -> set[str]:
 def build_corpus_part(cards: Cards, decks_db: Path, edhrec_db: Path, split: str,
                       cache: Path, workers: int) -> tuple[Path, Path]:
     """Mine the train side and choose the test decks. Returns (sqlite part, testset json)."""
-    key = _key("corpus-v1", _stat(decks_db), _stat(edhrec_db), len(cards.ids), split,
-               MIN_SUPPORT, PER_COMMANDER_CAP, _src(pcorpus, pmine),
-               hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16])
+    key = _key("corpus", BUILD_VERSION, _stat(decks_db), _stat(edhrec_db), len(cards.ids),
+               split, MIN_SUPPORT, PER_COMMANDER_CAP, _src(pcorpus, pmine))
     part, tjson = cache / f"corpus-{key}.sqlite", cache / f"testset-{key}.json"
     if part.exists() and tjson.exists():
         return part, tjson
@@ -448,15 +454,19 @@ def build_corpus_part(cards: Cards, decks_db: Path, edhrec_db: Path, split: str,
 
     fresh = {i for i in (cards.resolve(n) for n in fresh_names) if i is not None}
     paged = {i for i in (cards.resolve(n) for n in page_names) if i is not None}
+    decks_out = [{"deck_id": d, "commander": cards.ids[cmd], "date": date,
+                  "cards": [cards.ids[i] for i in ids]} for d, cmd, ids, date in final]
     testset = {
+        # Identity of the TEST decks alone: two runs are comparable when it matches, even
+        # if the train tables differ (that difference is what a miner change is tested by).
+        "id": hashlib.sha256(json.dumps(decks_out, sort_keys=True).encode()).hexdigest()[:12],
         "split": split, "filter": dict(st), "train_decks_mined": len(mined),
         "pairs": n_pairs, "skipped_undated": skipped,
         "rate": {cards.ids[c]: round(r, 6) for c, r in enumerate(rate) if r > 0},
         "commander_train_decks": {cards.ids[c]: n for c, n in cmd_n.items()},
         "fresh_page": sorted(cards.ids[i] for i in fresh),
         "any_page": sorted(cards.ids[i] for i in paged),
-        "decks": [{"deck_id": d, "commander": cards.ids[cmd], "date": date,
-                   "cards": [cards.ids[i] for i in ids]} for d, cmd, ids, date in final],
+        "decks": decks_out,
     }
     out.executemany("INSERT INTO eval_meta VALUES (?,?)", [
         ("split", split), ("train_decks_mined", str(len(mined))), ("pairs", str(n_pairs)),
@@ -476,7 +486,7 @@ def build_scores_part(scores_db: Path | None, corpus_part: Path, edhrec_db: Path
     """Card enrichment, mined engines and the text-pair table. The text-pair score is
     re-fused with the TRAIN co-occurrence (fuse.py), never the stored fused value, which
     was built from the whole corpus."""
-    key = _key("scores-v1", _stat(scores_db) if scores_db else "none", corpus_part.name,
+    key = _key("scores", BUILD_VERSION, _stat(scores_db) if scores_db else "none", corpus_part.name,
                _src(pfuse, pedhrec, pcorpus))
     part = cache / f"scores-{key}.sqlite"
     if part.exists():
@@ -521,7 +531,7 @@ def build_scores_part(scores_db: Path | None, corpus_part: Path, edhrec_db: Path
 def build_combo_part(spellbook_raw: Path | None, cache: Path) -> Path:
     """Commander Spellbook combos through the product's own importer."""
     import load_spellbook
-    key = _key("combos-v1", _stat(spellbook_raw) if spellbook_raw else "none",
+    key = _key("combos", BUILD_VERSION, _stat(spellbook_raw) if spellbook_raw else "none",
                _src(load_spellbook))
     part = cache / f"combos-{key}.sqlite"
     if part.exists():
