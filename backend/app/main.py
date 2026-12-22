@@ -31,7 +31,7 @@ from .models import (Card, CompleteResponse, CutsResponse, DeckAnalysis, DeckCom
 from . import brackets, db
 from .auth import current_user, require_local_or_admin, require_user
 from .store import get_store
-from .commanders import COMMANDER_RULE, command_zone_problem
+from .commanders import COMMANDER_RULE, command_zone_problem, commander_identity
 from .suggest import recommend
 from . import suggest as suggest_module
 from .upgrade import find_upgrades, upgrade_sweep
@@ -607,7 +607,7 @@ def deck_combos(req: DeckRequest) -> dict:
     cmd_ids = ({req.commander_id} if req.commander_id else set()) | {
         e.id for e in req.cards if e.zone == "Commanders"}
     cmd_cards = [c for c in (store.get(i) for i in cmd_ids) if c is not None]
-    ci = (set().union(*(c.get("color_identity") or [] for c in cmd_cards))
+    ci = (set().union(*(commander_identity(c) for c in cmd_cards))
           if cmd_cards else None)
 
     def near_ok(missing_id: str) -> bool:

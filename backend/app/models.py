@@ -41,6 +41,11 @@ class Card(BaseModel):
     # May lead a deck on its own (app/commanders.is_commander). The front end reads this
     # instead of keeping its own copy of the rule.
     is_commander: bool = False
+    # The colors this card gives a command zone it stands in, WUBRG order
+    # (app/commanders.commander_identity): all five for a card that chooses its color,
+    # such as Faceless One; else its color identity. None on card objects built without
+    # the Store; the front end then falls back to color_identity.
+    commander_identity: list[str] | None = None
 
 
 class PairScore(BaseModel):

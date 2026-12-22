@@ -8,6 +8,9 @@ Comprehensive Rules of 2026-11-06 (simmander/rules/MagicCompRules.txt):
            your commander."); those may lead whatever their type.
 * 702.124k — a legendary Background enchantment card is never a commander on its own,
            only beside a commander with "Choose a Background" (see partners, below).
+           Owner ruling of 2026-12-22: a Background that is also a legendary creature
+           card (Faceless One, the only such card in the card file of 2026-12-22, which
+           has "Choose a Background" itself) is a creature card and may lead alone.
 * 713.1b / 713.5a — the combined back face of a meld pair exists only as a melded
            permanent on the battlefield; it is never a card in a deck. The card file
            still keeps a standalone record for each of the seven meld results (713.2),
@@ -17,6 +20,12 @@ Only the front face counts: a double-faced card is the card its front face descr
 before the game, so "Westvale Abbey // Ormendahl, Profane Prince" (a land) may not lead.
 Card files built before `card_faces` was kept still carry "A // B" type lines; there the
 part before " // " is the front face.
+
+A commander whose text says "If <name> is your commander, choose a color before the game
+begins. <name> is the chosen color." (Faceless One, The Prismatic Piper, Clara Oswald in
+the card file of 2026-12-22) has whatever color its owner chose. The back end never knows
+that choice, so by the owner ruling of 2026-12-22 such a card gives a command zone all
+five colors (`commander_identity`), alone or beside its partner or Background.
 
 Partners (702.124): two commanders are allowed only when both carry the same partner
 ability (partner, the same "partner—[text]", or "partner with" each other's name), or
@@ -72,6 +81,35 @@ def _says_it_can_lead(face: dict) -> bool:
                for line in _lines(face["oracle_text"]))
 
 
+WUBRG = ("W", "U", "B", "R", "G")
+
+
+def chooses_its_color(card: dict | None) -> bool:
+    """Does the front face say "If <name> is your commander, choose a color before the game
+    begins. <name> is the chosen color."? The line may follow an ability word ("Impossible
+    Girl — If Clara Oswald is ..."); the name is the face's full name or the part before
+    its first comma, as for "can be your commander"."""
+    face = front_face(card)
+    full = face["name"]
+    if not full:
+        return False
+    lines = _lines(face["oracle_text"])
+    for n in {full, full.split(",", 1)[0]}:
+        wording = (f"If {n} is your commander, choose a color before the game begins. "
+                   f"{n} is the chosen color.")
+        if any(wording in line for line in lines):
+            return True
+    return False
+
+
+def commander_identity(card: dict | None) -> set[str]:
+    """The colors this card gives a command zone it stands in: all five for a card that
+    chooses its color (owner ruling of 2026-12-22), else its own color identity."""
+    if chooses_its_color(card):
+        return set(WUBRG)
+    return set((card or {}).get("color_identity") or [])
+
+
 def is_background(card: dict | None) -> bool:
     """A legendary Background enchantment card (702.124k), by its front face."""
     types, sub = _types(front_face(card)["type_line"])
@@ -111,9 +149,16 @@ def is_meld_result(card: dict | None) -> bool:
         and " // " not in (card.get("name") or "")
 
 
+def _creature_card(card: dict | None) -> bool:
+    types, _ = _types(front_face(card)["type_line"])
+    return "Creature" in types
+
+
 def is_commander(card: dict | None) -> bool:
-    """Can this card be a deck's only commander? See the module docstring."""
-    return (bool(card) and _may_lead(card) and not is_background(card)
+    """Can this card be a deck's only commander? See the module docstring: a Background
+    leads alone only if it is also a creature card (owner ruling of 2026-12-22)."""
+    return (bool(card) and _may_lead(card)
+            and not (is_background(card) and not _creature_card(card))
             and not is_meld_result(card))
 
 

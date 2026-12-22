@@ -41,6 +41,7 @@ from collections import defaultdict
 
 from . import brackets
 from .commanders import front_face
+from .commanders import commander_identity
 from .commanders import is_commander  # noqa: F401  (re-exported: one rule everywhere)
 from .store import Store
 
@@ -127,10 +128,11 @@ def command_zone(store: Store, commander_id: str,
 
 
 def zone_identity(store: Store, command: list[str]) -> set[str]:
-    """Union of the command zone's color identities (702.124c)."""
+    """Union of the command zone's color identities (702.124c), each card's as
+    commanders.commander_identity gives it (all five for Faceless One)."""
     ci: set[str] = set()
     for cid in command:
-        ci |= set((store.get(cid) or {}).get("color_identity") or [])
+        ci |= commander_identity(store.get(cid))
     return ci
 
 

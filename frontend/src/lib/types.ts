@@ -35,6 +35,11 @@ export interface Card {
   /** May lead a deck on its own (backend app/commanders.is_commander). Absent on card
    * objects saved before the API sent it: see lib/commander.ts. */
   is_commander?: boolean;
+  /** The colors this card gives a command zone it stands in (backend
+   * app/commanders.commander_identity): all five for a card that chooses its color, such
+   * as Faceless One (owner ruling of 2026-12-22); else its color identity. Absent on card
+   * objects saved before the API sent it: see lib/commander.ts. */
+  commander_identity?: string[] | null;
 }
 
 export type CommanderSort = "popularity" | "name" | "ier";

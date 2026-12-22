@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import type { Card } from "@/lib/types";
 import { formatSignal } from "@/lib/formatSignal";
+import { zoneColors } from "@/lib/commander";
 import type { PivotCandidate, PivotEvidence, PivotMetrics, PivotResponse } from "@/lib/pivot";
 import { CardSurface } from "@/components/card/CardSurface";
 import { CardInteractive } from "@/components/card/CardInteractive";
@@ -95,7 +96,7 @@ function metricChips(metrics: PivotMetrics | null | undefined): PivotEvidence[] 
 }
 
 function Pips({ card }: { card: Card }) {
-  const id = card.color_identity ?? [];
+  const id = zoneColors(card); // a pivot candidate is a commander: Faceless One shows WUBRG
   if (id.length === 0) return <span className="text-[11px] text-zinc-400">colorless</span>;
   return (
     <span className="inline-flex gap-1">

@@ -3,12 +3,13 @@ import { persist } from "zustand/middleware";
 import type { Card } from "@/lib/types";
 import { type Zone } from "@/lib/zones";
 import { matchingZones } from "@/lib/functions";
+import { zoneColors } from "@/lib/commander";
 
 /** Union color identity of all commander(s) currently in the deck (empty = none set). */
 export function commanderIdentity(cards: Record<string, { card: Card; zone: Zone }>): Set<string> {
   const ci = new Set<string>();
   for (const dc of Object.values(cards)) {
-    if (dc.zone === "Commanders") (dc.card.color_identity ?? []).forEach((c) => ci.add(c));
+    if (dc.zone === "Commanders") zoneColors(dc.card).forEach((c) => ci.add(c));
   }
   return ci;
 }

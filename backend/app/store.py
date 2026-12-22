@@ -91,7 +91,7 @@ _COMPLEMENT_PAIRS: list[tuple[str, str]] = [
 ]
 
 from . import brackets, config, db
-from .commanders import is_commander
+from .commanders import WUBRG, commander_identity, is_commander
 
 # EDHREC kill switch (docs/plans/2026-11-24-edhrec-compliance.md).
 # DECKDOCTOR_EDHREC_SIGNAL=on (default) | off. When off, edhrec_metrics is not
@@ -171,6 +171,8 @@ class Store:
         enriched["wincon"] = is_wincon(card)
         enriched["game_changer"] = brackets.is_game_changer(self, card_id)
         enriched["is_commander"] = is_commander(card)
+        gives = commander_identity(card)
+        enriched["commander_identity"] = [c for c in WUBRG if c in gives]
         return enriched
 
     def search(self, q: str = "", colors: str = "", type_q: str = "",
@@ -425,8 +427,9 @@ class Store:
                    limit: int = 0) -> list[dict]:
         """Cards that may lead a deck (app/commanders.is_commander), with `deck_count`.
 
-        q = case-insensitive name substring; colors = WUBRG subset the commander's
-        color identity must contain; sort = popularity (deck_count desc) | name |
+        q = case-insensitive name substring; colors = WUBRG subset the colors the
+        commander gives its zone must contain (commanders.commander_identity: all five
+        for Faceless One); sort = popularity (deck_count desc) | name |
         ier (efficiency desc). limit<=0 ⇒ no cap. Name is the stable tiebreak.
         """
         q = q.lower().strip()
@@ -437,7 +440,7 @@ class Store:
                 continue
             if q and q not in (card.get("name") or "").lower():
                 continue
-            if color_set and not color_set.issubset(set(card.get("color_identity") or [])):
+            if color_set and not color_set.issubset(commander_identity(card)):
                 continue
             enriched = self.get(cid)
             if not enriched:

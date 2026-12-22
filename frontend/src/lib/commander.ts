@@ -13,3 +13,13 @@ export function canLead(card: Card): boolean {
   if (typeof card.is_commander === "boolean") return card.is_commander;
   return (card.type_line ?? "").includes("Legendary Creature");
 }
+
+/**
+ * The colors this card gives a command zone it stands in. The API decides
+ * (`commander_identity`, backend app/commanders.commander_identity): all five for a card
+ * that chooses its color, such as Faceless One (owner ruling of 2026-12-22). Card objects
+ * saved before the API sent it fall back to their color identity, as before.
+ */
+export function zoneColors(card: Card): string[] {
+  return card.commander_identity ?? card.color_identity ?? [];
+}

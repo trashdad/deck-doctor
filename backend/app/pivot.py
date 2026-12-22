@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
+from .commanders import commander_identity
 from .models import Card
 from .suggest import BANLIST, command_zone, edhrec_for_zone, is_commander, zone_identity
 
@@ -246,7 +247,7 @@ def find_pivots(store, commander_id: str | None, deck_ids: list[str],
             edh = store.edhrec_for(cid)
             if not edh:
                 continue  # no EDHREC page → no evidence → omitted
-            ci = set(cand.get("color_identity") or [])
+            ci = commander_identity(cand)
             metrics, off = score_commander(edh, deck, ci)
             if len(off) > max_off_color:
                 continue

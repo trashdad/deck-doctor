@@ -392,6 +392,97 @@ def test_a_background_beside_its_chooser_reads_the_backgrounds_colors(monkeypatc
     assert any("G" in _ci(s["card"]) for s in sug2) and any("R" in _ci(s["card"]) for s in sug2)
 
 
+# ---- Faceless One: a five-color commander (owner ruling of 2026-12-22) ---------
+# "If Faceless One is your commander, choose a color before the game begins. Faceless One
+# is the chosen color." The back end does not know the chosen color, so all five are
+# allowed, alone or beside any Background. The test database has no page for it.
+
+FACELESS, GIANTS, WYLL = "Faceless One", "Raised by Giants", "Wyll, Blade of Frontiers"
+WUBRG = {"W", "U", "B", "R", "G"}
+
+
+def _colors(sug) -> set[str]:
+    return set().union(*(_ci(s["card"]) for s in sug))
+
+
+def test_faceless_one_alone_gets_suggestions_of_more_than_one_color():
+    r = client.post("/deck/recommend?limit=40", json=_body(FACELESS))
+    assert r.status_code == 200, r.text
+    sug = r.json()["suggestions"]
+    assert sug and len(_colors(sug)) > 1
+    assert _id(FACELESS) not in {s["card"]["id"] for s in sug}
+
+
+def test_faceless_one_beside_a_background_gets_more_than_its_colors():
+    for body in (_body(FACELESS, [GIANTS]), _body(GIANTS, [FACELESS])):
+        r = client.post("/deck/recommend?limit=40", json=body)
+        assert r.status_code == 200, r.text
+        sug = r.json()["suggestions"]
+        assert sug and len(_colors(sug)) > 1
+        assert _colors(sug) - {"G"}                     # more than the Background's green
+        assert not {_id(FACELESS), _id(GIANTS)} & {s["card"]["id"] for s in sug}
+
+
+def test_faceless_one_as_the_background_of_another_chooser(monkeypatch):
+    """Wyll has "Choose a Background"; Faceless One is a Background. The zone's identity
+    is the pair's union, and Faceless One, a commander there too, gives all five. (Wyll's
+    page in the test database holds only red cards, so its suggestions can't show it;
+    the zone's identity and the combos color gate do.)"""
+    from app.suggest import zone_identity
+    live = get_store()
+    assert zone_identity(live, [_id(WYLL), _id(FACELESS)]) == WUBRG
+    assert client.post("/deck/recommend?limit=40",
+                       json=_body(WYLL, [FACELESS])).status_code == 200
+    seen = {}
+
+    def spy(ids, near_ok=None, commander_ids=None):
+        seen["ok"] = near_ok
+        return {"complete": [], "near": [], "needs_template": [], "templates_known": True}
+    monkeypatch.setattr(live, "deck_spellbook", spy)
+    assert client.post("/deck/combos", json=_body(WYLL, [FACELESS])).status_code == 200
+    assert seen["ok"](_id("Counterspell"))
+
+
+def test_every_suggestion_endpoint_reads_faceless_one_as_five_colors():
+    from app.suggest import zone_identity
+    live = get_store()
+    assert zone_identity(live, [_id(FACELESS)]) == WUBRG
+    assert zone_identity(live, [_id(FACELESS), _id(GIANTS)]) == WUBRG
+    assert zone_identity(live, [_id(WYLL), _id(GIANTS)]) == {"R", "G"}
+    lands = client.post("/deck/lands", json=_body(FACELESS)).json()["added"]
+    basics = {a["card"]["name"] for a in lands if "Basic" in a["card"]["type_line"]}
+    assert len(basics) > 1
+
+
+def test_combos_near_check_reads_faceless_one_as_five_colors(monkeypatch):
+    live = get_store()
+    seen = {}
+
+    def spy(ids, near_ok=None, commander_ids=None):
+        seen["ok"] = near_ok
+        return {"complete": [], "near": [], "needs_template": [], "templates_known": True}
+    monkeypatch.setattr(live, "deck_spellbook", spy)
+    assert client.post("/deck/combos", json=_body(FACELESS)).status_code == 200
+    assert seen["ok"](_id("Counterspell")) and seen["ok"](_id("Lightning Bolt"))
+    assert client.post("/deck/combos", json=_body(WYLL, [GIANTS])).status_code == 200
+    assert not seen["ok"](_id("Counterspell")) and seen["ok"](_id("Lightning Bolt"))
+
+
+def test_pivot_reads_a_faceless_one_candidate_as_five_colors(monkeypatch):
+    live = get_store()
+    fid = _id(FACELESS)
+    deck = ["Counterspell", "Lightning Bolt", "Swords to Plowshares"]
+    page = {_id(n): (0.5, 0.5) for n in deck}
+    real = live.edhrec_for
+    monkeypatch.setattr(live, "edhrec_for", lambda cid: page if cid == fid else real(cid))
+    body = {"commander_id": _id(TH), "cards": [{"id": _id(TH), "zone": "Commanders"}]
+            + [{"id": _id(n), "zone": "Utility"} for n in deck]}
+    r = client.post("/deck/pivot?include_all=true&limit=50", json=body)
+    assert r.status_code == 200, r.text
+    got = [c for c in r.json()["candidates"] if c["commander"]["id"] == fid]
+    assert got and got[0]["in_identity"] and not got[0]["off_color_names"]
+
+
 # ---- /deck/theme-suggest takes the command zone too (review of 2026-12-22) ----
 
 def _themes(body: dict, themes, limit=60) -> dict:

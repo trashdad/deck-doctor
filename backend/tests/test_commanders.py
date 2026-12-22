@@ -3,7 +3,8 @@
 Rules from the Comprehensive Rules of 2026-11-06: 903.3 (a legendary creature card, a
 Vehicle card, or a Spacecraft card with power/toughness boxes), 903.3a (a card whose
 text says it can be your commander) and 702.124k (a Background is never a commander on
-its own). Only the front face counts.
+its own, unless it is a creature card: owner ruling of 2026-12-22). Only the front face
+counts.
 """
 
 import json
@@ -42,6 +43,7 @@ def card():
     "Daretti, Scrap Savant",                              # "can be your commander"
     "Will Kenrith",                                       # "can be your commander"
     "Grist, the Hunger Tide",                             # a creature card off the battlefield
+    "Faceless One",                                       # a Background that is a creature card
 ])
 def test_can_lead_a_deck(card, name):
     assert is_commander(card(name))
@@ -58,7 +60,6 @@ def test_can_lead_a_deck(card, name):
     "The Eternity Elevator",                              # Spacecraft without P/T boxes
     "Smuggler's Copter",                                  # Vehicle, not legendary
     "Raised by Giants",                                   # Background: only beside a chooser
-    "Faceless One",                                       # a Background creature, same rule
 ])
 def test_cannot_lead_a_deck(card, name):
     assert not is_commander(card(name))
@@ -108,18 +109,56 @@ def test_meld_shape_spares_cards_without_a_mana_cost_and_old_double_faced_record
     assert command_zone_problem([meld]) is not None
 
 
-def test_faceless_one_alone_is_refused_today_unresolved(card):
-    """UNRESOLVED (2026-12-22): Faceless One is a Legendary Enchantment Creature —
-    Background that itself has "Choose a Background". The literal text of CR 702.124k
-    ("legendary Background enchantment cards can't be your commander unless you have also
-    designated a commander with 'choose a Background'") refuses it as a sole commander.
-    Whether its own ability satisfies that clause is a question for the card's rulings,
-    which are not in local data. This pins today's behaviour; change it only once the
-    rulings are checked."""
+def test_faceless_one_leads_alone_by_owner_ruling(card):
+    """Owner ruling of 2026-12-22: Faceless One (Legendary Enchantment Creature —
+    Background, with "Choose a Background" itself) is a legal commander on its own. It is
+    a creature card, so 903.3 lets it lead; its own "Choose a Background" is the chooser
+    702.124k asks for. The rule is the card's shape, not its name: a legendary creature
+    card that is also a Background may lead alone; a Background that is not a creature
+    card still may not."""
     from app.commanders import command_zone_problem
     faceless = card("Faceless One")
-    assert not is_commander(faceless)
-    assert "Background" in (command_zone_problem([faceless]) or "")
+    assert is_commander(faceless)
+    assert command_zone_problem([faceless]) is None
+    shape = {"name": "Unnamed Shape", "mana_cost": "{3}", "cmc": 3.0, "oracle_text": "",
+             "type_line": "Legendary Enchantment Creature — Background"}
+    assert is_commander(shape)
+    plain = {"name": "Plain Background", "mana_cost": "{1}{G}", "cmc": 2.0, "oracle_text": "",
+             "type_line": "Legendary Enchantment — Background"}
+    assert not is_commander(plain)
+    assert "Background" in (command_zone_problem([plain]) or "")
+
+
+@pytest.mark.parametrize("name", [
+    "Faceless One",                                       # Legendary Enchantment Creature — Background
+    "The Prismatic Piper",                                # the same line, with Partner
+    "Clara Oswald",                                       # the same line after an ability word
+])
+def test_a_commander_that_chooses_its_color_gives_all_five(card, name):
+    """Owner ruling of 2026-12-22: "If <name> is your commander, choose a color before the
+    game begins. <name> is the chosen color." The back end does not know the chosen
+    color, so the command zone may hold all five. The rule reads that line in the card
+    file, so every card that carries it is treated alike."""
+    from app.commanders import chooses_its_color, commander_identity
+    c = card(name)
+    assert c.get("color_identity") == []                  # the card file says colorless
+    assert chooses_its_color(c)
+    assert commander_identity(c) == {"W", "U", "B", "R", "G"}
+
+
+def test_other_cards_give_their_own_identity(card):
+    from app.commanders import chooses_its_color, commander_identity
+    for name in ("Krenko, Mob Boss", "Raised by Giants", "Thrasios, Triton Hero"):
+        c = card(name)
+        assert not chooses_its_color(c)
+        assert commander_identity(c) == set(c.get("color_identity") or [])
+    # The line names the card itself: another card's name does not count.
+    other = {"name": "Someone Else", "type_line": "Legendary Creature — Human",
+             "color_identity": ["R"],
+             "oracle_text": "If Faceless One is your commander, choose a color before the "
+                            "game begins. Faceless One is the chosen color."}
+    assert commander_identity(other) == {"R"}
+    assert commander_identity(None) == set() and commander_identity({}) == set()
 
 
 def test_none_and_empty_cards_are_not_commanders():
@@ -181,6 +220,15 @@ def test_store_commanders_uses_the_same_rule(card):
     assert got == {"Krenko, Mob Boss", "Shorikai, Genesis Engine", "Daretti, Scrap Savant"}
 
 
+def test_store_commanders_color_filter_reads_the_zone_identity(card):
+    """Faceless One gives all five colors (owner ruling of 2026-12-22), so every color
+    filter of the commander list finds it; Krenko only under red."""
+    names = ["Faceless One", "Krenko, Mob Boss"]
+    s = _store_with({card(n)["id"]: card(n) for n in names})
+    assert {c["name"] for c in s.commanders(colors="UB")} == {"Faceless One"}
+    assert {c["name"] for c in s.commanders(colors="R")} == set(names)
+
+
 COMMANDER_FLAG_CASES = [
     ("Krenko, Mob Boss", True),                           # legendary creature
     ("Shorikai, Genesis Engine", True),                   # legendary Vehicle with P/T
@@ -188,6 +236,7 @@ COMMANDER_FLAG_CASES = [
     ("Jace, the Mind Sculptor", False),                   # planeswalker without that text
     ("Westvale Abbey // Ormendahl, Profane Prince", False),  # creature on the back face only
     ("Raised by Giants", False),                          # Background: never alone
+    ("Faceless One", True),                               # a Background creature card (ruling)
     ("Llanowar Elves", False),
 ]
 
@@ -203,6 +252,20 @@ def test_every_api_card_carries_the_one_rule_as_is_commander(card, name, expecte
     assert got["is_commander"] is expected is is_commander(card(name))
     by_name = {c["name"]: c for c in client.get("/cards", params={"q": name}).json()}
     assert by_name[name]["is_commander"] is expected
+
+
+@pytest.mark.parametrize("name,expected", [
+    ("Faceless One", ["W", "U", "B", "R", "G"]),         # chooses its color (ruling)
+    ("Krenko, Mob Boss", ["R"]),
+    ("Thrasios, Triton Hero", ["U", "G"]),                # WUBRG order (the file has G, U)
+    ("Sol Ring", []),
+])
+def test_every_api_card_carries_the_identity_it_gives_a_command_zone(card, name, expected):
+    # The front end's color gate reads this field, so it keeps no copy of the rule.
+    from fastapi.testclient import TestClient
+    from app.main import app
+    got = TestClient(app).get(f"/cards/{card(name)['id']}").json()
+    assert got["commander_identity"] == expected
 
 
 def test_the_commander_list_is_all_flagged():
