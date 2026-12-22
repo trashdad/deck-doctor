@@ -128,5 +128,29 @@ def test_refuses_when_no_deck_is_scored(tmp_path, saved, capsys, monkeypatch):
     assert saved.read_text() == "the saved result"
 
 
+@pytest.mark.parametrize("extra", [[], ["--grid"]])
+def test_refuses_when_the_database_fails_while_scoring(tmp_path, saved, capsys, monkeypatch, extra):
+    """The Store loads, then a read fails half way: a refusal, not a traceback."""
+    def dropped(*_a):
+        raise psycopg2.OperationalError("server closed the connection unexpectedly")
+    monkeypatch.setattr(ev, "get_store", lambda: _Store())
+    monkeypatch.setattr(ev, "run_eval", dropped)
+    err = _refused(capsys, ev.main(["--decks", str(_decks_db(tmp_path / "d.sqlite")), *extra]),
+                   "database")
+    assert "server closed" not in err
+    assert saved.read_text() == "the saved result"
+
+
+def test_grid_refuses_without_a_train_deck(tmp_path, saved, capsys, monkeypatch):
+    """With no deck on the train side the first weights of the grid "won" by default."""
+    scored = {"n_decks": 3, "r10": 0.1, "r25": 0.2, "r50": 0.3, "mrr": 0.1}
+    monkeypatch.setattr(ev, "get_store", lambda: _Store())
+    monkeypatch.setattr(ev, "run_eval", lambda _s, _d, split, *_a:
+                        scored if split == "test" else {"n_decks": 0})
+    _refused(capsys, ev.main(["--decks", str(_decks_db(tmp_path / "d.sqlite")), "--grid"]),
+             "train")
+    assert saved.read_text() == "the saved result"
+
+
 def test_docstring_points_at_the_measure_to_use():
     assert "tools/eval/suggest_eval.py" in ev.__doc__
