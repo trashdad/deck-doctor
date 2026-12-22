@@ -80,19 +80,35 @@ def test_a_fetch_land_fits_only_if_it_finds_a_type_the_deck_uses(card):
 
 
 @pytest.mark.parametrize("name, fits, refused", [
-    # makes all five colors: worth a slot when it makes two of the deck's
-    ("City of Brass", [{"U", "G"}, {"W", "U", "B", "G"}, {"W", "U", "B", "R", "G"}], [set(), {"R"}]),
+    # makes all five colors, at a price: worth a slot when it makes four of the deck's
+    ("City of Brass", [{"W", "U", "B", "G"}, {"W", "U", "B", "R", "G"}],
+     [set(), {"R"}, {"U", "G"}, {"B", "R", "G"}]),
+    ("Reflecting Pool", [{"W", "U", "B", "G"}], [{"R"}, {"U", "G"}, {"B", "R", "G"}]),
+    # any color an opponent's lands make, at no price: worth it when it makes two
     ("Exotic Orchard", [{"U", "G"}, {"B", "R", "G"}], [set(), {"W"}]),
+    # mana for the deck's own color in quantity: real one-color decks play these
+    ("Nykthos, Shrine to Nyx", [{"R"}, {"U", "G"}, {"W", "U", "B", "R", "G"}], [set()]),
+    ("Three Tree City", [{"R"}, {"U", "G"}], [set()]),
+    # colored mana for certain spells only: for a deck built on them, which no land tool sees
+    ("Secluded Courtyard", [], [set(), {"R"}, {"W", "U"}, {"W", "U", "B", "R", "G"}]),
+    ("Cavern of Souls", [], [set(), {"R"}, {"W", "U", "R"}, {"W", "U", "B", "G"}]),
+    ("Sliver Hive", [], [{"W", "U"}, {"W", "U", "B", "R", "G"}]),
+    ("Lilypad Village", [], [{"U"}, {"U", "G"}]),
+    # one ability restricted, another free: judged by the colors it makes
+    ("White Lotus Hideout", [{"W", "U", "B", "G"}], [{"W", "U"}]),
+    # two basics "that share a land type": Wastes has none
+    ("Myriad Landscape", [{"R"}, {"U", "G"}], [set()]),
     # makes black alone (its text turns every land into a Swamp)
     ("Urborg, Tomb of Yawgmoth", [{"B"}, {"B", "R"}], [set(), {"R"}, {"U", "G"}]),
     # colorless mana alone, and a basic-like land of the deck's color
     ("Reliquary Tower", [set(), {"R"}, {"U", "G"}], []),
     ("Castle Embereth", [{"R"}, {"B", "R"}], []),
 ])
-def test_a_land_that_makes_other_colors_fits_only_if_it_makes_two_of_the_decks(card, name, fits, refused):
-    """The produced-mana list (land_meta). Real decks, share that play Exotic Orchard by the
-    commander's number of colors, 1 to 5: 2, 28, 55, 58, 65% (corpus of 5,199 decks,
-    2026-12-22); City of Brass: 0, 7, 11, 20, 26%."""
+def test_which_lands_fit_by_the_mana_they_make(card, name, fits, refused):
+    """The produced-mana list (land_meta) and the text. Real decks, share that play the land
+    by the commander's number of colors, 0 to 5 (102,921 decks, 2026-12-22): Exotic Orchard
+    1, 1, 32, 57, 63, 66%; City of Brass 0, 0, 8, 12, 20, 27%; Nykthos 0, 24, 3, 1, 1, 1%;
+    Secluded Courtyard 1, 1, 6, 7, 4, 22%."""
     c = card(name)
     meta = store.land_meta[c["id"]]
     for colors in fits:
@@ -270,3 +286,21 @@ def test_any_color_lands_are_offered_to_a_four_color_deck(path):
     res = client.post(path, json={"commander_id": _id("Atraxa, Praetors' Voice"),
                                   "cards": []}).json()
     assert "Exotic Orchard" in _names(res)
+
+
+@pytest.mark.parametrize("path", ["/deck/lands", "/deck/complete"])
+@pytest.mark.parametrize("commander", ["Shorikai, Genesis Engine", "Narset, Enlightened Master"])
+def test_no_land_for_one_creature_type_in_a_deck_without_one(path, commander):
+    """Neon's review of 2aa5145: Shorikai, a Vehicle, was given Secluded Courtyard and
+    Unclaimed Territory; Narset Cavern of Souls."""
+    names = _names(client.post(path, json={"commander_id": _id(commander), "cards": []}).json())
+    assert {"Command Tower", "Exotic Orchard"} <= names
+    assert not {"Secluded Courtyard", "Unclaimed Territory", "Cavern of Souls",
+                "Ancient Ziggurat", "City of Brass"} & names
+
+
+def test_a_one_color_deck_is_offered_nykthos():
+    """24% of real one-color decks play it, second only to War Room."""
+    res = client.post("/deck/lands", json={"commander_id": _id("Krenko, Mob Boss"),
+                                           "cards": []}).json()
+    assert {"Nykthos, Shrine to Nyx", "Three Tree City"} <= _names(res)
