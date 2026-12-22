@@ -94,10 +94,10 @@ def test_a_column_list_and_include_are_checked_like_one_column(conn):
     assert "idx_ok2" in _indexes(conn)
 
 
-def test_cooccurrence_indexes_make_the_store_reads_index_only(conn, monkeypatch):
+def test_cooccurrence_indexes_serve_the_store_reads(conn, monkeypatch):
     """Plan F6: the loader's own indexes, then its VACUUM ANALYZE, serve the Store's deck
-    aggregate as an index-only scan on both sides (no heap fetches) and the per-card top
-    K as a backward index scan. Seq and bitmap scans are switched off so the planner shows
+    aggregate (an index scan on the a side, which reads the heap; an index-only scan with
+    no heap fetches on the b side) and the per-card top K as a backward index scan. Seq and bitmap scans are switched off so the planner shows
     whether the indexes CAN serve the reads; a tiny table would otherwise be scanned."""
     from app import db
     from app.store import Store
