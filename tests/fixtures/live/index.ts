@@ -24,7 +24,9 @@
  * Regenerate cards.json: load data/cards.json, pick the names listed in the deck / find /
  * reserve groups, copy id/name/cmc/type_line/oracle_text/colors/color_identity/power/
  * toughness/keywords/image_uris.normal, set ier=null and the fixture mechanic_tags, and set
- * is_commander to backend app/commanders.is_commander of the card-file record.
+ * is_commander, commander_identity, partner_seeks and partner_fills to what backend
+ * app/commanders.py (is_commander, commander_identity, partner_tokens) gives for the
+ * card-file record.
  */
 import type { Page, Route } from "@playwright/test";
 import fx from "./cards.json";
@@ -48,6 +50,10 @@ export interface Card {
   game_changer?: boolean;
   /** The back end's rule (app/commanders.is_commander), as the API sends it. */
   is_commander?: boolean;
+  /** app/commanders.commander_identity and partner_tokens, as the API sends them. */
+  commander_identity?: string[];
+  partner_seeks?: string[];
+  partner_fills?: string[];
 }
 
 export const FX = fx as unknown as {
@@ -65,6 +71,10 @@ export const FX = fx as unknown as {
   commanderRule: Card[];
   /** Thrasios, Triton Hero and Dargo, the Shipwrecker: two generic Partner commanders. */
   partnerPair: Card[];
+  /** Faceless One (a Background creature that chooses a Background); Wyll, Blade of
+   * Frontiers (Choose a Background); Raised by Giants (a Background); Atreus and Kratos
+   * (Partner—Father & son); Ellie, Brick Master (Partner—Survivors). */
+  partnerRule: Card[];
 };
 
 export const API_PREFIX = "/deck-doctor/api";
@@ -100,15 +110,18 @@ export function seededDeckState() {
 
 export const SEEDED_COUNT = 1 + FX.deck.length + FX.basicQuantity; // 103
 
-/** The seeded deck led by Thrasios alone, with its partner Dargo in the 99. */
-export function partnerDeckState() {
+/** The seeded deck led by `commanders` instead of Krenko, with `also` in the 99. */
+export function deckLedBy(commanders: Card[], also: Card[] = []) {
   const seeded = seededDeckState();
-  const [thrasios, dargo] = FX.partnerPair;
-  const cards: Record<string, { card: Card; zone: string }> = { [thrasios.id]: { card: thrasios, zone: "Commanders" } };
+  const cards: Record<string, { card: Card; zone: string }> = {};
+  for (const card of commanders) cards[card.id] = { card, zone: "Commanders" };
   for (const [id, v] of Object.entries(seeded.state.cards)) if (v.zone !== "Commanders") cards[id] = v;
-  cards[dargo.id] = { card: dargo, zone: "Utility" };
+  for (const card of also) cards[card.id] = { card, zone: "Utility" };
   return { ...seeded, state: { ...seeded.state, cards } };
 }
+
+/** The seeded deck led by Thrasios alone, with its partner Dargo in the 99. */
+export const partnerDeckState = () => deckLedBy([FX.partnerPair[0]], [FX.partnerPair[1]]);
 
 /** Write the seeded deck (or `state`) into localStorage before any page script runs. */
 export async function seedDeckStorage(page: Page, opts: { workbench?: boolean; state?: unknown } = {}) {

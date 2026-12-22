@@ -108,6 +108,39 @@ def test_pre_errata_friends_forever_wording_still_pairs():
     assert not is_partner_pair(a, legend("D", "Partner—Survivors"))
 
 
+# ---- the pairing the API states on every card ------------------------------------
+
+PAIRING_FIELDS = [
+    # card, partner_seeks, partner_fills
+    ("Thrasios, Triton Hero", ["partner"], ["partner"]),
+    ("Atreus, Impulsive Son", ["partner—father & son"], ["partner—father & son"]),
+    ("Bjorna, Nightfall Alchemist", ["partner—friends forever"], ["partner—friends forever"]),
+    ("Wyll, Blade of Frontiers", ["background"], []),
+    ("Raised by Giants", [], ["background"]),
+    ("Faceless One", ["background"], ["background"]),
+    ("Rose Tyler", ["time lord doctor"], []),
+    ("The Tenth Doctor", [], ["time lord doctor"]),
+    ("Krenko, Mob Boss", [], []),
+    ("Sol Ring", [], []),
+]
+
+
+@pytest.mark.parametrize("name,seeks,fills", PAIRING_FIELDS)
+def test_every_api_card_says_what_it_pairs_by(card, name, seeks, fills):
+    # The front end pairs two cards by these fields, so it keeps no copy of the rule (its
+    # own copy read "Partner—Father & son" as plain Partner).
+    got = TestClient(app).get(f"/cards/{card(name)['id']}").json()
+    assert (got["partner_seeks"], got["partner_fills"]) == (seeks, fills)
+
+
+def test_partner_with_names_both_cards(card):
+    client = TestClient(app)
+    will, rowan = (client.get(f"/cards/{card(n)['id']}").json()
+                   for n in ("Will Kenrith", "Rowan Kenrith"))
+    assert will["partner_seeks"] == rowan["partner_seeks"] == ["partner with: rowan kenrith + will kenrith"]
+    assert will["partner_fills"] == rowan["partner_fills"] == will["partner_seeks"]
+
+
 # ---- EDHREC rows for a pair ---------------------------------------------------
 
 def test_store_keeps_a_pair_page_under_both_ids(monkeypatch):

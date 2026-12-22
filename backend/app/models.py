@@ -46,6 +46,12 @@ class Card(BaseModel):
     # such as Faceless One; else its color identity. None on card objects built without
     # the Store; the front end then falls back to color_identity.
     commander_identity: list[str] | None = None
+    # What the card pairs by as one of two commanders (app/commanders.partner_tokens): two
+    # different cards may lead a deck together when one's partner_seeks shares a word with
+    # the other's partner_fills. Both empty: it never has a partner. None on card objects
+    # built without the Store.
+    partner_seeks: list[str] | None = None
+    partner_fills: list[str] | None = None
 
 
 class PairScore(BaseModel):

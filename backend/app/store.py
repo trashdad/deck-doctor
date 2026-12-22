@@ -91,7 +91,7 @@ _COMPLEMENT_PAIRS: list[tuple[str, str]] = [
 ]
 
 from . import brackets, config, db
-from .commanders import WUBRG, commander_identity, is_commander
+from .commanders import WUBRG, commander_identity, is_commander, partner_tokens
 
 # EDHREC kill switch (docs/plans/2026-11-24-edhrec-compliance.md).
 # DECKDOCTOR_EDHREC_SIGNAL=on (default) | off. When off, edhrec_metrics is not
@@ -177,6 +177,8 @@ class Store:
         enriched["is_commander"] = is_commander(card)
         gives = commander_identity(card)
         enriched["commander_identity"] = [c for c in WUBRG if c in gives]
+        seeks, fills = partner_tokens(card)
+        enriched["partner_seeks"], enriched["partner_fills"] = sorted(seeks), sorted(fills)
         return enriched
 
     def search(self, q: str = "", colors: str = "", type_q: str = "",

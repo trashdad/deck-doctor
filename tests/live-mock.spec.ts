@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import path from "node:path";
-import { API_PREFIX, FX, SEEDED_COUNT, analyzeFloorResponse, analyzeNoFlagsResponse, analyzeResponse, analyzeThreeFlagsResponse, mockBackend, partnerDeckState, pivotEmptyResponse, seedDeckStorage, seededDeckState, withGameChanger, zoneFor, type MockCalls } from "./fixtures/live";
+import { API_PREFIX, FX, SEEDED_COUNT, analyzeFloorResponse, analyzeNoFlagsResponse, analyzeResponse, analyzeThreeFlagsResponse, deckLedBy, mockBackend, partnerDeckState, pivotEmptyResponse, seedDeckStorage, seededDeckState, withGameChanger, zoneFor, type Card, type MockCalls } from "./fixtures/live";
 
 /*
  * LIVE app (/deck-doctor) with every backend call mocked via page.route — no :8001.
@@ -1464,6 +1464,62 @@ test.describe("Set as commander follows the API's is_commander (backend app/comm
     await openFind(page);
     expect(await menuOf(page, `${FIND} [data-card-id="${kingpin.id}"]`)).toContain("Set as commander");
     expect(await menuOf(page, `${FIND} [data-card-id="${shorikai.id}"]`)).not.toContain("Set as commander");
+  });
+});
+
+// ---------------------------------------------------------------- Who may pair, and the zone's colors
+test.describe("Partners and colors follow the API (backend app/commanders.py)", () => {
+  test.skip(({ isMobile }) => Boolean(isMobile), "keyboard/menu path");
+  const [faceless, wyll, giants, atreus, kratos, ellie] = FX.partnerRule;
+  const [thrasios, dargo] = FX.partnerPair;
+  const ADD = "Add as partner";
+
+  /** The names, among `candidates` in the 99, whose menu offers "Add as partner". */
+  const offered = async (page: Page, commander: Card, candidates: Card[]) => {
+    await gotoDeck(page, { state: deckLedBy([commander], candidates) });
+    const out: string[] = [];
+    for (const c of candidates) {
+      const el = page.locator(`[data-card-id="${c.id}"][data-context="deck"]`).first();
+      await el.scrollIntoViewIfNeeded();
+      await el.focus();
+      await page.keyboard.press("Shift+F10");
+      await expect(page.locator(MENU)).toBeVisible();
+      if (await page.locator(`${MENU} [role^="menuitem"]`, { hasText: ADD }).count()) out.push(c.name);
+      await page.keyboard.press("Escape");
+      await expect(page.locator(MENU)).toHaveCount(0);
+    }
+    return out;
+  };
+  const names = (...cards: Card[]) => cards.map((c) => c.name);
+
+  test("PR1 \"Partner—[text]\" pairs only with the same text, never with plain Partner", async ({ page }) => {
+    expect(await offered(page, atreus, [kratos, ellie, thrasios])).toEqual(names(kratos));
+    expect(await offered(page, thrasios, [dargo, atreus, ellie])).toEqual(names(dargo));
+  });
+
+  test("PR2 Faceless One is a Background beside a chooser, and a chooser beside a Background", async ({ page }) => {
+    expect(await offered(page, wyll, [faceless, giants, thrasios])).toEqual(names(faceless, giants));
+    expect(await offered(page, faceless, [giants, wyll, dargo])).toEqual(names(giants, wyll));
+  });
+
+  test("PR3 the partner picker lists only the cards the API's fields pair", async ({ page }) => {
+    await gotoDeck(page, {
+      state: deckLedBy([wyll]),
+      before: (p) =>
+        p.route(`**${API_PREFIX}/cards/commanders**`, (route) =>
+          route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([thrasios, dargo, faceless, atreus]) })),
+    });
+    await page.locator('[data-testid="add-partner"]').click();
+    const find = page.locator('[data-testid="find-panel"]');
+    await expect(find).toContainText("1 of 4 commanders");
+    await expect(find.getByText(faceless.name).first()).toBeVisible();
+  });
+
+  test("PR4 card objects saved before the API sent the fields still pair, and never wrongly", async ({ page }) => {
+    const old = ({ partner_seeks: _s, partner_fills: _f, ...c }: Card): Card => c;
+    expect(await offered(page, old(thrasios), [dargo, atreus].map(old))).toEqual(names(dargo));
+    // A saved commander beside a card the API just sent.
+    expect(await offered(page, old(wyll), [giants, thrasios])).toEqual(names(giants));
   });
 });
 

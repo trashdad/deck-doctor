@@ -40,6 +40,12 @@ export interface Card {
    * as Faceless One (owner ruling of 2026-12-22); else its color identity. Absent on card
    * objects saved before the API sent it: see lib/commander.ts. */
   commander_identity?: string[] | null;
+  /** What this card pairs by as one of two commanders (backend
+   * app/commanders.partner_tokens): two cards pair when one's `partner_seeks` shares a
+   * word with the other's `partner_fills`. Absent on card objects saved before the API
+   * sent them: see lib/partners.ts. */
+  partner_seeks?: string[] | null;
+  partner_fills?: string[] | null;
 }
 
 export type CommanderSort = "popularity" | "name" | "ier";

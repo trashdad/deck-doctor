@@ -207,21 +207,35 @@ def is_time_lord_doctor(card: dict | None) -> bool:
     return _legendary_creature(card) and sub == "Time Lord Doctor"
 
 
-def _takes(a: dict, b: dict) -> bool:
-    """Does `a`'s partner ability let `b` be the second commander?"""
-    ka, kb = partner_abilities(a), partner_abilities(b)
-    if ("choose_background", "") in ka and _may_lead(a) and is_background(b):
-        return True
-    if ("doctors_companion", "") in ka and _legendary_creature(a) and is_time_lord_doctor(b):
-        return True
-    if not (is_commander(a) and is_commander(b)):
-        return False
-    if ("partner", "") in ka and ("partner", "") in kb:
-        return True
-    if any(kind == "partner_text" and (kind, text) in kb for kind, text in ka):
-        return True
-    name_a, name_b = front_face(a)["name"].lower(), front_face(b)["name"].lower()
-    return ("with", name_b) in ka and ("with", name_a) in kb
+def partner_tokens(card: dict | None) -> tuple[frozenset[str], frozenset[str]]:
+    """(seeks, fills): what the card's partner ability asks of the other commander, and
+    what the card itself answers to. Two different cards may be a deck's two commanders
+    exactly when one's `seeks` shares a word with the other's `fills`: the whole of
+    702.124 as two short lists. The API sends both on every card (Store.get, as
+    `partner_seeks` and `partner_fills`), so the front end compares them and keeps no copy
+    of the rule. "Partner with" names both cards, so it is only met when it is mutual."""
+    seeks: set[str] = set()
+    fills: set[str] = set()
+    abilities = partner_abilities(card)
+    leads = bool(abilities) and is_commander(card)
+    for kind, detail in abilities:
+        if kind == "choose_background":
+            if _may_lead(card):
+                seeks.add("background")
+        elif kind == "doctors_companion":
+            if _legendary_creature(card):
+                seeks.add("time lord doctor")
+        elif leads:
+            token = {"partner": "partner", "partner_text": f"partner—{detail}",
+                     "with": "partner with: " + " + ".join(
+                         sorted((front_face(card)["name"].lower(), detail)))}[kind]
+            seeks.add(token)
+            fills.add(token)
+    if is_background(card):
+        fills.add("background")
+    if is_time_lord_doctor(card):
+        fills.add("time lord doctor")
+    return frozenset(seeks), frozenset(fills)
 
 
 def is_partner_pair(a: dict | None, b: dict | None) -> bool:
@@ -230,7 +244,8 @@ def is_partner_pair(a: dict | None, b: dict | None) -> bool:
         return False
     if (a.get("id") or a.get("name")) == (b.get("id") or b.get("name")):
         return False
-    return _takes(a, b) or _takes(b, a)
+    (seeks_a, fills_a), (seeks_b, fills_b) = partner_tokens(a), partner_tokens(b)
+    return bool(seeks_a & fills_b or seeks_b & fills_a)
 
 
 def command_zone_problem(cards: list[dict]) -> str | None:

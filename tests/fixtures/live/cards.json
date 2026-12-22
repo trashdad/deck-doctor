@@ -1,5 +1,5 @@
 {
- "_fixture": "FIXTURE for tests/live-mock.spec.ts. Cards are copied by id from data/cards.json (real Scryfall ids, names, oracle text, image URLs). mechanic_tags / wincon are FIXTURE annotations that only steer lane placement; ier is null. Regenerate with the gen_fixture.py snippet described in tests/fixtures/live/index.ts. is_commander is the back end's rule (app/commanders.is_commander) on the card-file record, as the API sends it.",
+ "_fixture": "FIXTURE for tests/live-mock.spec.ts. Cards are copied by id from data/cards.json (real Scryfall ids, names, oracle text, image URLs). mechanic_tags / wincon are FIXTURE annotations that only steer lane placement; ier is null. Regenerate with the gen_fixture.py snippet described in tests/fixtures/live/index.ts. is_commander, commander_identity, partner_seeks and partner_fills come from backend app/commanders.py run on the card-file record, as the API sends them.",
  "commander": {
   "id": "824b2d73-2151-4e5e-9f05-8f63e2bdcaa9",
   "name": "Krenko, Mob Boss",
@@ -22,7 +22,12 @@
   "mechanic_tags": [
    "token_created"
   ],
-  "is_commander": true
+  "is_commander": true,
+  "commander_identity": [
+   "R"
+  ],
+  "partner_seeks": [],
+  "partner_fills": []
  },
  "deck": [
   {
@@ -43,7 +48,10 @@
    "mechanic_tags": [
     "ramp"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "dc04f5a7-94cf-417d-a09b-972a1ca97ec8",
@@ -63,7 +71,10 @@
    "mechanic_tags": [
     "ramp"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "3935034b-611f-4ce7-9bba-14c3b31eb597",
@@ -83,7 +94,10 @@
    "mechanic_tags": [
     "ramp"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "385b9f5e-81dd-49f6-a644-59d53245e3dc",
@@ -103,7 +117,10 @@
    "mechanic_tags": [
     "ramp"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "ad881aa0-decc-447b-8c8a-983546a9a55a",
@@ -123,7 +140,10 @@
    "mechanic_tags": [
     "ramp"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "5c617d99-354a-4586-9a09-1671c0e88754",
@@ -143,7 +163,10 @@
    "mechanic_tags": [
     "ramp"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "7bc508b3-8b38-4cf0-89a7-a2cb247ed083",
@@ -167,7 +190,12 @@
    "mechanic_tags": [
     "ramp"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "4e5d5649-3e30-4aca-80f8-5a7522d366da",
@@ -189,7 +217,10 @@
    "mechanic_tags": [
     "card_draw"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "fc019ffa-4461-4f3d-ab8d-e4d20e77ca0c",
@@ -215,7 +246,12 @@
    "mechanic_tags": [
     "card_draw"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "e7c4556f-652b-4df0-a501-d413d32e7a91",
@@ -239,7 +275,12 @@
    "mechanic_tags": [
     "card_draw"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "988134ec-2610-4245-968c-52ddb1f4e62a",
@@ -263,7 +304,12 @@
    "mechanic_tags": [
     "card_draw"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "e3bca51a-b9be-4be2-a256-b15853fde433",
@@ -287,7 +333,12 @@
    "mechanic_tags": [
     "card_draw"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "3a21478b-aa47-442d-b04b-33db3f9fe529",
@@ -311,7 +362,12 @@
    "mechanic_tags": [
     "card_draw"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "fba83c0d-f72b-442c-ae30-6cf557bd157d",
@@ -337,7 +393,12 @@
    "mechanic_tags": [
     "card_draw"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "bde26955-6de3-4212-9e1a-5e11f73ebf44",
@@ -361,7 +422,12 @@
    "mechanic_tags": [
     "removal"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "2a6c3d3b-93ec-43df-a0cd-ea12ab047d51",
@@ -385,7 +451,12 @@
    "mechanic_tags": [
     "removal"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "9b5a8df2-2bc0-408c-a9d2-e70c0f56642d",
@@ -411,7 +482,12 @@
    "mechanic_tags": [
     "removal"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "31af49a8-e655-4670-b035-58171a6a57b9",
@@ -435,7 +511,12 @@
    "mechanic_tags": [
     "removal"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "18cb5303-de57-4aff-a068-9701ebe19869",
@@ -459,7 +540,12 @@
    "mechanic_tags": [
     "counter_spell"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "2dea1e46-9786-429f-ad57-d608c006f508",
@@ -483,7 +569,12 @@
    "mechanic_tags": [
     "counter_spell"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "175eb155-7262-4c2e-85c3-e0cc9be855e5",
@@ -507,7 +598,12 @@
    "mechanic_tags": [
     "board_wipe"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "85d431c2-e4fa-426d-83cb-ecb782e7e87d",
@@ -532,7 +628,12 @@
     "removal",
     "board_wipe"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "a2d3ddb9-ddfb-4ca9-ae77-cf691d385a4a",
@@ -556,7 +657,12 @@
    "mechanic_tags": [
     "token_created"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "fd170aa1-18be-470e-aa36-bfb11e9f92c1",
@@ -582,7 +688,12 @@
    "mechanic_tags": [
     "token_created"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "699295ea-edf4-46f4-972e-82359c80bb2e",
@@ -606,7 +717,12 @@
    "mechanic_tags": [
     "token_created"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "5183ca53-dc90-4971-a610-38b4ba85dc83",
@@ -630,7 +746,12 @@
    "mechanic_tags": [
     "token_created"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "2d19a474-b008-4088-8a31-333c0b2d9d65",
@@ -654,7 +775,12 @@
    "mechanic_tags": [
     "token_created"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "18a9fb7b-780c-46c7-9a5f-f9abb3c353df",
@@ -676,7 +802,12 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "75cebafe-00e5-478d-b34e-35b1b3f02e50",
@@ -700,7 +831,12 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "8567a329-9e3a-4c3d-b74d-2a2d2d4c8c41",
@@ -722,7 +858,12 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "5e02cf82-0cab-42fb-b323-2e87193a4fc4",
@@ -744,7 +885,12 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "6eca7ad8-73e3-489d-90b7-aff9d4b0a0d9",
@@ -766,7 +912,12 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "c925965e-3788-4abb-b671-1b61ece27895",
@@ -786,7 +937,10 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "4a78413f-8b7a-460f-ad9c-1074deaf2e70",
@@ -809,7 +963,12 @@
    "ier": null,
    "mechanic_tags": [],
    "wincon": true,
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "fbd25e79-d29b-4b51-9653-3932c980b931",
@@ -834,7 +993,12 @@
    "ier": null,
    "mechanic_tags": [],
    "wincon": true,
-   "is_commander": true
+   "is_commander": true,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   }
  ],
  "basic": {
@@ -855,7 +1019,12 @@
   },
   "ier": null,
   "mechanic_tags": [],
-  "is_commander": false
+  "is_commander": false,
+  "commander_identity": [
+   "R"
+  ],
+  "partner_seeks": [],
+  "partner_fills": []
  },
  "basicQuantity": 67,
  "find": [
@@ -881,7 +1050,12 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "3d726dff-2904-4a82-adaa-29c57a5c2aed",
@@ -907,7 +1081,12 @@
    "mechanic_tags": [
     "token_created"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "e9a1920f-43a9-456f-bc3e-517fee9023df",
@@ -931,7 +1110,12 @@
    "mechanic_tags": [
     "token_created"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "fb673948-a6fd-4dbf-9239-6f67c2b6b8d0",
@@ -953,7 +1137,12 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "b96b0b4d-ad94-4f1d-b72a-44559c51c76a",
@@ -976,7 +1165,12 @@
    "ier": null,
    "mechanic_tags": [],
    "wincon": true,
-   "is_commander": true
+   "is_commander": true,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "20c9477a-7d7e-4ba7-adcc-6f103d242427",
@@ -998,7 +1192,12 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "136d69b2-92c1-4f0c-8b1d-1da3f9a596dd",
@@ -1020,7 +1219,12 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "0c7d8714-a0ef-4ae8-909b-60f3319c646c",
@@ -1044,7 +1248,12 @@
    "mechanic_tags": [
     "token_created"
    ],
-   "is_commander": true
+   "is_commander": true,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "71c818eb-3846-471f-967a-76e1cb809b9f",
@@ -1068,7 +1277,12 @@
    "mechanic_tags": [
     "token_created"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "a62b7671-efde-40b2-9cb1-76339d614d29",
@@ -1092,7 +1306,12 @@
    "mechanic_tags": [
     "token_created"
    ],
-   "is_commander": true
+   "is_commander": true,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "6257c8a2-4756-40d2-a61d-9fd2ea3a2a92",
@@ -1111,7 +1330,10 @@
    "ier": null,
    "mechanic_tags": [],
    "wincon": true,
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "1bd77ae9-c5ba-44af-80e9-7c852722ef6c",
@@ -1134,7 +1356,12 @@
    "ier": null,
    "mechanic_tags": [],
    "wincon": true,
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "aa1e5db0-4cd8-4d42-bde1-3e3d0041339f",
@@ -1156,7 +1383,12 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "3bce6015-a7df-43d4-849b-0f306d501658",
@@ -1178,7 +1410,12 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   }
  ],
  "reserve": [
@@ -1202,7 +1439,12 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "c427b231-3419-407c-803f-d6bcc37efb1d",
@@ -1224,7 +1466,12 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "a05441a9-9603-4a35-90cc-85e24eef09b8",
@@ -1246,7 +1493,12 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "64b67170-1602-4050-80c0-ade2a6cac211",
@@ -1270,7 +1522,13 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "B",
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "21775491-53e7-4654-8d23-54d0acd89299",
@@ -1296,7 +1554,12 @@
    "mechanic_tags": [
     "card_draw"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "1c3509c6-2ae7-45be-8ac9-4d14d69db32f",
@@ -1322,7 +1585,12 @@
    "mechanic_tags": [
     "card_draw"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "a0d50603-e31f-4cd7-b4b6-49847d99eb2e",
@@ -1342,7 +1610,10 @@
    "mechanic_tags": [
     "ramp"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "c2cb5a93-d2f9-4df6-9488-c57b6f18ae2b",
@@ -1366,7 +1637,12 @@
    "mechanic_tags": [
     "counter_spell"
    ],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   }
  ],
  "pivotCommanders": [
@@ -1392,7 +1668,13 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": true
+   "is_commander": true,
+   "commander_identity": [
+    "B",
+    "G"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "21c718f2-b7a2-4d3d-b5de-629347e6a45b",
@@ -1418,7 +1700,14 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": true
+   "is_commander": true,
+   "commander_identity": [
+    "W",
+    "B",
+    "G"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   }
  ],
  "commanderRule": [
@@ -1446,7 +1735,13 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": true
+   "is_commander": true,
+   "commander_identity": [
+    "W",
+    "U"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   },
   {
    "id": "5fbc6091-a161-45b0-9932-543b569caaee",
@@ -1470,7 +1765,12 @@
    "image_uris": null,
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": false
+   "is_commander": false,
+   "commander_identity": [
+    "B"
+   ],
+   "partner_seeks": [],
+   "partner_fills": []
   }
  ],
  "partnerPair": [
@@ -1499,7 +1799,17 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": true
+   "is_commander": true,
+   "commander_identity": [
+    "U",
+    "G"
+   ],
+   "partner_seeks": [
+    "partner"
+   ],
+   "partner_fills": [
+    "partner"
+   ]
   },
   {
    "id": "a4e9002d-782c-460e-8f0c-4763fffc9e3e",
@@ -1524,7 +1834,218 @@
    },
    "ier": null,
    "mechanic_tags": [],
-   "is_commander": true
+   "is_commander": true,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [
+    "partner"
+   ],
+   "partner_fills": [
+    "partner"
+   ]
+  }
+ ],
+ "partnerRule": [
+  {
+   "id": "25564fba-5765-457b-8dd3-f26b877221b8",
+   "name": "Faceless One",
+   "cmc": 5.0,
+   "type_line": "Legendary Enchantment Creature — Background",
+   "oracle_text": "If Faceless One is your commander, choose a color before the game begins. Faceless One is the chosen color.\nChoose a Background (You can have a Background as a second commander.)",
+   "colors": [],
+   "color_identity": [],
+   "power": "3",
+   "toughness": "3",
+   "keywords": [
+    "Choose a background"
+   ],
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/2/5/25564fba-5765-457b-8dd3-f26b877221b8.jpg?1783922822"
+   },
+   "ier": null,
+   "mechanic_tags": [],
+   "is_commander": true,
+   "commander_identity": [
+    "W",
+    "U",
+    "B",
+    "R",
+    "G"
+   ],
+   "partner_seeks": [
+    "background"
+   ],
+   "partner_fills": [
+    "background"
+   ]
+  },
+  {
+   "id": "5e9d4562-964d-48ce-b03f-7cb491fa040d",
+   "name": "Wyll, Blade of Frontiers",
+   "cmc": 2.0,
+   "type_line": "Legendary Creature — Human Warlock",
+   "oracle_text": "If you would roll one or more dice, instead roll that many dice plus one and ignore the lowest roll.\nWhenever you roll one or more dice, put a +1/+1 counter on Wyll.\nChoose a Background (You can have a Background as a second commander.)",
+   "colors": [
+    "R"
+   ],
+   "color_identity": [
+    "R"
+   ],
+   "power": "1",
+   "toughness": "1",
+   "keywords": [
+    "Choose a background"
+   ],
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/5/e/5e9d4562-964d-48ce-b03f-7cb491fa040d.jpg?1783922724"
+   },
+   "ier": null,
+   "mechanic_tags": [],
+   "is_commander": true,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [
+    "background"
+   ],
+   "partner_fills": []
+  },
+  {
+   "id": "11c93414-935e-462b-ad89-27ca21d01bf9",
+   "name": "Raised by Giants",
+   "cmc": 6.0,
+   "type_line": "Legendary Enchantment — Background",
+   "oracle_text": "Commander creatures you own have base power and toughness 10/10 and are Giants in addition to their other types.",
+   "colors": [
+    "G"
+   ],
+   "color_identity": [
+    "G"
+   ],
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/1/1/11c93414-935e-462b-ad89-27ca21d01bf9.jpg?1783922704"
+   },
+   "ier": null,
+   "mechanic_tags": [],
+   "is_commander": false,
+   "commander_identity": [
+    "G"
+   ],
+   "partner_seeks": [],
+   "partner_fills": [
+    "background"
+   ]
+  },
+  {
+   "id": "2e53b0b2-dba1-4a95-80c4-622ab1a547a4",
+   "name": "Atreus, Impulsive Son",
+   "cmc": 3.0,
+   "type_line": "Legendary Creature — God Archer",
+   "oracle_text": "Reach\n{3}, {T}: Draw a card for each experience counter you have, then discard a card. Atreus deals 2 damage to each opponent.\nPartner—Father & son (You can have two commanders if both have this ability.)",
+   "colors": [
+    "R",
+    "U"
+   ],
+   "color_identity": [
+    "R",
+    "U"
+   ],
+   "power": "2",
+   "toughness": "4",
+   "keywords": [
+    "Reach",
+    "Partner"
+   ],
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/2/e/2e53b0b2-dba1-4a95-80c4-622ab1a547a4.jpg?1783905131"
+   },
+   "ier": null,
+   "mechanic_tags": [],
+   "is_commander": true,
+   "commander_identity": [
+    "U",
+    "R"
+   ],
+   "partner_seeks": [
+    "partner—father & son"
+   ],
+   "partner_fills": [
+    "partner—father & son"
+   ]
+  },
+  {
+   "id": "77dcd29e-d0d5-474f-a05b-768ccf6b6293",
+   "name": "Kratos, Stoic Father",
+   "cmc": 4.0,
+   "type_line": "Legendary Creature — God Warrior",
+   "oracle_text": "Whenever you attack with one or more Gods and whenever a God dies, you get an experience counter.\nAt the beginning of your end step, put a number of +1/+1 counters on target creature equal to the number of experience counters you have.\nPartner—Father & son (You can have two commanders if both have this ability.)",
+   "colors": [
+    "R",
+    "W"
+   ],
+   "color_identity": [
+    "R",
+    "W"
+   ],
+   "power": "4",
+   "toughness": "4",
+   "keywords": [
+    "Partner"
+   ],
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/7/7/77dcd29e-d0d5-474f-a05b-768ccf6b6293.jpg?1783905130"
+   },
+   "ier": null,
+   "mechanic_tags": [],
+   "is_commander": true,
+   "commander_identity": [
+    "W",
+    "R"
+   ],
+   "partner_seeks": [
+    "partner—father & son"
+   ],
+   "partner_fills": [
+    "partner—father & son"
+   ]
+  },
+  {
+   "id": "e973462f-589d-4c53-81d7-075ec1d5a9b4",
+   "name": "Ellie, Brick Master",
+   "cmc": 2.0,
+   "type_line": "Legendary Creature — Human Survivor",
+   "oracle_text": "Distract the Horde — Whenever a player attacks one of your opponents, that attacking player creates a tapped 1/1 black Fungus Zombie creature token named Cordyceps Infected that's attacking that opponent.\nPartner—Survivors (You can have two commanders if both have this ability.)",
+   "colors": [
+    "R"
+   ],
+   "color_identity": [
+    "R"
+   ],
+   "power": "2",
+   "toughness": "1",
+   "keywords": [
+    "Distract the Horde",
+    "Partner"
+   ],
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/e/9/e973462f-589d-4c53-81d7-075ec1d5a9b4.jpg?1783905138"
+   },
+   "ier": null,
+   "mechanic_tags": [],
+   "is_commander": true,
+   "commander_identity": [
+    "R"
+   ],
+   "partner_seeks": [
+    "partner—survivors"
+   ],
+   "partner_fills": [
+    "partner—survivors"
+   ]
   }
  ]
 }
