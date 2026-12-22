@@ -12,6 +12,7 @@ import re
 from collections import Counter, defaultdict
 
 from . import brackets
+from .land_fit import land_fits
 from .store import Store
 from .suggest import (BANLIST, NEIGHBOR_K, WEIGHTS, command_zone, edhrec_for_zone,
                       lift_to_norm, recommend, zone_identity)
@@ -90,7 +91,8 @@ def complete_deck(store: Store, commander_id: str, deck_ids: list[str],
     """Deterministically fill the deck toward a 100-card template. See module docstring.
 
     `partner_ids`: the other command-zone card. It takes one of the 100 slots, widens
-    the colors to the union and is never added."""
+    the colors to the union and is never added. `deck_ids` has one id per copy (30
+    Mountains are 30 ids), so the land quota and the final size count every copy."""
     command = command_zone(store, commander_id, partner_ids)
     partners = command[1:]
     ci = zone_identity(store, command)
@@ -195,6 +197,8 @@ def _add_lands(store: Store, ci: set[str], present: set[str], counts: Counter,
         if card is None or "Land" not in (card.get("type_line") or ""):
             continue
         if card["name"] in BANLIST:
+            continue
+        if not land_fits(card, ci):     # Command Tower and its kind; fetch lands (land_fit.py)
             continue
         added.append({"card_id": cid, "zone": "Lands", "quantity": 1,
                       "reason": "land staple"})

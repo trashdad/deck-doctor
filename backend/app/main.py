@@ -64,6 +64,12 @@ def _command_zone(store, req: DeckRequest | ThemeSuggestRequest,
     return zone
 
 
+def _copies(req: DeckRequest, zone: list[str]) -> list[str]:
+    """The deck outside the command zone, one id per copy (`quantity` of each entry): the
+    land tools count basics by quantity, so a finished deck holds exactly 100 cards."""
+    return [e.id for e in req.cards if e.id not in zone for _ in range(e.quantity)]
+
+
 def _deck_detail(deck: dict) -> dict:
     """Resolve a stored deck's card ids to Card objects (drop unresolvable)."""
     store = get_store()
@@ -648,10 +654,12 @@ def card_spellbook_combos(card_id: str, limit: int = Query(20, le=60)) -> list[d
 
 @app.post("/deck/complete", response_model=CompleteResponse)
 def deck_complete(req: DeckRequest, explain: bool = False) -> dict:
-    """Complete the deck to 100 (doctor.complete_deck); 400 on missing/illegal commander."""
+    """Complete the deck to 100 (doctor.complete_deck); 400 on missing/illegal commander.
+    Every copy counts: 30 Mountains sent once with quantity 30 are 30 cards and 30 lands,
+    and the basics returned are copies to add to what the deck holds."""
     store = get_store()
     zone = _command_zone(store, req)
-    deck_ids = [e.id for e in req.cards if e.id not in zone]
+    deck_ids = _copies(req, zone)
     # The active template (if any) sets the quotas; merge over the default so a
     # partial template still has every category complete_deck expects.
     template = {**DOCTOR_TEMPLATE, **(req.template or {})}
@@ -676,10 +684,11 @@ def deck_lands(req: DeckRequest, max_price: float = Query(0.0, ge=0)) -> dict:
 
     max_price=0 or omitted → no price cap.
     max_price=10 → skip lands with USD price > $10 (null-priced lands always pass).
+    Every copy counts, as for /deck/complete: a basic sent with quantity N is N lands.
     """
     store = get_store()
     zone = _command_zone(store, req)
-    deck_ids = [e.id for e in req.cards if e.id not in zone]
+    deck_ids = _copies(req, zone)
     template = {**DOCTOR_TEMPLATE, **(req.template or {})}
     result = fill_lands(store, req.commander_id, deck_ids, template=template,
                         max_price=max_price, partner_ids=zone[1:])

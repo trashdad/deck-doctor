@@ -1302,3 +1302,35 @@ test.describe("Set as commander follows the API's is_commander (backend app/comm
     expect(await menuOf(page, `${FIND} [data-card-id="${shorikai.id}"]`)).not.toContain("Set as commander");
   });
 });
+
+// ---------------------------------------------------------------- Land tools (review Q10, 2026-12-22)
+// The API returns basics as copies to ADD ("Mountain ×3"); the Doctor panel used to set the
+// deck's count to that number, so 67 Mountains became 3, and Undo deleted them all.
+test.describe("Land tools add to the deck's basics (review Q10, mocked backend)", () => {
+  const threeMountains = () => ({
+    added: [{ card: FX.basic, zone: "Lands", quantity: 3, reason: "basic land (pip ratio)" }],
+    final_size: SEEDED_COUNT + 3,
+  });
+  const cases = [
+    { tab: "Lands", path: "/deck/lands", run: "doctor-fill-lands", undo: "doctor-undo-lands" },
+    { tab: "Complete", path: "/deck/complete", run: "doctor-complete", undo: "doctor-undo" },
+  ];
+  for (const c of cases) {
+    test(`Q10 ${c.tab}: three Mountains returned join the deck's Mountains; Undo takes back three`, async ({ page, isMobile }) => {
+      test.skip(Boolean(isMobile), "the classic Doctor panel");
+      await gotoDeck(page, {
+        before: (p) =>
+          p.route(`**${API_PREFIX}${c.path}**`, (route) =>
+            route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(threeMountains()) })),
+      });
+      await page.getByTitle("Deck Doctor").click();
+      await page.getByRole("button", { name: c.tab, exact: true }).click();
+      await page.getByTestId(c.run).click();
+      await expect(HEADER(page)).toContainText(`${SEEDED_COUNT + 3} cards`);
+      const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("simmander.deck")!).state);
+      expect(stored.basics[FX.basic.id].quantity).toBe(FX.basicQuantity + 3);
+      await page.getByTestId(c.undo).click();
+      await expect(HEADER(page)).toContainText(`${SEEDED_COUNT} cards`);
+    });
+  }
+});

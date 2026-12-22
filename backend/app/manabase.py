@@ -27,6 +27,7 @@ from .doctor import (
     _emit_basic,
     category_of,
 )
+from .land_fit import land_fits, taps_for_commander_colors
 from .store import Store
 from .suggest import command_zone, zone_identity
 
@@ -111,7 +112,8 @@ def fill_lands(
     Args:
         store:        The loaded Store instance.
         commander_id: Scryfall id of the commander (excluded from deck_ids count).
-        deck_ids:     The current deck cards (excluding commander).
+        deck_ids:     The current deck cards (excluding commander), one id per copy:
+                      30 Mountains are 30 ids, so 30 lands.
         template:     Dict with at least a "land" key for the quota.
         max_price:    0 or negative = no price cap; positive = skip lands with
                       usd > max_price (null-priced lands always pass).
@@ -153,12 +155,16 @@ def fill_lands(
             continue
         if card["name"] in BANLIST:
             continue
+        # Command Tower and its kind; fetch lands that find nothing (land_fit.py).
+        if not land_fits(card, ci):
+            continue
 
-        # CI check via land_meta.produced_mana (authoritative); fallback: allow it
+        # CI check via land_meta.produced_mana (authoritative); fallback: allow it.
+        # A land that makes only the commander's colors lists all five: land_fits judged it.
         meta = store.land_meta.get(cid)
         if meta is not None:
             produced = meta.get("produced_mana") or []
-            if not _land_allowed_by_ci(produced, ci):
+            if not taps_for_commander_colors(card) and not _land_allowed_by_ci(produced, ci):
                 continue
             # Price cap
             if max_price > 0:

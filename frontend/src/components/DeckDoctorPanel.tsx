@@ -9,6 +9,20 @@ import type { Zone as DeckZone } from "@/lib/zones";
 
 type Tab = "complete" | "cuts" | "lands";
 
+/** The API returns basics as copies to ADD (review Q10, 2026-12-22): "Mountain ×3" joins
+ * the deck's Mountains, and Undo takes those three back. Setting the count to 3 turned a
+ * 30-Mountain deck into 3 Mountains while the panel still said 100. Reads the store
+ * fresh, so two rows for one basic would add up too. */
+function addBasics(cardId: string, quantity: number, card: Card) {
+  const had = useDeck.getState().basics[cardId]?.quantity ?? 0;
+  useDeck.getState().setBasic(cardId, had + quantity, card);
+}
+
+function takeBackBasics(cardId: string, quantity: number) {
+  const had = useDeck.getState().basics[cardId]?.quantity ?? 0;
+  useDeck.getState().setBasic(cardId, Math.max(0, had - quantity));
+}
+
 const PRICE_CAP_OPTIONS: { label: string; value: number }[] = [
   { label: "No cap", value: 0 },
   { label: "$10", value: 10 },
@@ -32,7 +46,7 @@ export function DeckDoctorPanel({
   /** Active template quotas (from the header Template dropdown); fills toward these. */
   templateCounts?: Record<string, number> | null;
 }) {
-  const { add, move, remove, setBasic } = useDeck();
+  const { add, move, remove } = useDeck();
   const [tab, setTab] = useState<Tab>("complete");
   const [added, setAdded] = useState<CompletionAdd[] | null>(null);
   const [finalSize, setFinalSize] = useState(0);
@@ -62,7 +76,7 @@ export function DeckDoctorPanel({
       for (const a of res.added) {
         const isBasic = (a.card.type_line || "").includes("Basic");
         if (isBasic) {
-          setBasic(a.card.id, a.quantity, a.card);
+          addBasics(a.card.id, a.quantity, a.card);
         } else {
           add(a.card);
           move(a.card.id, a.zone as DeckZone);
@@ -79,7 +93,7 @@ export function DeckDoctorPanel({
     if (!added) return;
     for (const a of added) {
       const isBasic = (a.card.type_line || "").includes("Basic");
-      if (isBasic) setBasic(a.card.id, 0);
+      if (isBasic) takeBackBasics(a.card.id, a.quantity);
       else remove(a.card.id);
     }
     setAdded(null);
@@ -93,7 +107,7 @@ export function DeckDoctorPanel({
       for (const a of res.added) {
         const isBasic = (a.card.type_line || "").includes("Basic");
         if (isBasic) {
-          setBasic(a.card.id, a.quantity, a.card);
+          addBasics(a.card.id, a.quantity, a.card);
         } else {
           add(a.card);
           move(a.card.id, "Lands" as DeckZone);
@@ -110,7 +124,7 @@ export function DeckDoctorPanel({
     if (!landsAdded) return;
     for (const a of landsAdded) {
       const isBasic = (a.card.type_line || "").includes("Basic");
-      if (isBasic) setBasic(a.card.id, 0);
+      if (isBasic) takeBackBasics(a.card.id, a.quantity);
       else remove(a.card.id);
     }
     setLandsAdded(null);
