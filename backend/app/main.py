@@ -28,7 +28,7 @@ from .models import (Card, CompleteResponse, CutsResponse, DeckAnalysis, DeckCom
                      RelationshipNeighbor, SpellbookCombo, SuggestionResponse,
                      TemplatesResponse, ThemeSuggestRequest, ThemeSuggestResponse,
                      UpgradeResponse, UpgradeSweepResponse)
-from . import db
+from . import brackets, db
 from .auth import current_user, require_local_or_admin, require_user
 from .store import get_store
 from .suggest import is_commander, recommend
@@ -546,12 +546,17 @@ def _spellbook_combo(store, combo: dict) -> dict | None:
         "popularity": combo["popularity"], "description": combo["description"],
         "produces": combo["produces"], "mana_needed": combo["mana_needed"],
         "members": members,
+        "templates": list(combo.get("templates") or []),
+        "extra_copies": int(combo.get("extra_copies") or 0),
+        "two_card": brackets.is_two_card(combo),
     }
 
 
 @app.post("/deck/combos", response_model=DeckCombos)
 def deck_combos(req: DeckRequest) -> dict:
-    """Complete + one-card-away spellbook combos for the deck (commander counts as in-deck)."""
+    """Spellbook combos for the deck, judged by app/brackets.combo_status: complete,
+    one card away, and all named cards in but a template slot still open
+    (Store.deck_spellbook). The command zone counts as in the deck."""
     store = get_store()
     ids = [e.id for e in req.cards]
     if req.commander_id:
@@ -573,7 +578,8 @@ def deck_combos(req: DeckRequest) -> dict:
             return False
         return ci is None or set(card.get("color_identity") or []) <= ci
 
-    raw = store.deck_spellbook(ids, near_ok=near_ok)
+    # No commander at all: the must-be-commander check is skipped, like the identity.
+    raw = store.deck_spellbook(ids, near_ok=near_ok, commander_ids=cmd_ids or None)
     complete = [c for c in (_spellbook_combo(store, x) for x in raw["complete"]) if c]
     near = []
     for entry in raw["near"]:
@@ -581,7 +587,9 @@ def deck_combos(req: DeckRequest) -> dict:
         missing = store.get(entry["missing"])
         if combo and missing:
             near.append({"combo": combo, "missing": missing})
-    return {"complete": complete, "near": near}
+    needs = [c for c in (_spellbook_combo(store, x) for x in raw["needs_template"]) if c]
+    return {"complete": complete, "near": near, "needs_template": needs,
+            "templates_known": raw["templates_known"]}
 
 
 @app.get("/cards/{card_id}/spellbook-combos", response_model=list[SpellbookCombo])

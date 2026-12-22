@@ -29,7 +29,7 @@ class _CutsStore:
     def synergy_neighbors(self, _cid, _k):
         return []
 
-    def deck_spellbook(self, _ids):
+    def deck_spellbook(self, _ids, near_ok=None, commander_ids=None):
         return {"complete": [], "near": []}
 
     def deck_engines(self, _ids):

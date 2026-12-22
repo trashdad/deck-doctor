@@ -34,7 +34,7 @@ class _Store:
     def synergy_neighbors(self, _cid, _k):
         return []
 
-    def deck_spellbook(self, _ids):
+    def deck_spellbook(self, _ids, near_ok=None, commander_ids=None):
         return {"complete": [{"members": m} for m in self._combos], "near": []}
 
     def deck_engines(self, _ids):

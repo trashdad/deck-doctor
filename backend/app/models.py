@@ -240,16 +240,27 @@ class SpellbookCombo(BaseModel):
     produces: list[str] = []
     mana_needed: str = ""
     members: list[Card]
+    # Plan F2: template slots still to fill besides the named cards ("Creature with
+    # haste"), named copies beyond one, and whether this is a two-card combo (two named
+    # cards and nothing else), which the brackets allow only from Bracket 4.
+    templates: list[str] = []
+    extra_copies: int = 0
+    two_card: bool = False
 
 
 class NearCombo(BaseModel):
-    combo: SpellbookCombo
+    combo: SpellbookCombo      # combo.templates: what it needs besides `missing`
     missing: Card
 
 
 class DeckCombos(BaseModel):
     complete: list[SpellbookCombo]
     near: list[NearCombo]
+    # every named card is in the deck, but a template slot or a further copy is not
+    needs_template: list[SpellbookCombo] = []
+    # False: the combo tables predate template slots, so none are listed and any combo
+    # here may still need another piece
+    templates_known: bool = True
 
 
 # ---- SP8: deck doctor ----

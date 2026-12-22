@@ -272,9 +272,11 @@ def suggest_cuts(store: Store, commander_id: str, deck_ids: list[str],
                 struct[d] += synergy
                 struct_hits[d] += 1
 
-    # Protect every member of a complete combo / asserted engine within the deck.
+    # Protect every member of a complete combo / asserted engine within the deck. A
+    # Spellbook combo is complete only when nothing else is needed (no template slot)
+    # and a must-be-commander card is the commander (Store.deck_spellbook).
     protected: set[str] = set()
-    sb = store.deck_spellbook(list(deckset))
+    sb = store.deck_spellbook(list(deckset), commander_ids=[commander_id])
     for combo in sb["complete"]:
         protected.update(combo["members"])
     eng = store.deck_engines(list(deckset))

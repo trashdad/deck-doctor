@@ -162,3 +162,17 @@ def test_deck_combos_non_creature_commander_still_restricts(fx):
 def test_deck_combos_without_commander_keeps_identity_open(fx):
     b = fx["members"]["b_members"]
     assert "fxB" in _near({"commander_id": None, "cards": [{"id": b[0]}, {"id": b[1]}]})
+
+
+def test_old_tables_say_template_slots_are_unknown(fx):
+    """Plan F2: the fixture's tables predate template slots. Combos still load, and the
+    combo lists say template slots are unknown instead of implying there are none."""
+    a = fx["members"]["a_members"]
+    assert fx["store"].deck_spellbook(a)["templates_known"] is False
+    r = client.post("/deck/combos", json={"commander_id": None,
+                                          "cards": [{"id": c} for c in a]})
+    assert r.status_code == 200
+    data = r.json()
+    assert data["templates_known"] is False and data["needs_template"] == []
+    assert [c["combo_id"] for c in data["complete"]] == ["fxA"]
+    assert data["complete"][0]["two_card"] is True and data["complete"][0]["templates"] == []

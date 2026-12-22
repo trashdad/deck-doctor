@@ -90,7 +90,7 @@ _COMPLEMENT_PAIRS: list[tuple[str, str]] = [
     ("e:tap",          "t:tapped"),
 ]
 
-from . import config, db
+from . import brackets, config, db
 
 # EDHREC kill switch (docs/plans/2026-11-24-edhrec-compliance.md).
 # DECKDOCTOR_EDHREC_SIGNAL=on (default) | off. When off, edhrec_metrics is not
@@ -495,38 +495,60 @@ class Store:
                                    c["combo_id"]))
         return combos
 
-    def deck_spellbook(self, ids: list[str], near_ok=None) -> dict:
-        """{"complete": [combo], "near": [{"combo":…, "missing": card_id}]}.
+    def deck_spellbook(self, ids: list[str], near_ok=None, commander_ids=None) -> dict:
+        """{"complete": [combo], "near": [{"combo":…, "missing": card_id}],
+        "needs_template": [combo], "templates_known": bool}.
 
-        Union of member-indexed combos; classify by missing-member count
-        (0 ⇒ complete, 1 ⇒ near). Each list popularity DESC; near capped at 50.
+        Each combo with a member in `ids` (which must include the commanders) is judged
+        by app/brackets.combo_status:
+          complete        every named card is in and nothing else is needed
+          near            one named card is missing; the combo's own `templates` say
+                          what else it needs
+          needs_template  every named card is in, but a template slot (or a further
+                          copy of a card) is still needed: never complete
+        `commander_ids` is the command zone: a combo whose must-be-commander card is not
+        there is left out. None means the command zone is unknown (older callers), and
+        that check is skipped. `templates_known` is False when the tables predate
+        template slots: then no combo lists any, and callers must say they are unknown.
+        Each list popularity DESC; near and needs_template capped at 50.
         `near_ok(missing_card_id) -> bool` (optional) drops near combos whose missing
         piece the deck can't legally add (off-identity / banned) BEFORE the cap.
         """
         idset = set(ids)
+        commanders = None if commander_ids is None else set(commander_ids)
         seen: set[str] = set()
         complete: list[dict] = []
         near: list[tuple[dict, str]] = []
+        needs: list[dict] = []
         for cid in idset:
             for i in self._spellbook_by_member.get(cid, ()):
                 combo = self._spellbook[i]
                 if combo["combo_id"] in seen:
                     continue
                 seen.add(combo["combo_id"])
-                missing = [m for m in combo["members"] if m not in idset]
-                if not missing:
+                judged = combo
+                if commanders is None and combo.get("commander_only"):
+                    judged = {**combo, "commander_only": []}      # zone unknown: unchecked
+                status = brackets.combo_status(judged, idset, commanders or ())
+                if status["state"] == "complete":
                     complete.append(combo)
-                elif len(missing) == 1 and (near_ok is None or near_ok(missing[0])):
-                    near.append((combo, missing[0]))
+                elif status["state"] == "needs_template":
+                    needs.append(combo)
+                elif status["state"] == "one_short" and (
+                        near_ok is None or near_ok(status["missing"][0])):
+                    near.append((combo, status["missing"][0]))
 
         def _pop(c: dict) -> tuple:
             return (c["popularity"] is None, -(c["popularity"] or 0), c["combo_id"])
 
         complete.sort(key=_pop)
         near.sort(key=lambda t: _pop(t[0]))
+        needs.sort(key=_pop)
         return {
             "complete": complete,
             "near": [{"combo": c, "missing": m} for c, m in near[:50]],
+            "needs_template": needs[:50],
+            "templates_known": bool(getattr(self, "spellbook_templates_known", False)),
         }
 
     def staple_score(self, card_id: str) -> float:
