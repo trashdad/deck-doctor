@@ -227,6 +227,8 @@ export interface Cut {
   card: Card;
   contribution: number;
   reasons: Reason[];
+  /** Why the card is weak in this deck, as a sentence. Null from an older back end. */
+  reason?: string | null;
 }
 
 export interface CutsResponse {

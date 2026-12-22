@@ -308,7 +308,12 @@ def test_route_default_mode_unchanged_and_to_100_flag_adds_fields(monkeypatch):
     assert old["over_by"] is None and old["target"] is None and old["shortfall"] is None
     assert old["unknown_ids"] is None
     assert [c["card"]["id"] for c in old["cuts"]] == ["u1", "r1"]   # lands never listed
-    assert all(c["role"] is None and c["reason"] is None for c in old["cuts"])
+    assert all(c["role"] is None and c["quota"] is None for c in old["cuts"])
+    # ... except `reason`: why the card is weak in this deck, as a sentence.
+    assert old["cuts"][0]["reason"] == (
+        "Below your deck's average on popularity (in 5% of this commander's decks on EDHREC, "
+        "synergy +0.00; 1 of your 1 other nonland cards rate higher).")
+    assert old["cuts"][1]["reason"].startswith("No weaker than your deck's average card (in 60%")
 
     new = client.post("/deck/cuts?to_100=true", json=body).json()
     assert new["over_by"] == 2 and new["target"] == 2 and new["shortfall"] == 0
@@ -329,6 +334,74 @@ def test_cut_keeps_suggest_cuts_signals_and_adds_role_fields():
     assert {r["signal"] for r in cut["reasons"]} >= {"edhrec", "cooccurrence", "synergy"}
     assert "-0.15" in cut["reason"] and "50%" in cut["reason"]
     assert cut["quota_after"] == cut["role_after"] == 0 and cut["role"] == "utility"
+
+
+class _LinkedStore(_Store):
+    """Adds co-play and mechanical neighbors: {card: {other: strength}}, read both ways."""
+
+    def __init__(self, cards, edh=None, staple=None, played=None, fits=None):
+        super().__init__(cards, edh, staple)
+        self._played, self._fits = played or {}, fits or {}
+
+    @staticmethod
+    def _of(links, cid):
+        return {**links.get(cid, {}), **{a: o[cid] for a, o in links.items() if cid in o}}
+
+    def cooccurrence_neighbors(self, cid, _k):
+        return [(o, v, 0.0) for o, v in self._of(self._played, cid).items()]
+
+    def synergy_neighbors(self, cid, _k):
+        return list(self._of(self._fits, cid).items())
+
+
+def _why_store(edh):
+    """Four creatures: a, b, c are played together and fit each other; `lone` with nobody."""
+    cards = {"cmd": CMD, **{c: _card(c, c.upper()) for c in ("a", "b", "c", "lone")}}
+    links = {"a": {"b": 5.0, "c": 5.0}, "b": {"c": 5.0}}
+    return _LinkedStore(cards, edh, {"lone": 0.9}, played=links,
+                        fits={k: {o: 0.5 for o in v} for k, v in links.items()})
+
+
+def test_a_cut_leads_with_why_it_is_weak_not_with_why_to_keep_it():
+    """`lone` is the most popular card of the four and is played with none of them. The
+    old order led every cut with its popularity: "in 80% of decks", a reason to keep it."""
+    from app.doctor import suggest_cuts
+    pop = {"a": (0.0, 0.5), "b": (0.0, 0.5), "c": (0.0, 0.5), "lone": (0.1, 0.8)}
+    rows = {c["card_id"]: c for c in suggest_cuts(_why_store(pop), "cmd", ["a", "b", "c", "lone"])}
+    lone = rows["lone"]
+    assert [r["signal"] for r in lone["reasons"]] == [
+        "cooccurrence", "synergy", "edhrec", "staple"]
+    assert lone["reason"] == (
+        "below your deck's average on being played with your cards (real decks run it with 0 "
+        "of your other cards; 3 of your 3 other nonland cards rate higher)")
+    # the others are below average on popularity alone, so that leads for them
+    assert rows["a"]["reasons"][0]["signal"] == "edhrec"
+    assert rows["a"]["reason"] == (
+        "below your deck's average on popularity (in 50% of this commander's decks on EDHREC, "
+        "synergy +0.00; 1 of your 3 other nonland cards rate higher)")
+
+
+def test_why_a_cut_is_weak_never_claims_edhrec_data_it_does_not_have():
+    from app.doctor import suggest_cuts
+    deck = ["a", "b", "c", "lone"]
+    missing = suggest_cuts(_why_store({"b": (0.0, 0.5), "c": (0.0, 0.5)}), "cmd", deck)
+    a = next(c for c in missing if c["card_id"] == "a")
+    assert "(not on this commander's EDHREC page, overall popularity 0.00 of 1; " in a["reason"]
+    assert "%" not in a["reason"]
+    nothing = suggest_cuts(_why_store({}), "cmd", deck)
+    a = next(c for c in nothing if c["card_id"] == "a")
+    assert "(no EDHREC data for this commander, overall popularity 0.00 of 1; " in a["reason"]
+
+
+def test_cut_to_100_says_why_the_card_is_weak_before_the_role_and_the_curve():
+    pop = {c: (0.0, 0.5) for c in ("a", "b", "c")} | {"lone": (0.0, 0.1)}
+    store = _why_store(pop)
+    store._staple = {}
+    cut = cut_to_100(store, "cmd", ["a", "b", "c", "lone"], template=TPL, target=1)["cuts"][0]
+    assert cut["card_id"] == "lone"
+    assert cut["reason"].startswith(
+        "LONE: below your deck's average on popularity (in 10% of this commander's decks on "
+        "EDHREC, synergy +0.00; 3 of your 3 other nonland cards rate higher); Utility 4 → 3")
 
 
 def test_weights_are_overridable_and_zero_weights_fall_back_to_pure_weakness():

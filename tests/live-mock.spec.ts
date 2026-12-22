@@ -1700,6 +1700,29 @@ test.describe("Suggestions: Core, Fits your deck, Lands", () => {
     });
   });
 
+  test("SG7 Deck Doctor's cut list opens with why the card is weak, not with why to keep it", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "desktop composition");
+    const why = "Below your deck's average on being played with your cards (real decks run it with 0 of your other cards; 60 of your 61 other nonland cards rate higher).";
+    const reasons = [
+      { signal: "cooccurrence", detail: "played with 0 of your other cards", value: 0 },
+      { signal: "edhrec", detail: "EDHREC: in 80% of this commander's decks (synergy +0.10)", value: 0.8 },
+    ];
+    const [told, old] = FX.deck;
+    await gotoDeck(page, {
+      before: (p) =>
+        p.route(`**${API_PREFIX}/deck/cuts**`, (route) =>
+          route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ cuts: [
+            { card: told, contribution: 0.05, reasons, reason: why },
+            { card: old, contribution: 0.06, reasons, reason: null }, // an older back end: no sentence
+          ] }) })),
+    });
+    await page.locator('[data-testid="open-doctor"]').click();
+    const panel = page.locator('[data-testid="doctor-panel"]');
+    await panel.getByRole("button", { name: "Cuts", exact: true }).click();
+    await panel.locator('[data-testid="doctor-cuts"]').click();
+    await expect(panel.locator("[data-reason-sentence]")).toHaveText([why, "Real decks run it with 0 of your cards."]);
+  });
+
   test("SG6 phone: the Suggest sheet shows the three lists", async ({ page, isMobile }) => {
     test.skip(!isMobile, "phone composition");
     await gotoDeck(page, { workbench: true, before: answer(sectionsRecommendResponse()) });

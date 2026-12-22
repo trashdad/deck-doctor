@@ -10,6 +10,8 @@ export interface ReasonLineProps {
   reasons: Reason[];
   commanderName: string | null;
   context: CardContext;
+  /** The back end's own sentence for this row; default: one made from the first reason. */
+  sentence?: string | null;
   /** Chips shown inline before a "+N" overflow. Default 2. */
   maxChips?: number;
   /** Default true — show the "why ▾" disclosure. */
@@ -30,6 +32,7 @@ export function ReasonLine({
   reasons,
   commanderName,
   context,
+  sentence,
   maxChips = 2,
   expandable = true,
   open,
@@ -54,7 +57,7 @@ export function ReasonLine({
     <div data-reason-line className={["min-w-0", className].filter(Boolean).join(" ")}>
       <div className="flex items-start gap-2">
         <p data-reason-sentence className="min-w-0 flex-1 text-[13px] leading-[18px] text-zinc-200">
-          {lead ? reasonSentence(lead, commanderName, context) : "No evidence returned for this card."}
+          {sentence || (lead ? reasonSentence(lead, commanderName, context) : "No evidence returned for this card.")}
         </p>
         {canExpand && (
           <button

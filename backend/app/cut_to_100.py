@@ -229,12 +229,14 @@ def cut_to_100(store: Store, commander_id: str, deck_ids: list[str],
         if _is_basic(card):
             base[cid] = {"card_id": cid, "contribution": 0.0, "reasons": [
                 {"signal": "basic", "value": 0.0,
-                 "detail": "basic land (interchangeable)"}]}
+                 "detail": "basic land (interchangeable)"}],
+                "reason": "basic lands are interchangeable"}
         else:
             staple = max(0.0, min(1.0, store.staple_score(cid)))
             base[cid] = {"card_id": cid, "contribution": round(staple, 6), "reasons": [
                 {"signal": "staple", "value": round(staple, 4),
-                 "detail": "corpus staple (1.0 = the most-played card)"}]}
+                 "detail": "corpus staple (1.0 = the most-played card)"}],
+                "reason": f"overall popularity {staple:.2f} of 1, all a land is rated on"}
 
     def ideal_for(b: int) -> float:
         """Ideal card count for a bin at the deck's *current* nonland size (as
@@ -288,7 +290,7 @@ def cut_to_100(store: Store, commander_id: str, deck_ids: list[str],
             "curve_bin": b, "curve_before": c_before, "curve_after": c_after,
             "curve_ideal": c_ideal, "breaks_quota": breaks,
             "reason": _sentence(card, role, before, after, quota, breaks,
-                                b, c_before, c_after, c_ideal, base[cid]["reasons"]),
+                                b, c_before, c_after, c_ideal, base[cid]["reason"]),
         })
         copies[cid] -= 1
         roles[role] -= 1
@@ -304,7 +306,8 @@ def cut_to_100(store: Store, commander_id: str, deck_ids: list[str],
 
 def _sentence(card: dict, role: str, before: int, after: int, quota: int, breaks: bool,
               b: int | None, c_before: int | None, c_after: int | None,
-              c_ideal: float | None, reasons: list[dict]) -> str:
+              c_ideal: float | None, weak: str) -> str:
+    """`weak`: why the card itself is weak here (doctor.suggest_cuts, or below for lands)."""
     label = _ROLE_LABEL[role]
     if role == UTILITY:
         role_txt = f"{label} {before} → {after} (uncapped)"
@@ -322,21 +325,4 @@ def _sentence(card: dict, role: str, before: int, after: int, quota: int, breaks
     else:
         curve_txt = "a land, so the curve is unchanged"
 
-    by_signal = {r["signal"]: r for r in reasons}
-    if "basic" in by_signal:
-        weak_txt = "basic lands are interchangeable"
-    elif "edhrec" in by_signal:
-        weak_txt = by_signal["edhrec"]["detail"]
-        if "cooccurrence" in by_signal:
-            weak_txt += f"; {by_signal['cooccurrence']['detail']}"
-    elif "staple" in by_signal:
-        weak_txt = f"staple score {by_signal['staple']['value']:.2f}"
-        if "synergy" in by_signal:
-            weak_txt += f"; {by_signal['synergy']['detail']}"
-    elif "synergy" in by_signal:
-        weak_txt = by_signal["synergy"]["detail"]
-        if "cooccurrence" in by_signal:
-            weak_txt += f"; {by_signal['cooccurrence']['detail']}"
-    else:
-        weak_txt = "no synergy or popularity signal"
-    return f"{card.get('name', '?')}: {weak_txt}; {role_txt}; {curve_txt}."
+    return f"{card.get('name', '?')}: {weak}; {role_txt}; {curve_txt}."

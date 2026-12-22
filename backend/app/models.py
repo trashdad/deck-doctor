@@ -312,6 +312,9 @@ class Cut(BaseModel):
     card: Card
     contribution: float
     reasons: list[Reason] = []
+    # Why the card is weak in this deck, as a sentence; the to_100 mode adds the role and
+    # the curve. None from an older back end's default mode.
+    reason: str | None = None
     # Set only by /deck/cuts?to_100=true (cut_to_100.py); None in the default mode.
     role: str | None = None
     role_before: int | None = None
@@ -322,7 +325,6 @@ class Cut(BaseModel):
     curve_after: int | None = None
     curve_ideal: float | None = None
     breaks_quota: bool | None = None
-    reason: str | None = None
 
 
 class CutsResponse(BaseModel):

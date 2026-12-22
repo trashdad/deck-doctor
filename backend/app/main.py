@@ -747,7 +747,7 @@ def deck_cuts(req: DeckRequest, limit: int = Query(10, le=30),
 
     `to_100=true` switches to the role/curve-aware ranking (cut_to_100.py): exactly
     `target` cuts (default: cards over 100) against `req.template`'s quotas; `limit`
-    is ignored in that mode. Default mode is unchanged."""
+    is ignored in that mode. In both modes `reason` says why the card is weak here."""
     store = get_store()
     zone = _command_zone(store, req)
     _check_deck_size(req)
@@ -779,7 +779,9 @@ def deck_cuts(req: DeckRequest, limit: int = Query(10, le=30),
         card = store.get(c["card_id"])
         if card is None or c["card_id"] in partners:
             continue
-        cuts.append({"card": card, "contribution": c["contribution"], "reasons": c["reasons"]})
+        why = c["reason"]
+        cuts.append({"card": card, "contribution": c["contribution"], "reasons": c["reasons"],
+                     "reason": why[:1].upper() + why[1:] + "."})
     return {"cuts": cuts[:limit]}
 
 

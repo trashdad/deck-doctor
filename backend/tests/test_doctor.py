@@ -151,6 +151,33 @@ def test_cuts_never_lead_with_format_staples():
     assert sol not in cut_ids
 
 
+def test_why_a_cut_is_weak_counts_the_real_deck():
+    """On real cards: the counts in every sentence are the ranks of the lead signal, and a
+    card is never said to be below average on something it is above average on."""
+    import re
+    ur, dragons = _id("The Ur-Dragon"), _dragons(14)
+    deck = dragons + [_id("Sol Ring"), _id("Llanowar Elves"), _id("Counterspell")]
+    cuts = suggest_cuts(store, ur, deck, limit=30)
+    assert len(cuts) == len(deck)                 # no combo here: every card is listed
+    value = {c["card_id"]: {r["signal"]: r["value"] for r in c["reasons"]} for c in cuts}
+    measures = {"popularity": "edhrec", "being played with your cards": "cooccurrence",
+                "mechanical synergy with your deck": "synergy"}
+    weak = 0
+    for c in cuts:
+        m = re.match(r"below your deck's average on (.+?) \(.*; (\d+) of your (\d+) other nonland "
+                     r"cards rate higher\)$", c["reason"])
+        if not m:
+            assert c["reason"].startswith("no weaker than your deck's average card")
+            continue
+        weak += 1
+        signal = measures[m[1]]
+        assert c["reasons"][0]["signal"] == signal
+        mine, all_ = value[c["card_id"]][signal], [v[signal] for v in value.values()]
+        assert mine < sum(all_) / len(all_)
+        assert (int(m[2]), int(m[3])) == (sum(v > mine for v in all_), len(deck) - 1)
+    assert weak >= len(deck) // 2
+
+
 def test_cuts_spare_staples_for_a_commander_without_edhrec_data():
     """Review #2: no EDHREC page for the commander -> the corpus staple signal alone
     must still keep Sol Ring off the top of the cut list."""

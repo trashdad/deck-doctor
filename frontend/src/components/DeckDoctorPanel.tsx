@@ -394,6 +394,7 @@ export function DeckDoctorPanel({
                         reasons={c.reasons}
                         commanderName={commander?.name ?? null}
                         context="cut"
+                        sentence={c.reason}
                         className="mt-1"
                       />
                     </div>
