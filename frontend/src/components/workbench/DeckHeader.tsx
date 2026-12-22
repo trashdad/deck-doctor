@@ -3,12 +3,15 @@
 import type { Card } from "@/lib/types";
 import type { Zone } from "@/lib/zones";
 import { MANA_COLORS } from "@/lib/zones";
+import { zoneIdentity } from "@/lib/commander";
 import { CountPill } from "./CountPill";
 import { RoleLedger, type LedgerEntry } from "./RoleLedger";
 import { BracketVital, type BracketVitalData } from "./BracketVital";
 
 export interface DeckHeaderProps {
   commander: Card | null;
+  /** The command zone's colors (both commanders'); default: `commander`'s alone. */
+  identity?: string[];
   count: number;
   target: 100;
   ledger: LedgerEntry[];
@@ -72,6 +75,7 @@ function CurveSparkline({ curve }: { curve: { cmc: number; count: number }[] }) 
  */
 export function DeckHeader({
   commander,
+  identity,
   count,
   target,
   ledger,
@@ -87,6 +91,7 @@ export function DeckHeader({
   className,
 }: DeckHeaderProps) {
   const art = commander?.image_uris?.normal;
+  const pips = identity ?? (commander ? zoneIdentity([commander]) : []);
   return (
     <header
       data-testid="deck-header"
@@ -112,8 +117,8 @@ export function DeckHeader({
               {commander ? commander.name : "No commander"}
             </p>
             {commander ? (
-              <p className="mt-0.5 flex items-center gap-1">
-                {(commander.color_identity.length ? commander.color_identity : ["C"]).map((c) => (
+              <p data-testid="deck-header-pips" className="mt-0.5 flex items-center gap-1">
+                {(pips.length ? pips : ["C"]).map((c) => (
                   <span
                     key={c}
                     className="inline-flex h-4 w-4 items-center justify-center rounded-full text-[11px] font-bold"

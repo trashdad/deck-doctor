@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import type { Card } from "@/lib/types";
 import { canHavePartner } from "@/lib/partners";
+import { zoneIdentity } from "@/lib/commander";
 import { useUI } from "@/store/ui";
 import { CardInteractive } from "./card/CardInteractive";
 import { CardSurface } from "./card/CardSurface";
@@ -26,6 +27,7 @@ const PIP_BG: Record<string, string> = {
 };
 
 function CommanderCard({ card, onRemove }: { card: Card; onRemove: () => void }) {
+  const colors = zoneIdentity([card]);
   return (
     <>
       <div className="flex items-center gap-2">
@@ -59,9 +61,9 @@ function CommanderCard({ card, onRemove }: { card: Card; onRemove: () => void })
             {card.name}
           </span>
           <span className="truncate text-xs italic text-[#c8b6ff]">{card.type_line}</span>
-          {card.color_identity.length > 0 && (
-            <div className="flex gap-0.5 pt-0.5">
-              {card.color_identity.map((c) => (
+          {colors.length > 0 && (
+            <div data-testid="commander-pips" className="flex gap-0.5 pt-0.5">
+              {colors.map((c) => (
                 <span
                   key={c}
                   className="flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold"

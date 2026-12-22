@@ -23,3 +23,9 @@ export function canLead(card: Card): boolean {
 export function zoneColors(card: Card): string[] {
   return card.commander_identity ?? card.color_identity ?? [];
 }
+
+/** The colors of a whole command zone, in WUBRG order: what each commander gives, together. */
+export function zoneIdentity(commanders: Card[]): string[] {
+  const gives = new Set(commanders.flatMap(zoneColors));
+  return ["W", "U", "B", "R", "G"].filter((c) => gives.has(c));
+}

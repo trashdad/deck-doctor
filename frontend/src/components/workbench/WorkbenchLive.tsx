@@ -5,6 +5,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { analyzeDeck, analyzeQueryKey, commandZoneKey, postDeckCombos, recommendCards, upgradeSweep } from "@/lib/api";
 import { suggestionSections } from "@/lib/suggestSections";
 import { bracketView } from "@/lib/bracket";
+import { zoneIdentity } from "@/lib/commander";
 import { clampCutTarget, postCutsTo100 } from "@/lib/cuts";
 import { findCommanderPivots } from "@/lib/pivot";
 import { useSweepStore } from "@/store/sweep";
@@ -130,6 +131,7 @@ export function WorkbenchLive({ children }: { children?: ReactNode }) {
   }, [deckCards, basicSig]);
 
   const commander: Card | null = deckCards.find((dc) => dc.zone === "Commanders")?.card ?? null;
+  const identity = zoneIdentity(deckCards.filter((dc) => dc.zone === "Commanders").map((dc) => dc.card));
   const commanderId = commander?.id ?? null;
   const basicCount = Object.values(basics).reduce((s, b) => s + b.quantity, 0);
   const count = deckCards.length + basicCount;
@@ -310,6 +312,7 @@ export function WorkbenchLive({ children }: { children?: ReactNode }) {
       <div data-testid="workbench-live" className="flex min-h-0 min-w-0 flex-1 flex-col">
         <DeckHeader
           commander={commander}
+          identity={identity}
           count={count}
           target={100}
           ledger={ledger}

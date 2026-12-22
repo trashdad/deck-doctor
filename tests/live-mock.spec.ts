@@ -1521,6 +1521,23 @@ test.describe("Partners and colors follow the API (backend app/commanders.py)", 
     // A saved commander beside a card the API just sent.
     expect(await offered(page, old(wyll), [giants, thrasios])).toEqual(names(giants));
   });
+
+  test("PR5 the pips show the colors the API gives the command zone", async ({ page }) => {
+    const headerPips = page.locator('[data-testid="deck-header-pips"] > span');
+    const stripPips = page.locator('[data-testid="commander-pips"] > span');
+    // Faceless One chooses its color: all five (owner ruling), though its printed identity is none.
+    await gotoDeck(page, { workbench: true, state: deckLedBy([faceless]) });
+    await expect(headerPips).toHaveText(["W", "U", "B", "R", "G"]);
+    await expect(stripPips).toHaveText(["W", "U", "B", "R", "G"]);
+    // Two commanders: the header shows the zone's colors, the strip each card's own.
+    await gotoDeck(page, { workbench: true, state: deckLedBy([thrasios, dargo]) });
+    await expect(headerPips).toHaveText(["U", "R", "G"]);
+    await expect(stripPips).toHaveText(["U", "G", "R"]);
+    // Saved before the API sent commander_identity: the printed identity, as before.
+    const { commander_identity: _i, ...old } = thrasios;
+    await gotoDeck(page, { workbench: true, state: deckLedBy([old]) });
+    await expect(headerPips).toHaveText(["U", "G"]);
+  });
 });
 
 // ---------------------------------------------------------------- Land tools (review Q10, 2026-12-22)
