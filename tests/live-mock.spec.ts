@@ -1838,6 +1838,33 @@ test.describe("Suggestions: Core, Fits your deck, Lands", () => {
     await expect(rows.nth(0).getByRole("button", { name: /why/ })).toHaveCount(0);
   });
 
+  test("SG10 with two commanders no number is said to be the first one's", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "desktop composition");
+    const two = FX.partnerPair.map((c) => c.name).join(" or ");
+    const suggestion = (card: Card, signal: string, detail: string) => ({ card, score: 0.5, role: "ramp", reasons: [{ signal, detail, value: 0.25 }] });
+    const core = [suggestion(FX.find[0], "edhrec_inclusion", `in 25% of ${two} decks on EDHREC`), suggestion(FX.find[1], "edhrec", `EDHREC synergy with ${two}`)];
+    const cut = { card: FX.deck[0], contribution: 0.05, reason: null, role: "ramp", role_before: 10, quota: 10, quota_after: 9, breaks_quota: false,
+      curve_bin: 2, curve_before: 8, curve_after: 7, curve_ideal: 6.5,
+      reasons: [{ signal: "edhrec", detail: "EDHREC: in 25% of one of your commanders' decks (synergy +0.03)", value: 0.25 }] };
+    await gotoDeck(page, {
+      state: deckLedBy([...FX.partnerPair]),
+      before: async (p) => {
+        await answer({ ...sectionsRecommendResponse(), core, fits: [], lands: [] })(p);
+        await p.route(`**${API_PREFIX}/deck/cuts**`, (route) => route.fulfill({ status: 200, contentType: "application/json",
+          body: JSON.stringify({ cuts: [cut], over_by: 1, target: 1, shortfall: 0, unknown_ids: [] }) }));
+      },
+    });
+    await page.locator('[data-testid="open-suggestions"]').click();
+    await expect(page.locator('[data-testid="suggestion-section-core"] [data-reason-sentence]')).toHaveText([
+      `In 25 % of ${two}'s EDHREC decks.`, `Signature card for ${two} on EDHREC.`]);
+    await page.keyboard.press("Escape");
+    await page.locator('[data-testid="open-doctor"]').click();
+    const panel = page.locator('[data-testid="doctor-panel"]');
+    await panel.getByRole("button", { name: "Cuts", exact: true }).click();
+    await panel.locator('[data-testid="doctor-cuts"]').click();
+    await expect(panel.locator("[data-reason-sentence]")).toHaveText(["In 25 % of one of your commanders' decks on EDHREC."]);
+  });
+
   test("SG8 How We Calc describes the lists on screen and claims nothing the code does not do", async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), "desktop composition");
     await gotoDeck(page);
@@ -1900,7 +1927,7 @@ test.describe("Land tools add to the deck's basics (review Q10, mocked backend)"
 
   for (const c of [
     { over: { lands_over: 3, nonlands_over: 0, final_size: 100 }, line: "Your deck already had 3 more lands than the template's. So 3 fewer other cards were added." },
-    { over: { lands_over: 0, nonlands_over: 1, final_size: 100 }, line: "Your deck already had 1 more other card than fit beside its lands. So 1 fewer lands were added." },
+    { over: { lands_over: 0, nonlands_over: 1, final_size: 100 }, line: "Your deck already had 1 more other card than fit beside its lands. So 1 fewer land was added." },
     { over: { lands_over: 8, nonlands_over: 8, final_size: 116 }, line: "Your deck already had 8 more lands than the template's and 8 more other cards than fit beside its lands. It has 116 cards: cut 16." },
     { over: { final_size: 100 }, line: null }, // an older back end says nothing about it
   ])

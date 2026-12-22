@@ -36,7 +36,7 @@ function overLine({ lands_over, nonlands_over, final_size }: CompleteResponse): 
   const then =
     final_size > 100
       ? `It has ${final_size} cards: cut ${final_size - 100}.`
-      : `So ${lands + others} fewer ${lands > 0 ? "other cards" : "lands"} were added.`; // never both: that is past 100
+      : `So ${lands + others} fewer ${lands > 0 ? "other card" : "land"}${lands + others === 1 ? " was" : "s were"} added.`; // never both: that is past 100
   return `Your deck already had ${had.join(" and ")}. ${then}`;
 }
 

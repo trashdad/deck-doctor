@@ -70,15 +70,18 @@ const countOfYours = (detail: string): string | null => {
 };
 
 export function reasonSentence(r: Reason, commanderName: string | null, context: CardContext = "suggest"): string {
-  const cmd = commanderName ?? "this commander";
   const detail = (r.detail ?? "").trim();
+  // The back end names whose page the number is from; with two commanders that is both.
+  const cmd = detail.match(/^(?:in \S+% of (.+) decks on EDHREC|EDHREC synergy with (.+))$/)?.slice(1).find(Boolean)
+    ?? commanderName ?? "this commander";
   // No positive EDHREC number → say so plainly; never imply EDHREC backs the card.
   if (!hasSignalEvidence(r)) return `No inclusion data for ${cmd}.`;
   // Cuts: "EDHREC: in 50% of this commander's decks (synergy -0.15)" → the inclusion
   // sentence; the synergy number stays in the chip / evidence list.
   if (context === "cut" && r.signal === "edhrec") {
     const pct = pctIn(detail);
-    if (pct) return `In ${pct} of ${cmd}'s EDHREC decks.`;
+    const several = detail.match(/((?:one of )?your (?:two )?commanders') decks/)?.[1];
+    if (pct) return several ? `In ${pct} of ${several} decks on EDHREC.` : `In ${pct} of ${cmd}'s EDHREC decks.`;
     return stripParenNumbers(detail) || `EDHREC signal for ${cmd}.`;
   }
 

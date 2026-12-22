@@ -290,14 +290,21 @@ def suggest_cuts(store: Store, commander_id: str, deck_ids: list[str],
     denom = max(n - 1, 1)
 
     edh = edhrec_for_zone(store, command)
+    whose, page = "this commander's", "this commander's EDHREC page"
+    if len(command) == 2:           # without a page of the pair, the better of the two pages
+        pair = getattr(store, "edhrec_pair", None)
+        whose = ("your two commanders'" if pair is not None and pair(*command)
+                 else "one of your commanders'")
+        page = "your commanders' EDHREC pages"
     cooc: dict[str, float] = defaultdict(float)
     cooc_hits: dict[str, int] = defaultdict(int)
     struct: dict[str, float] = defaultdict(float)
     struct_hits: dict[str, int] = defaultdict(int)
     for d in members:
         for other, lift, _jac in store.cooccurrence_neighbors(d, NEIGHBOR_K):
-            if other in deckset and other != d:
-                cooc[d] += lift_to_norm(lift)
+            norm = lift_to_norm(lift)
+            if other in deckset and other != d and norm > 0.0:   # above chance only
+                cooc[d] += norm
                 cooc_hits[d] += 1
         for other, synergy in store.synergy_neighbors(d, NEIGHBOR_K):
             if other in deckset and other != d:
@@ -352,7 +359,7 @@ def suggest_cuts(store: Store, commander_id: str, deck_ids: list[str],
         reasons = []
         if on_page:
             reasons.append({"signal": "edhrec", "value": round(max(syn, incl), 4),
-                            "detail": f"EDHREC: in {raw_incl:.0%} of this commander's decks"
+                            "detail": f"EDHREC: in {raw_incl:.0%} of {whose} decks"
                                       f" (synergy {raw_syn:+.2f})"})
         if by_staple or staple >= 0.05:
             reasons.append({"signal": "staple", "value": round(staple, 4),
@@ -361,8 +368,8 @@ def suggest_cuts(store: Store, commander_id: str, deck_ids: list[str],
                         "detail": f"played with {cooc_hits[cid]} of your other cards"})
         reasons.append({"signal": "synergy", "value": round(struct[cid] / denom, 4),
                         "detail": f"mechanical synergy with {struct_hits[cid]} of your cards"})
-        popular = (f"in {raw_incl:.0%} of this commander's decks on EDHREC, synergy {raw_syn:+.2f}"
-                   if on_page else "not on this commander's EDHREC page" if edh
+        popular = (f"in {raw_incl:.0%} of {whose} decks on EDHREC, synergy {raw_syn:+.2f}"
+                   if on_page else f"not on {page}" if edh
                    else "no EDHREC data for this commander")
         if by_staple:
             popular += f", overall popularity {staple:.2f} of 1"

@@ -393,6 +393,36 @@ def test_why_a_cut_is_weak_never_claims_edhrec_data_it_does_not_have():
     assert "(no EDHREC data for this commander, overall popularity 0.00 of 1; " in a["reason"]
 
 
+def test_a_pair_real_decks_avoid_does_not_count_as_played_together():
+    """Neon's review of 7025452: "played with 1 of your other cards" stood beside a value of
+    0.0. A lift of 1 or less is chance or below it, and adds nothing to the rating."""
+    from app.doctor import suggest_cuts
+    s = _why_store({"a": (0.0, 0.5)})
+    s._played["lone"] = {"a": 1.0, "b": 0.4}
+    lone = next(c for c in suggest_cuts(s, "cmd", ["a", "b", "c", "lone"]) if c["card_id"] == "lone")
+    played = next(r for r in lone["reasons"] if r["signal"] == "cooccurrence")
+    assert played["value"] == 0.0 and played["detail"] == "played with 0 of your other cards"
+    assert "real decks run it with 0 of your other cards" in lone["reason"]
+
+
+@pytest.mark.parametrize("pair_page, whose", [
+    (False, "one of your commanders' decks"), (True, "your two commanders' decks")])
+def test_two_commanders_are_not_called_this_commander(pair_page, whose):
+    """Without a page for the pair each number is the better one of the two pages."""
+    from app.doctor import suggest_cuts
+    s = _why_store({})
+    s._cards["mate"] = _card("mate", "MATE")
+    pages = {"cmd": {"a": (0.03, 0.07)}, "mate": {"a": (-0.03, 0.25)}}
+    s.edhrec_for = lambda cid: pages.get(cid, {})
+    s.edhrec_pair = lambda *_: {"a": (0.03, 0.25)} if pair_page else {}
+    cuts = suggest_cuts(s, "cmd", ["a", "b", "c"], partner_ids=["mate"])
+    a = next(c for c in cuts if c["card_id"] == "a")
+    detail = next(r["detail"] for r in a["reasons"] if r["signal"] == "edhrec")
+    assert detail == f"EDHREC: in 25% of {whose} (synergy +0.03)"
+    b = next(c for c in cuts if c["card_id"] == "b")
+    assert "not on your commanders' EDHREC pages" in b["reason"]
+
+
 def _signals(cut):
     return {r["signal"]: r["value"] for r in cut["reasons"]}
 
