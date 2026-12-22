@@ -71,7 +71,7 @@ class FakeStore:
     def spellbook_with(self, d):
         return [c for c in self._spellbook if d in c["members"]]
 
-    def staples_for_colors(self, _ci, limit=50, exclude=()):
+    def staples_for_colors(self, _ci, limit=50, exclude=(), keep=None):
         return []
 
 

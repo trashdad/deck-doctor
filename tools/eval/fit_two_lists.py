@@ -96,7 +96,7 @@ def record_deck(d: dict) -> dict:
     core_ids = [cid for _inc, cid in core]
     if not sig["edh"]:              # no page: recommend's core is the color staples
         core_ids = [cid for _s, cid, _a in suggest._staple_fill(
-            store, ci, deck_set, CORE_SHOWN, suggest.STAPLE_SCORE, ask=CORE_SHOWN * 3 + 30,
+            store, ci, deck_set, CORE_SHOWN, suggest.STAPLE_SCORE,
             keep=lambda c: not suggest._front_is_land(c))]
     keep = _prune(rows, n, G["top_freq"]) if G["prune"] else rows
     return {"deck_id": d["deck_id"], "commander": cmd, "n": n, "page": bool(sig["edh"]),
@@ -180,7 +180,7 @@ def fits_list(rec: dict, setting: tuple, top_freq: int, limit: int,
 def measure(data: dict, setting: tuple) -> dict:
     """Recall at 25 as suggest_eval.py counts it, for its adapters `fits` (ranked on its
     own) and `split` (the CORE_SHOWN core cards, then fits without them), and for
-    `beside` (fits as displayed beside those core cards: the 13 or so a user sees)."""
+    `beside`: the top 25 of fits without those core cards."""
     top_freq = data["meta"]["top_freq"]
     count = {f"{m}|{sub}": [0, 0] for m in ("fits", "split", "beside")
              for sub in ("all", "nonstaple", "staple")}
@@ -244,19 +244,19 @@ def cmd_score(args) -> None:
 
 def cmd_check(args) -> None:
     """How often the pruning changes a top 25: the pruned file against an unpruned one
-    (`record --full --max-decks N`), on the same decks, for every grid setting."""
+    (`record --full --max-decks N`), on the same decks, for every grid setting, with the
+    core cards left out (`split`, `beside`) and with none left out (`fits`)."""
     full = load(args.fold, full=True)
     pruned = {r["deck_id"]: r for r in load(args.fold)["decks"]}
     top_freq = full["meta"]["top_freq"]
     differ = total = 0
     for rec in full["decks"]:
         small = pruned[rec["deck_id"]]
-        shown = set(rec["core"][:CORE_SHOWN])
-        for setting in grid():
+        for shown, setting in itertools.product((set(), set(rec["core"][:CORE_SHOWN])), grid()):
             total += 1
             differ += (fits_list(rec, setting, top_freq, se.TOP, shown)
                        != fits_list(small, setting, top_freq, se.TOP, shown))
-    print(f"pruned top 25 differs in {differ} of {total} (deck, setting) pairs")
+    print(f"pruned top 25 differs in {differ} of {total} (deck, core shown or not, setting) lists")
 
 
 def main(argv=None) -> int:

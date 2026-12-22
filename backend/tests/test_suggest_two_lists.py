@@ -46,8 +46,9 @@ class ListsStore(FakeStore):
     def synergy_neighbors(self, d, _k):
         return self._struct.get(d, [])
 
-    def staples_for_colors(self, _ci, limit=50, exclude=()):
-        return [(c, f) for c, f in self._staple_rows if c not in exclude][:limit]
+    def staples_for_colors(self, _ci, limit=50, exclude=(), keep=None):
+        return [(c, f) for c, f in self._staple_rows
+                if c not in exclude and (keep is None or keep(self._cards[c]))][:limit]
 
 
 DECK = ["Have", "Also"]
@@ -210,6 +211,20 @@ def test_lands_fill_from_land_staples_when_short():
     outpost = next(e for e in res["lands"] if e["card"]["id"] == "Outpost")
     assert outpost["reasons"][0]["signal"] == "staple"
     assert lands.index("Outpost") > max(lands.index("Tower"), lands.index("Arbor"))
+
+
+def test_staple_fills_filter_before_they_count():
+    """Review E: the fill read a fixed number of staples and then dropped the ones of the
+    wrong kind, so a color whose top staples are lands left Core short, and one whose top
+    staples are not left Lands short."""
+    spells, lands = [f"Spell {i:03}" for i in range(200)], [f"Land {i:03}" for i in range(200)]
+    types = {**{c: "Land" for c in lands}, **{c: "Artifact" for c in spells}}
+    for first, second, section, wanted in ((lands, spells, "core", spells),
+                                           (spells, lands, "lands", lands)):
+        rows = [(c, 1000 - i) for i, c in enumerate(first + second)]
+        res = recommend(ListsStore({}, types=types, staples=rows), CMD, [], limit=12,
+                        core_limit=6, explain=True)
+        assert ids(res[section]) == wanted[:6 if section == "core" else 12]
 
 
 def test_no_page_commander_core_is_the_labelled_fallback():
@@ -386,6 +401,25 @@ def test_a_two_card_completion_names_the_other_card():
     assert "Pair Piece" in ids(res["fits"])
     assert notes(res)["Pair Piece"] == (
         4, "completes a two-card combo with Have: the deck would then fit Bracket 4 or higher")
+
+
+def test_a_card_that_completes_two_combos_names_both_partners():
+    """Review E: "with A or B" read as if one of them were enough to know; the card makes a
+    two-card combo with each."""
+    from types import SimpleNamespace
+    from app import brackets
+    store = SimpleNamespace(get=lambda cid: {"name": cid.title()})
+    facts = SimpleNamespace(floor=2)
+
+    def note(*others):
+        combos = tuple({"members": ["new", o]} for o in others)
+        return brackets.raise_note(store, facts, brackets.AddEffect(
+            card_id="new", game_changer=False, fast_mana=False, completes_two_card=combos,
+            floor_after=4))
+    tail = ": the deck would then fit Bracket 4 or higher"
+    assert note("ann") == "completes a two-card combo with Ann" + tail
+    assert note("bob", "ann") == "completes two-card combos with Ann and Bob" + tail
+    assert note("cy", "bob", "ann") == "completes two-card combos with Ann, Bob and Cy" + tail
 
 
 def test_cards_that_raise_nothing_carry_none():

@@ -616,8 +616,11 @@ class Store:
         return min(1.0, self._deck_freq.get(card_id, 0) / top) if top else 0.0
 
     def staples_for_colors(self, color_identity: set[str], limit: int = 50,
-                           exclude: set[str] | None = None) -> list[tuple[str, int]]:
-        """Top deck-frequency cards whose color identity fits, basics excluded."""
+                           exclude: set[str] | None = None,
+                           keep=None) -> list[tuple[str, int]]:
+        """Top deck-frequency cards whose color identity fits, basics excluded. `keep`
+        (card -> bool) filters before `limit` counts, so a filter never shortens the list
+        while there are cards left."""
         exclude = exclude or set()
         out: list[tuple[str, int]] = []
         for cid, fq in self._staples:
@@ -629,6 +632,8 @@ class Store:
             if "Basic" in (card.get("type_line") or ""):
                 continue
             if not set(card.get("color_identity") or []) <= color_identity:
+                continue
+            if keep is not None and not keep(card):
                 continue
             out.append((cid, fq))
             if len(out) >= limit:

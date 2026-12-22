@@ -207,7 +207,7 @@ class FakeStore:
     def spellbook_with(self, _d):
         return []
 
-    def staples_for_colors(self, _ci, limit=50, exclude=()):
+    def staples_for_colors(self, _ci, limit=50, exclude=(), keep=None):
         return []
 
 

@@ -395,8 +395,7 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
         have = {cid for _, cid, _ in scored}
         # Staples are a last resort: keep every one below the weakest signal-driven pick.
         ceiling = min(STAPLE_SCORE, scored[-1][0] / 2) if scored else STAPLE_SCORE
-        staple_fill = _staple_fill(store, ci, deck_set | have, limit - len(scored), ceiling,
-                                   ask=limit * 3)
+        staple_fill = _staple_fill(store, ci, deck_set | have, limit - len(scored), ceiling)
 
     # Disclosure, not ranking: an entry that would raise the deck's bracket floor says to
     # what and why (brackets.add_effect on the facts _signals computed, once per card).
@@ -431,7 +430,7 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
     else:
         core_source = "color_staple"
         fill = _staple_fill(store, ci, deck_set, k_core, STAPLE_SCORE,
-                            ask=k_core * 3 + 30, keep=lambda c: not _front_is_land(c))
+                            keep=lambda c: not _front_is_land(c))
         core = [entry(score, cid, _staple_reasons(score) if explain else [])
                 for score, cid, _a in fill]
 
@@ -470,30 +469,24 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
         lands_out += [entry(score, cid, _staple_reasons(score) if explain else [])
                       for score, cid, _a in _staple_fill(
                           store, ci, deck_set | have, limit - len(lands_ranked), ceiling,
-                          ask=limit * 3 + 60, keep=_front_is_land)]
+                          keep=_front_is_land)]
 
     return {"tier": tier, "suggestions": suggestions, "core": core,
             "core_source": core_source, "fits": fits_out, "lands": lands_out}
 
 
 def _staple_fill(store: Store, ci: set[str], exclude: set[str], want: int, ceiling: float,
-                 ask: int, keep=None) -> list[tuple[float, str, dict]]:
-    """Up to `want` format staples in the colors (Store.staples_for_colors, `ask` of them
-    read), scored at most `ceiling` in proportion to the first one's frequency; `keep`
-    filters the cards (all by default)."""
-    out: list[tuple[float, str, dict]] = []
+                 keep=None) -> list[tuple[float, str, dict]]:
+    """The first `want` format staples in the colors that are legal and pass `keep`
+    (Store.staples_for_colors), scored at most `ceiling` in proportion to the first one's
+    frequency."""
     if want <= 0:
-        return out
-    top_freq = None
-    for cid, freq in store.staples_for_colors(ci, limit=ask, exclude=exclude):
-        card = store.get(cid)
-        if card is None or card["name"] in BANLIST or (keep is not None and not keep(card)):
-            continue
-        top_freq = top_freq or max(freq, 1)
-        out.append((ceiling * freq / top_freq, cid, {"staple_freq": freq}))
-        if len(out) >= want:
-            break
-    return out
+        return []
+    rows = store.staples_for_colors(
+        ci, limit=want, exclude=exclude,
+        keep=lambda c: c["name"] not in BANLIST and (keep is None or keep(c)))
+    top_freq = max(rows[0][1], 1) if rows else 1
+    return [(ceiling * freq / top_freq, cid, {"staple_freq": freq}) for cid, freq in rows]
 
 
 def _staple_reasons(score: float) -> list[dict]:

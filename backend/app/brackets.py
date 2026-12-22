@@ -348,6 +348,8 @@ def raise_note(store, facts: DeckFacts, effect: AddEffect) -> str | None:
         others = sorted({(store.get(m) or {}).get("name", m)
                          for combo in effect.completes_two_card for m in combo["members"]
                          if m != effect.card_id})
-        why.append("completes a two-card combo with " + " or ".join(others))
+        names = " and ".join(filter(None, [", ".join(others[:-1]), others[-1]]))
+        why.append(("completes a two-card combo with " if len(others) == 1
+                    else "completes two-card combos with ") + names)
     head = f"{', '.join(why)}: the deck" if why else "The deck"
     return f"{head} would then fit Bracket {effect.floor_after} or higher"
