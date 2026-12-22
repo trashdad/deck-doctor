@@ -698,9 +698,10 @@ def card_spellbook_combos(card_id: str, limit: int = Query(20, le=60)) -> list[d
 
 @app.post("/deck/complete", response_model=CompleteResponse)
 def deck_complete(req: DeckRequest, explain: bool = False) -> dict:
-    """Complete the deck to 100 (doctor.complete_deck); 400 on missing/illegal commander.
-    Every copy counts: 30 Mountains sent once with quantity 30 are 30 cards and 30 lands,
-    and the basics returned are copies to add to what the deck holds."""
+    """Complete the deck to 100, never past it (doctor.complete_deck); 400 on a missing or
+    illegal commander. Every copy counts: 30 Mountains sent once with quantity 30 are 30
+    cards and 30 lands, and the basics returned are copies to add to what the deck holds.
+    `lands_over` and `nonlands_over` say what the deck already had too many of."""
     store = get_store()
     zone = _command_zone(store, req)
     deck_ids = _copies(req, zone)
@@ -716,7 +717,7 @@ def deck_complete(req: DeckRequest, explain: bool = False) -> dict:
             continue
         added.append({"card": card, "zone": a["zone"], "quantity": a["quantity"],
                       "reason": a["reason"]})
-    return {"added": added, "final_size": result["final_size"]}
+    return {**result, "added": added}
 
 
 @app.post("/deck/lands", response_model=CompleteResponse)

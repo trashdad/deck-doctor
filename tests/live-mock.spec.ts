@@ -1792,4 +1792,24 @@ test.describe("Land tools add to the deck's basics (review Q10, mocked backend)"
       await expect(HEADER(page)).toContainText(`${SEEDED_COUNT} cards`);
     });
   }
+
+  for (const c of [
+    { over: { lands_over: 3, nonlands_over: 0, final_size: 100 }, line: "Your deck already had 3 more lands than the template's. So 3 fewer other cards were added." },
+    { over: { lands_over: 0, nonlands_over: 1, final_size: 100 }, line: "Your deck already had 1 more other card than fit beside its lands. So 1 fewer lands were added." },
+    { over: { lands_over: 8, nonlands_over: 8, final_size: 116 }, line: "Your deck already had 8 more lands than the template's and 8 more other cards than fit beside its lands. It has 116 cards: cut 16." },
+    { over: { final_size: 100 }, line: null }, // an older back end says nothing about it
+  ])
+    test(`Complete says what the deck already had too many of: ${c.line ?? "nothing to say"}`, async ({ page, isMobile }) => {
+      test.skip(Boolean(isMobile), "the classic Doctor panel");
+      await gotoDeck(page, {
+        before: (p) =>
+          p.route(`**${API_PREFIX}/deck/complete**`, (route) =>
+            route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ added: [], ...c.over }) })),
+      });
+      await page.getByTitle("Deck Doctor").click();
+      await page.getByTestId("doctor-complete").click();
+      await expect(page.getByTestId("doctor-panel")).toContainText("Added 0 cards");
+      if (c.line) await expect(page.getByTestId("doctor-over")).toHaveText(c.line);
+      else await expect(page.getByTestId("doctor-over")).toHaveCount(0);
+    });
 });

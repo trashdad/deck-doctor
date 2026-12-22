@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { postDeckComplete, postDeckCuts, fillLands } from "@/lib/api";
 import { useDeck } from "@/store/deck";
 import { ReasonLine } from "./reason/ReasonLine";
-import type { Card, CompletionAdd, Cut, DeckEntry } from "@/lib/types";
+import type { Card, CompleteResponse, CompletionAdd, Cut, DeckEntry } from "@/lib/types";
 import type { Zone as DeckZone } from "@/lib/zones";
 import { failedLine } from "@/lib/requestError";
 
@@ -22,6 +22,22 @@ function addBasics(cardId: string, quantity: number, card: Card) {
 function takeBackBasics(cardId: string, quantity: number) {
   const had = useDeck.getState().basics[cardId]?.quantity ?? 0;
   useDeck.getState().setBasic(cardId, Math.max(0, had - quantity));
+}
+
+/** What the deck already had too many of, and what that did: the tool never fills past 100. */
+function overLine({ lands_over, nonlands_over, final_size }: CompleteResponse): string | null {
+  const lands = lands_over ?? 0;
+  const others = nonlands_over ?? 0;
+  if (lands + others === 0) return null;
+  const had = [
+    lands > 0 && `${lands} more land${lands === 1 ? "" : "s"} than the template's`,
+    others > 0 && `${others} more other card${others === 1 ? "" : "s"} than fit beside its lands`,
+  ].filter(Boolean);
+  const then =
+    final_size > 100
+      ? `It has ${final_size} cards: cut ${final_size - 100}.`
+      : `So ${lands + others} fewer ${lands > 0 ? "other cards" : "lands"} were added.`; // never both: that is past 100
+  return `Your deck already had ${had.join(" and ")}. ${then}`;
 }
 
 const PRICE_CAP_OPTIONS: { label: string; value: number }[] = [
@@ -51,6 +67,7 @@ export function DeckDoctorPanel({
   const [tab, setTab] = useState<Tab>("complete");
   const [added, setAdded] = useState<CompletionAdd[] | null>(null);
   const [finalSize, setFinalSize] = useState(0);
+  const [over, setOver] = useState<string | null>(null);
   const [cuts, setCuts] = useState<Cut[] | null>(null);
   const [busy, setBusy] = useState(false);
   // Why the last button press did nothing; shown on that button's tab only.
@@ -99,6 +116,7 @@ export function DeckDoctorPanel({
       }
       setAdded(res.added);
       setFinalSize(res.final_size);
+      setOver(overLine(res));
     });
   }
 
@@ -225,6 +243,11 @@ export function DeckDoctorPanel({
                       Undo
                     </button>
                   </div>
+                  {over && (
+                    <p data-testid="doctor-over" className="mb-2 text-[11px] text-amber-200">
+                      {over}
+                    </p>
+                  )}
                   {Object.entries(grouped).map(([zone, items]) => (
                     <div key={zone} className="mb-2">
                       <p className="font-display text-[9px] uppercase tracking-wider text-accent">

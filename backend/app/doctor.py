@@ -92,7 +92,11 @@ def complete_deck(store: Store, commander_id: str, deck_ids: list[str],
 
     `partner_ids`: the other command-zone card. It takes one of the 100 slots, widens
     the colors to the union and is never added. `deck_ids` has one id per copy (30
-    Mountains are 30 ids), so the land quota and the final size count every copy."""
+    Mountains are 30 ids), so the land quota and the final size count every copy.
+
+    Never fills past DECK_SIZE. Lands the deck holds beyond the template's come out of the
+    other cards, and other cards beyond those that fit beside the template's lands come
+    out of the lands; `lands_over` and `nonlands_over` say how many there are."""
     command = command_zone(store, commander_id, partner_ids)
     partners = command[1:]
     ci = zone_identity(store, command)
@@ -101,14 +105,16 @@ def complete_deck(store: Store, commander_id: str, deck_ids: list[str],
     counts: Counter[str] = Counter()
     for cid in deck_ids:
         c = store.get(cid)
-        if c:
-            counts[category_of(c)] += 1
-
-    added: list[dict] = []
-    nonland_target = DECK_SIZE - len(command) - template["land"]   # 62 with one commander
+        counts[category_of(c) if c else "unknown"] += 1    # an unknown id still takes a slot
 
     def nonland_count() -> int:
         return sum(v for k, v in counts.items() if k != "land")
+
+    added: list[dict] = []
+    slots = DECK_SIZE - len(command)                       # 99 with one commander
+    lands_over = max(counts["land"] - template["land"], 0)
+    nonlands_over = max(nonland_count() - (slots - template["land"]), 0)
+    nonland_target = slots - max(template["land"], counts["land"])   # 62 with 37 lands
 
     def capped(cat: str) -> bool:
         # Quota categories are capped at their template; "synergy" is the uncapped overflow.
@@ -176,15 +182,16 @@ def complete_deck(store: Store, commander_id: str, deck_ids: list[str],
             refresh_pool()
             since_refresh = 0
 
-    _add_lands(store, ci, present, counts, added, template)
+    land_deficit = min(template["land"], slots - nonland_count()) - counts["land"]
+    _add_lands(store, ci, present, added, land_deficit)
 
     final_size = len(command) + len(deck_ids) + sum(a["quantity"] for a in added)
-    return {"added": added, "final_size": final_size}
+    return {"added": added, "final_size": final_size,
+            "lands_over": lands_over, "nonlands_over": nonlands_over}
 
 
-def _add_lands(store: Store, ci: set[str], present: set[str], counts: Counter,
-               added: list[dict], template: dict) -> None:
-    land_deficit = max(template["land"] - counts["land"], 0)
+def _add_lands(store: Store, ci: set[str], present: set[str], added: list[dict],
+               land_deficit: int) -> None:
     if land_deficit <= 0:
         return
 

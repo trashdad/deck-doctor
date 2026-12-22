@@ -145,6 +145,48 @@ def test_complete_counts_basics_by_quantity_and_ends_at_100():
     assert 30 + _added_lands(res) == 37
 
 
+@pytest.mark.parametrize("nonland, mountains, lands_added, lands_over, nonlands_over", [
+    (20, 40, 0, 3, 0),      # 61 cards: 3 lands over 37, so 39 other cards and not 42 (was 103)
+    (70, 20, 9, 0, 8),      # 91 cards: 8 others over 62, so 9 lands and not 17 (was 108)
+    (62, 37, 0, 0, 0),      # finished
+    (70, 45, 0, 8, 8),      # 116 cards: over on both, nothing to add
+])
+def test_complete_never_adds_past_100_and_says_what_is_over(
+        nonland, mountains, lands_added, lands_over, nonlands_over):
+    """A deck past the template's lands, or past the other cards that fit beside them, was
+    filled as if it were not. What it holds too many of now comes out of the other half."""
+    krenko = _id("Krenko, Mob Boss")
+    nonlands = _nonlands({"R"}, nonland, {krenko})
+    r = client.post("/deck/complete",
+                    json=_body("Krenko, Mob Boss", nonlands, "Mountain", mountains))
+    assert r.status_code == 200, r.text
+    res = r.json()
+    start = 1 + nonland + mountains
+    assert res["final_size"] == start + sum(a["quantity"] for a in res["added"]) == max(100, start)
+    assert _added_lands(res) == lands_added
+    assert (res["lands_over"], res["nonlands_over"]) == (lands_over, nonlands_over)
+
+
+def test_complete_with_partners_and_too_many_lands_ends_at_100():
+    pair = [_id("Thrasios, Triton Hero"), _id("Vial Smasher the Fierce")]
+    nonlands = _nonlands({"G", "U"}, 10, set(pair))
+    body = _body("Thrasios, Triton Hero", nonlands, "Forest", 45)
+    body["cards"].insert(1, {"id": pair[1], "zone": "Commanders"})
+    res = client.post("/deck/complete", json=body).json()
+    assert res["final_size"] == 100 and res["lands_over"] == 8
+    assert 2 + 10 + 45 + sum(a["quantity"] for a in res["added"]) == 100
+
+
+def test_a_card_the_store_does_not_know_takes_a_slot():
+    """An id missing from the card file (a card newer than it) is still a card in the deck."""
+    krenko = _id("Krenko, Mob Boss")
+    nonlands = _nonlands({"R"}, 20, {krenko})
+    body = _body("Krenko, Mob Boss", nonlands, "Mountain", 37)
+    body["cards"] += [{"id": f"no-such-card-{i}"} for i in range(5)]
+    res = client.post("/deck/complete", json=body).json()
+    assert res["final_size"] == 100 == 1 + 20 + 37 + 5 + sum(a["quantity"] for a in res["added"])
+
+
 def test_a_deck_already_at_its_quota_by_quantity_gets_no_lands():
     krenko = _id("Krenko, Mob Boss")
     nonlands = _nonlands({"R"}, 62, {krenko})
