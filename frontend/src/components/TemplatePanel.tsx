@@ -126,7 +126,11 @@ export function TemplatePanel() {
 
   const [shown, setShown] = useState(10);
 
-  // The commander currently in the deck (themes are scoped to its colors).
+  // The command zone (one commander, or two with a partner or Background): themes are
+  // scoped to its colors.
+  const zoneIds = Object.values(cards)
+    .filter((dc) => dc.zone === "Commanders")
+    .map((dc) => dc.card.id);
   const commander: Card | null =
     Object.values(cards).find((dc) => dc.zone === "Commanders")?.card ?? null;
 
@@ -141,7 +145,7 @@ export function TemplatePanel() {
   // Reset the visible page whenever the query inputs change.
   useEffect(() => {
     setShown(10);
-  }, [commander?.id, composite.themeA, composite.themeB, composite.freeText]);
+  }, [zoneIds.join(","), composite.themeA, composite.themeB, composite.freeText]);
 
   const themesSel = [composite.themeA, composite.themeB].filter(Boolean);
   const hasQuery = themesSel.length > 0 || composite.freeText.trim().length > 0;
@@ -149,13 +153,14 @@ export function TemplatePanel() {
   const { data, isFetching } = useQuery({
     queryKey: [
       "theme-suggest",
-      commander?.id,
+      zoneIds.join(","),
       composite.themeA,
       composite.themeB,
       composite.freeText,
       shown,
     ],
-    queryFn: () => themeSuggest(commander!.id, themesSel, composite.freeText, shown, 0),
+    queryFn: () =>
+      themeSuggest(zoneIds[0], themesSel, composite.freeText, shown, 0, zoneIds.slice(1)),
     enabled: panelOpen && commander != null && hasQuery,
     staleTime: 30_000,
     placeholderData: keepPreviousData,

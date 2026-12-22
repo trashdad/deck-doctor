@@ -42,7 +42,8 @@ from .pivot import PivotResponse, find_pivots
 from .v1_simmander.router import router as simmander_v1_router
 
 
-def _command_zone(store, req: DeckRequest, required: bool = True) -> list[str]:
+def _command_zone(store, req: DeckRequest | ThemeSuggestRequest,
+                  required: bool = True) -> list[str]:
     """The command zone as [commander_id, *partners]: `commander_id` plus every other card
     the body puts in the "Commanders" zone (a partner or a Background); ids the Store does
     not know are left out. 400 unless they may lead a deck together (app/commanders.py).
@@ -478,11 +479,13 @@ def theme_suggest_endpoint(
     limit: int = Query(10, le=60),
     offset: int = Query(0, ge=0),
 ) -> dict:
-    """Ranked cards for the selected themes (+ free text), in the commander's colors."""
+    """Ranked cards for the selected themes (+ free text), in the command zone's colors.
+    The command zone is commander_id plus the body's "Commanders"-zone cards, if any."""
     store = get_store()
+    zone = _command_zone(store, req)
     try:
-        return theme_suggest(store, req.commander_id, req.themes, req.free_text,
-                             limit=limit, offset=offset)
+        return theme_suggest(store, zone[0], req.themes, req.free_text,
+                             limit=limit, offset=offset, partner_ids=zone[1:])
     except ValueError as e:
         raise HTTPException(400, str(e))
 

@@ -152,6 +152,10 @@ class ThemeSuggestRequest(BaseModel):
     commander_id: str
     themes: list[str] = []
     free_text: str = ""
+    # Optional, as on DeckRequest: entries in the "Commanders" zone join commander_id in
+    # the command zone (a partner or a Background); other entries are ignored. Bodies
+    # without it are one commander, as before.
+    cards: list[DeckEntry] = []
 
 
 class ThemeSuggestion(BaseModel):

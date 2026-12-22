@@ -21,7 +21,8 @@ from __future__ import annotations
 import re
 
 from .store import Store
-from .suggest import BANLIST, is_commander
+from .commanders import command_zone_problem
+from .suggest import BANLIST, command_zone, edhrec_for_zone, is_commander, zone_identity
 
 # ---- Composition templates ------------------------------------------------
 # `counts` keys mirror doctor.TEMPLATE exactly so the value drops into
@@ -88,16 +89,25 @@ def _theme_card_ids(store: Store, theme: dict) -> set[str]:
 
 
 def theme_suggest(store: Store, commander_id: str, theme_ids: list[str],
-                  free_text: str = "", limit: int = 10, offset: int = 0) -> dict:
+                  free_text: str = "", limit: int = 10, offset: int = 0,
+                  partner_ids: list[str] | None = None) -> dict:
     """Rank cards in the union of the selected themes by efficiency × commander synergy.
 
+    `partner_ids` are the other cards in the command zone (a partner or a Background):
+    colors are the zone's union, synergy reads every commander's EDHREC page
+    (suggest.edhrec_for_zone), and no card of the zone is suggested (plan F4).
+
     Returns {"cards": [{card, score, themes_matched}], "total", "has_more"}.
-    Raises ValueError on a missing / non-commander id (the router maps it to 400).
+    Raises ValueError on a missing id or a zone that can't lead a deck (the router maps
+    it to 400).
     """
-    cmd = store.get(commander_id)
-    if cmd is None or not is_commander(cmd):
-        raise ValueError(f"{cmd.get('name', commander_id) if cmd else commander_id} can't be a commander")
-    ci = set(cmd.get("color_identity") or [])
+    if store.get(commander_id) is None:
+        raise ValueError(f"{commander_id} can't be a commander")
+    command = command_zone(store, commander_id, partner_ids)
+    problem = command_zone_problem([store.get(cid) for cid in command])
+    if problem:
+        raise ValueError(problem)
+    ci = zone_identity(store, command)
 
     # Selected themes → (id, card-id set). themes_matched counts only these.
     selected_sets: list[tuple[str, set[str]]] = []
@@ -126,19 +136,23 @@ def theme_suggest(store: Store, commander_id: str, theme_ids: list[str],
     if oracle_ids is not None:
         pool = (pool & oracle_ids) if pool else oracle_ids
 
-    # Commander synergy source: EDHREC when available, else structural neighbors.
-    edh = store.edhrec_for(commander_id)
+    # Commander synergy source: EDHREC when available, else structural neighbors (per
+    # card, the larger value over the command zone).
+    edh = edhrec_for_zone(store, command)
     if edh:
         def syn_of(cid: str) -> float:
             return max(0.0, min(1.0, edh.get(cid, (0.0, 0.0))[0]))
     else:
-        sn = dict(store.synergy_neighbors(commander_id, limit=SYN_NEIGHBOR_K))
+        sn: dict[str, float] = {}
+        for zid in command:
+            for other, v in store.synergy_neighbors(zid, limit=SYN_NEIGHBOR_K):
+                sn[other] = max(sn.get(other, v), v)
         def syn_of(cid: str) -> float:
             return max(0.0, min(1.0, sn.get(cid, 0.0)))
 
     scored: list[tuple[float, str, int]] = []
     for cid in pool:
-        if cid == commander_id:
+        if cid in command:
             continue
         card = store.get(cid)
         if card is None:

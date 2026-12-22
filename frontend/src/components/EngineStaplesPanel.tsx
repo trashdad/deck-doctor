@@ -16,10 +16,11 @@ export function EngineStaplesPanel() {
   const closeEngineStaples = useUI((s) => s.closeEngineStaples);
   const { add, cards: deckCards } = useDeck();
 
-  // Commander id (first commander in deck, if any)
-  const commanderCard =
-    Object.values(deckCards).find((dc) => dc.zone === "Commanders")?.card ?? null;
-  const commanderId = commanderCard?.id ?? null;
+  // The command zone: the first commander, then a partner or Background if any.
+  const zoneIds = Object.values(deckCards)
+    .filter((dc) => dc.zone === "Commanders")
+    .map((dc) => dc.card.id);
+  const commanderId = zoneIds[0] ?? null;
 
   // Escape key handler
   useEffect(() => {
@@ -31,9 +32,9 @@ export function EngineStaplesPanel() {
   }, [closeEngineStaples]);
 
   const { data, isFetching, error } = useQuery({
-    queryKey: ["engine-staples", commanderId, target?.themeId],
+    queryKey: ["engine-staples", zoneIds.join(","), target?.themeId],
     queryFn: () =>
-      themeSuggest(commanderId!, [target!.themeId], "", 24, 0),
+      themeSuggest(commanderId!, [target!.themeId], "", 24, 0, zoneIds.slice(1)),
     enabled: target != null && commanderId != null,
     staleTime: 60_000,
   });

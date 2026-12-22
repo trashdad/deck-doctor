@@ -379,12 +379,15 @@ export function themeSuggest(
   freeText: string,
   limit = 10,
   offset = 0,
+  partnerIds: string[] = [],
 ): Promise<ThemeSuggestResponse> {
   const qs = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   return post<ThemeSuggestResponse>(`/deck/theme-suggest?${qs.toString()}`, {
     commander_id: commanderId,
     themes,
     free_text: freeText,
+    // The rest of the command zone (a partner or a Background), as the deck endpoints get it.
+    cards: partnerIds.map((id) => ({ id, zone: "Commanders", quantity: 1 })),
   });
 }
 

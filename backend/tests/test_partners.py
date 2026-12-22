@@ -338,6 +338,67 @@ def test_a_background_beside_its_chooser_reads_the_backgrounds_colors():
     assert all(_ci(s["card"]) <= {"R", "G"} for s in r2.json()["suggestions"])
 
 
+# ---- /deck/theme-suggest takes the command zone too (review of 2026-12-22) ----
+
+def _themes(body: dict, themes, limit=60) -> dict:
+    r = client.post(f"/deck/theme-suggest?limit={limit}",
+                    json={**body, "themes": list(themes), "free_text": ""})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_theme_suggest_reads_both_partners_colors_and_pages():
+    from app.templates import theme_suggest
+    single = theme_suggest(store, _id(TH), ["aristocrats"], limit=5000)["cards"]
+    pair = theme_suggest(store, _id(TH), ["aristocrats"], limit=5000,
+                         partner_ids=[_id(TO)])["cards"]
+    assert single and all(_ci(c["card"]) <= GU for c in single)
+    assert pair and all(_ci(c["card"]) <= GUB for c in pair)
+    ids = {c["card"]["id"] for c in pair}
+    assert ids & _tormod_only_black()                 # Tormod's colors and page are read
+    assert not {c["card"]["id"] for c in single} & _tormod_only_black()
+    assert _id(TO) not in ids and _id(TH) not in ids
+    # Through the endpoint: the Commanders-zone cards of the body are the zone.
+    top = _themes(_body(TH, [TO]), ["aristocrats"])["cards"]
+    assert top and all(_ci(c["card"]) <= GUB for c in top)
+    assert any("B" in _ci(c["card"]) for c in top)
+
+
+def test_theme_suggest_never_suggests_the_partner():
+    """Kydele, Chosen of Kruphix has Partner and is in the ramp theme's pool: offered to
+    Thrasios alone, it must not be offered once it is Thrasios's partner."""
+    from app.templates import theme_suggest
+    kydele = _id("Kydele, Chosen of Kruphix")
+    alone = theme_suggest(store, _id(TH), ["ramp"], limit=5000)["cards"]
+    if kydele not in {c["card"]["id"] for c in alone}:
+        pytest.skip("Kydele is not in the ramp pool of this test database")
+    pair = theme_suggest(store, _id(TH), ["ramp"], limit=5000, partner_ids=[kydele])
+    assert pair["cards"] and kydele not in {c["card"]["id"] for c in pair["cards"]}
+    assert pair["total"] == len(alone) - 1
+
+
+def test_theme_suggest_takes_a_background_named_as_commander_id():
+    wyll, giants = "Wyll, Blade of Frontiers", "Raised by Giants"      # R + G
+    for body in (_body(giants, [wyll]), _body(wyll, [giants])):
+        cards = _themes(body, ["ramp"])["cards"]
+        assert cards and all(_ci(c["card"]) <= {"R", "G"} for c in cards)
+        assert any("G" in _ci(c["card"]) for c in cards)
+        assert {_id(wyll), _id(giants)}.isdisjoint({c["card"]["id"] for c in cards})
+
+
+def test_theme_suggest_refuses_an_illegal_zone_and_keeps_old_bodies():
+    bad = client.post("/deck/theme-suggest",
+                      json={**_body(TH, ["Krenko, Mob Boss"]), "themes": ["ramp"]})
+    assert bad.status_code == 400 and "Krenko, Mob Boss" in bad.json()["detail"]
+    alone = client.post("/deck/theme-suggest",
+                        json={"commander_id": _id("Raised by Giants"), "themes": ["ramp"]})
+    assert alone.status_code == 400 and "Background" in alone.json()["detail"]
+    old = client.post("/deck/theme-suggest",
+                      json={"commander_id": _id(TH), "themes": ["ramp"], "free_text": ""})
+    assert old.status_code == 200
+    assert all(_ci(c["card"]) <= GU for c in old.json()["cards"])
+
+
 def test_old_bodies_without_a_commanders_zone_still_work():
     body = {"commander_id": _id(TH), "cards": [{"id": _id("Sol Ring")}]}
     for path in ("/deck/recommend", "/deck/cuts", "/deck/lands", "/deck/pivot"):
