@@ -15,7 +15,8 @@ in my lands" (manabase.fill_lands) and the lands of "Complete my deck" (doctor._
 * A land whose every colored mana may be spent on certain spells only (Secluded Courtyard,
   Sliver Hive) is for a deck built on those spells, which these tools cannot see. Never.
 * A land that adds an "amount of mana of that color" (Nykthos, Three Tree City) is played
-  for the amount, not for the choice of color: it fits every deck that has a color.
+  for the amount: it fits a one-color deck alone (24% and 12% of them play these; 3% and 7%
+  at two colors, less or no more beyond).
 * Any other land that makes a color outside the deck's (its `produced_mana` in
   Store.land_meta: City of Brass makes all five, Urborg, Tomb of Yawgmoth black) fits only
   when it makes four or more of the deck's own: with fewer, lands without its drawback do the
@@ -23,7 +24,7 @@ in my lands" (manabase.fill_lands) and the lands of "Complete my deck" (doctor._
   could produce" (Exotic Orchard). Without that list the land is judged by its text alone.
 
 Checked on 3,250 real decks with their lands hidden (2026-12-22): of the 29 nonbasics "Fill
-in my lands" adds, two-color decks play 6.7, three-color 9.0, four-color 8.1. When it took
+in my lands" adds, two-color decks play 6.9, three-color 9.0, four-color 8.1. When it took
 only lands of the deck's own colors: 6.7, 8.7, 7.7; with two own colors enough for any land:
 6.2, 8.3, 8.1.
 
@@ -78,7 +79,9 @@ def land_fits(card: dict | None, ci: set[str], meta: dict | None = None) -> bool
     if only_for_certain_spells(text):
         return False
     makes = {c for c in (meta or {}).get("produced_mana") or [] if c in WUBRG}
-    if makes <= ci or (ci and "amount of mana of that color" in text):
+    if "amount of mana of that color" in text:
+        return len(ci) == 1
+    if makes <= ci:
         return True
     opponents = "an opponent controls could produce" in text
     return len(makes & ci) >= (OPPONENT_COLOR_MIN if opponents else ANY_COLOR_MIN)

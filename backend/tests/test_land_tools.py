@@ -86,9 +86,9 @@ def test_a_fetch_land_fits_only_if_it_finds_a_type_the_deck_uses(card):
     ("Reflecting Pool", [{"W", "U", "B", "G"}], [{"R"}, {"U", "G"}, {"B", "R", "G"}]),
     # any color an opponent's lands make, at no price: worth it when it makes two
     ("Exotic Orchard", [{"U", "G"}, {"B", "R", "G"}], [set(), {"W"}]),
-    # mana for the deck's own color in quantity: real one-color decks play these
-    ("Nykthos, Shrine to Nyx", [{"R"}, {"U", "G"}, {"W", "U", "B", "R", "G"}], [set()]),
-    ("Three Tree City", [{"R"}, {"U", "G"}], [set()]),
+    # one color's mana in quantity: one-color decks play these, others hardly
+    ("Nykthos, Shrine to Nyx", [{"R"}], [set(), {"U", "G"}, {"W", "U", "B", "R", "G"}]),
+    ("Three Tree City", [{"R"}], [set(), {"W", "U"}, {"W", "U", "B", "G"}]),
     # colored mana for certain spells only: for a deck built on them, which no land tool sees
     ("Secluded Courtyard", [], [set(), {"R"}, {"W", "U"}, {"W", "U", "B", "R", "G"}]),
     ("Cavern of Souls", [], [set(), {"R"}, {"W", "U", "R"}, {"W", "U", "B", "G"}]),
@@ -296,7 +296,7 @@ def test_no_land_for_one_creature_type_in_a_deck_without_one(path, commander):
     names = _names(client.post(path, json={"commander_id": _id(commander), "cards": []}).json())
     assert {"Command Tower", "Exotic Orchard"} <= names
     assert not {"Secluded Courtyard", "Unclaimed Territory", "Cavern of Souls",
-                "Ancient Ziggurat", "City of Brass"} & names
+                "Three Tree City", "Ancient Ziggurat", "City of Brass"} & names
 
 
 def test_a_one_color_deck_is_offered_nykthos():
