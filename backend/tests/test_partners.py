@@ -330,9 +330,10 @@ def test_pivot_scores_the_current_pair_on_the_union():
     assert res["current"]["metrics"]["hits"] > rs["current"]["metrics"]["hits"]
 
 
-def _edhrec_value(cuts: list[dict], cid: str) -> float:
+def _edhrec_value(cuts: list[dict], cid: str) -> float | None:
+    """The value of the card's EDHREC reason; None when it has none (it is on no page read)."""
     cut = next(c for c in cuts if c["card"]["id"] == cid)
-    return next(r["value"] for r in cut["reasons"] if r["signal"] == "edhrec")
+    return next((r["value"] for r in cut["reasons"] if r["signal"] == "edhrec"), None)
 
 
 def test_cuts_never_list_a_partner_and_read_its_page():
@@ -346,7 +347,7 @@ def test_cuts_never_list_a_partner_and_read_its_page():
     assert _edhrec_value(res, piece) >= min(1.0, inc) - 1e-4       # Tormod's inclusion
     single = client.post("/deck/cuts?limit=10",
                          json=_body(TH, cards=[name, "Counterspell", "Cultivate"])).json()["cuts"]
-    assert _edhrec_value(single, piece) < _edhrec_value(res, piece)
+    assert _edhrec_value(single, piece) is None                    # only on Tormod's page
     to100 = client.post("/deck/cuts?to_100=true&target=3", json=body).json()["cuts"]
     assert _id(TO) not in {c["card"]["id"] for c in to100}
 

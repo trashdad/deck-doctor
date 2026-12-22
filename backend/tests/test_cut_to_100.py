@@ -370,7 +370,7 @@ def test_a_cut_leads_with_why_it_is_weak_not_with_why_to_keep_it():
     rows = {c["card_id"]: c for c in suggest_cuts(_why_store(pop), "cmd", ["a", "b", "c", "lone"])}
     lone = rows["lone"]
     assert [r["signal"] for r in lone["reasons"]] == [
-        "cooccurrence", "synergy", "edhrec", "staple"]
+        "cooccurrence", "synergy", "staple", "edhrec"]   # 0.9 overall is what it is rated on
     assert lone["reason"] == (
         "below your deck's average on being played with your cards (real decks run it with 0 "
         "of your other cards; 3 of your 3 other nonland cards rate higher)")
@@ -391,6 +391,65 @@ def test_why_a_cut_is_weak_never_claims_edhrec_data_it_does_not_have():
     nothing = suggest_cuts(_why_store({}), "cmd", deck)
     a = next(c for c in nothing if c["card_id"] == "a")
     assert "(no EDHREC data for this commander, overall popularity 0.00 of 1; " in a["reason"]
+
+
+def _signals(cut):
+    return {r["signal"]: r["value"] for r in cut["reasons"]}
+
+
+def test_a_card_missing_from_the_edhrec_page_has_no_edhrec_reason():
+    """Review G finding 3: "not on this commander's EDHREC page" stood above a chip
+    "EDHREC 0.20" and "in 0% of this commander's decks"; 0.20 was its overall popularity."""
+    from app.doctor import suggest_cuts
+    store = _why_store({c: (0.0, 0.5) for c in ("a", "b", "c")})
+    store._staple = {"lone": 0.2}
+    lone = next(c for c in suggest_cuts(store, "cmd", ["a", "b", "c", "lone"])
+                if c["card_id"] == "lone")
+    assert "edhrec" not in _signals(lone) and _signals(lone)["staple"] == 0.2
+    assert lone["reasons"][0]["signal"] == "staple"          # what the sentence is about
+    assert "(not on this commander's EDHREC page, overall popularity 0.20 of 1; " in lone["reason"]
+
+
+def test_the_popularity_reason_is_the_number_the_card_was_rated_on():
+    """In 8% of the commander's decks but popular overall: rated 0.32 for the second, while
+    the sentence gave only the first and the chip said "EDHREC 0.32"."""
+    from app.doctor import suggest_cuts
+    pop = {c: (0.0, 0.9) for c in ("a", "b", "c")} | {"lone": (-0.09, 0.08)}
+    store = _why_store(pop)
+    store._staple, store._played, store._fits = {"lone": 0.32}, {}, {}
+    lone = next(c for c in suggest_cuts(store, "cmd", ["a", "b", "c", "lone"])
+                if c["card_id"] == "lone")
+    assert _signals(lone)["edhrec"] == 0.08 and lone["reasons"][0]["signal"] == "staple"
+    assert lone["reason"] == (
+        "below your deck's average on popularity (in 8% of this commander's decks on EDHREC, "
+        "synergy -0.09, overall popularity 0.32 of 1; 3 of your 3 other nonland cards rate "
+        "higher)")
+
+
+def test_a_rarely_played_card_without_edhrec_data_still_shows_what_it_is_rated_on():
+    from app.doctor import suggest_cuts
+    store = _why_store({})
+    store._staple = {"a": 0.9, "b": 0.9, "c": 0.9, "lone": 0.02}
+    store._played, store._fits = {}, {}
+    lone = suggest_cuts(store, "cmd", ["a", "b", "c", "lone"])[0]
+    assert lone["card_id"] == "lone" and "overall popularity 0.02 of 1" in lone["reason"]
+    assert lone["reasons"][0] == {"signal": "staple", "value": 0.02,
+                                  "detail": "corpus staple (1.0 = the most-played card)"}
+
+
+def test_the_average_counts_every_copy():
+    """30 Relentless Rats are 30 of the deck's cards. Counted as one card they made a card
+    that beats 30 of the other 35 "below your deck's average"."""
+    from app.doctor import suggest_cuts
+    names = ["rats", "mid", *(f"s{i}" for i in range(5))]
+    cards = {"cmd": CMD, **{n: _card(n, n.upper()) for n in names}}
+    edh = {"rats": (0.0, 0.1), "mid": (0.0, 0.5), **{f"s{i}": (0.0, 0.9) for i in range(5)}}
+    deck = ["rats"] * 30 + names[1:]
+    cuts = suggest_cuts(_LinkedStore(cards, edh), "cmd", deck, limit=50)
+    assert sorted(c["card_id"] for c in cuts) == sorted(names)      # one row per card
+    reason = {c["card_id"]: c["reason"] for c in cuts}
+    assert reason["mid"].startswith("no weaker than your deck's average card")
+    assert reason["rats"].endswith("6 of your 35 other nonland cards rate higher)")
 
 
 def test_cut_to_100_says_why_the_card_is_weak_before_the_role_and_the_curve():

@@ -277,9 +277,11 @@ def suggest_cuts(store: Store, commander_id: str, deck_ids: list[str],
 
     Each cut says why it is weak in this deck: `reasons` start with the signal on which
     it falls furthest below the deck's average, and `reason` is that as a sentence
-    (_why_weak). A high EDHREC number is a reason to keep a card, so it never leads."""
+    (_why_weak). A high EDHREC number is a reason to keep a card, so it never leads.
+    `deck_ids` has one id per copy: each card is listed once, the average counts copies."""
     command = command_zone(store, commander_id, partner_ids)
-    deck = [c for c in deck_ids if c not in command]
+    copies = Counter(c for c in deck_ids if c not in command)
+    deck = list(copies)
     deckset = set(deck) | set(command)
     members = sorted(deckset)
     n = len(members)
@@ -318,6 +320,7 @@ def suggest_cuts(store: Store, commander_id: str, deck_ids: list[str],
     # Every nonland card's three ratings, combo pieces included: what a cut is compared with.
     rated: dict[str, dict[str, float]] = {}
     facts: dict[str, dict[str, str]] = {}
+    popularity: dict[str, str] = {}
     for cid in deck:
         card = store.get(cid)
         if card is None or category_of(card) == "land":
@@ -339,25 +342,28 @@ def suggest_cuts(store: Store, commander_id: str, deck_ids: list[str],
                       "struct": round(struct[cid] / denom, 4)}
         if cid in protected:
             continue
+        # One popularity rating, two sources: each reason shows its own number, and the one
+        # that gave the rating stands for it in the order below.
+        on_page = cid in edh
+        by_staple = not on_page or staple > max(syn, incl)
+        popularity[cid] = "staple" if by_staple else "edhrec"
         reasons = []
-        if edh:
-            reasons.append({"signal": "edhrec", "value": round(edh_v, 4),
+        if on_page:
+            reasons.append({"signal": "edhrec", "value": round(max(syn, incl), 4),
                             "detail": f"EDHREC: in {raw_incl:.0%} of this commander's decks"
                                       f" (synergy {raw_syn:+.2f})"})
-        if staple >= 0.05:
+        if by_staple or staple >= 0.05:
             reasons.append({"signal": "staple", "value": round(staple, 4),
                             "detail": "corpus staple (1.0 = the most-played card)"})
         reasons.append({"signal": "cooccurrence", "value": round(cooc[cid] / denom, 4),
                         "detail": f"played with {cooc_hits[cid]} of your other cards"})
         reasons.append({"signal": "synergy", "value": round(struct[cid] / denom, 4),
                         "detail": f"mechanical synergy with {struct_hits[cid]} of your cards"})
-        if cid in edh:
-            popular = (f"in {raw_incl:.0%} of this commander's decks on EDHREC, "
-                       f"synergy {raw_syn:+.2f}")
-        else:
-            popular = (("not on this commander's EDHREC page" if edh
-                        else "no EDHREC data for this commander")
-                       + f", overall popularity {staple:.2f} of 1")
+        popular = (f"in {raw_incl:.0%} of this commander's decks on EDHREC, synergy {raw_syn:+.2f}"
+                   if on_page else "not on this commander's EDHREC page" if edh
+                   else "no EDHREC data for this commander")
+        if by_staple:
+            popular += f", overall popularity {staple:.2f} of 1"
         facts[cid] = {"edh": popular,
                       "cooc": f"real decks run it with {cooc_hits[cid]} of your other cards",
                       "struct": f"it matches {struct_hits[cid]} of your other cards"}
@@ -365,14 +371,13 @@ def suggest_cuts(store: Store, commander_id: str, deck_ids: list[str],
 
     cuts.sort(key=lambda x: (x["contribution"], x["card_id"]))
     cuts = cuts[:limit]
-    # The popularity rating is EDHREC's row, or the staple score for a commander without one.
-    signals = {"edh": "edhrec" if edh else "staple", "cooc": "cooccurrence", "struct": "synergy"}
     for cut in cuts:
         cid = cut["card_id"]
-        below = _below_average(cid, rated)
+        below = _below_average(cid, rated, copies)
+        signals = {"edh": popularity[cid], "cooc": "cooccurrence", "struct": "synergy"}
         rank = {signals[k]: gap for k, gap in below.items()}
         cut["reasons"].sort(key=lambda r: -rank.get(r["signal"], float("-inf")))
-        cut["reason"] = _why_weak(cid, rated, below, facts[cid])
+        cut["reason"] = _why_weak(cid, rated, copies, below, facts[cid])
     return cuts
 
 
@@ -380,20 +385,25 @@ _MEASURE = {"edh": "popularity", "cooc": "being played with your cards",
             "struct": "mechanical synergy with your deck"}
 
 
-def _below_average(cid: str, rated: dict[str, dict[str, float]]) -> dict[str, float]:
-    """Per rating: how far the card is below the average of the deck's nonland cards, in
-    points of `contribution` (weighted, so the three can be compared). Negative: above."""
-    return {k: WEIGHTS[k] * (sum(r[k] for r in rated.values()) / len(rated) - rated[cid][k])
+def _below_average(cid: str, rated: dict[str, dict[str, float]],
+                   copies: Counter[str]) -> dict[str, float]:
+    """Per rating: how far the card is below the average of the deck's nonland cards, every
+    copy counted, in points of `contribution` (weighted, so the three can be compared).
+    Negative: above."""
+    total = sum(copies[c] for c in rated)
+    return {k: WEIGHTS[k] * (sum(copies[c] * r[k] for c, r in rated.items()) / total
+                             - rated[cid][k])
             for k in _MEASURE}
 
 
-def _why_weak(cid: str, rated: dict, below: dict[str, float], facts: dict[str, str]) -> str:
+def _why_weak(cid: str, rated: dict, copies: Counter[str], below: dict[str, float],
+              facts: dict[str, str]) -> str:
     """One sentence, without its capital and full stop (cut_to_100 puts it after the card's
     name): the rating the card falls furthest below average on, its fact, and how many of
     the deck's other nonland cards rate higher."""
     worst = max(below, key=below.get)
     if below[worst] <= 1e-9:
         return f"no weaker than your deck's average card ({facts['edh']}; {facts['cooc']})"
-    higher = sum(r[worst] > rated[cid][worst] for r in rated.values())
+    higher = sum(copies[c] for c, r in rated.items() if r[worst] > rated[cid][worst])
     return (f"below your deck's average on {_MEASURE[worst]} ({facts[worst]}; {higher} of your "
-            f"{len(rated) - 1} other nonland cards rate higher)")
+            f"{sum(copies[c] for c in rated) - 1} other nonland cards rate higher)")

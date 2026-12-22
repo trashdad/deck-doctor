@@ -785,7 +785,7 @@ def deck_cuts(req: DeckRequest, limit: int = Query(10, le=30),
                 cuts.append({**{k: v for k, v in c.items() if k != "card_id"}, "card": card})
         return {"cuts": cuts, "over_by": res["over_by"], "target": res["target"],
                 "shortfall": res["shortfall"], "unknown_ids": res["unknown_ids"]}
-    deck_ids = [e.id for e in req.cards]
+    deck_ids = [e.id for e in req.cards for _ in range(e.quantity)]
     cuts = []
     for c in suggest_cuts(store, req.commander_id, deck_ids, limit=limit,
                           partner_ids=zone[1:]):
