@@ -98,10 +98,9 @@ and above" label on two-card combos; mined engines stop being worded as combos
 (`reasonText.ts`). *Accept:* tests on a fixture with a template combo and a commander-only
 combo; old-schema tables still load and are labelled "template slots unknown".
 
-**F3. Ban list (Q4).** Keep the `BANLIST` name (about a dozen modules and tests import or
-patch it) but make it an empty override; legality comes from the card file, which
-`prep_cards.py` already limits to Commander-legal cards. Add a test that every name the
-old list blocked and the card file contains is now suggestable. Lutri is legal in the 99.
+**F3. Ban list (Q4): not on this branch.** Owner decision of 2026-12-22: the typed list
+is simply updated, on the main line (the five names that are legal again are removed).
+Do not delete, restructure or edit `BANLIST` or its lines here, to avoid a merge conflict.
 
 **F4. Commanders (Q11).** One `is_commander` used everywhere (`Store.commanders` has a
 copy): front face only; Legendary Creature; Legendary Vehicle or Spacecraft with printed
