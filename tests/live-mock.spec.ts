@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import path from "node:path";
-import { API_PREFIX, FX, SEEDED_COUNT, analyzeFloorResponse, analyzeNoFlagsResponse, analyzeResponse, analyzeThreeFlagsResponse, mockBackend, partnerDeckState, pivotEmptyResponse, seedDeckStorage, withGameChanger, zoneFor, type MockCalls } from "./fixtures/live";
+import { API_PREFIX, FX, SEEDED_COUNT, analyzeFloorResponse, analyzeNoFlagsResponse, analyzeResponse, analyzeThreeFlagsResponse, mockBackend, partnerDeckState, pivotEmptyResponse, seedDeckStorage, seededDeckState, withGameChanger, zoneFor, type MockCalls } from "./fixtures/live";
 
 /*
  * LIVE app (/deck-doctor) with every backend call mocked via page.route — no :8001.
@@ -1205,6 +1205,37 @@ test.describe("Bracket floor (mocked /deck/analyze)", () => {
       else await page.locator('[data-testid="deck-header"]').click(corner);
       await expect(details).toHaveCount(0);
     }
+  });
+
+  test("BF10 a click on a flag opens Cuts and closes the details", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "desktop composition");
+    await gotoDeck(page, { workbench: true, before: analyzeWith(analyzeFloorResponse) });
+    const toggle = page.locator('[data-testid="bracket-details-toggle"]');
+    const details = page.locator('[data-testid="bracket-details"]');
+    await toggle.click();
+    await expect(details).toBeVisible();
+    await page.locator('[data-testid="bracket-vital"] button', { hasText: "2 Game Changers" }).click();
+    await expect(page.locator('[data-testid="rail-tabs"] [data-tab="cuts"]')).toHaveAttribute("aria-selected", "true");
+    await expect(details).toHaveCount(0);
+
+  });
+
+  test("BF11 the details do not reopen by themselves when an emptied deck refills", async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), "keyboard path");
+    const { cards } = seededDeckState().state;
+    const alone = { state: { cards: { [FX.commander.id]: cards[FX.commander.id] }, basics: {} }, version: 0 };
+    await gotoDeck(page, { workbench: true, state: alone, before: analyzeWith(analyzeFloorResponse) });
+    const toggle = page.locator('[data-testid="bracket-details-toggle"]');
+    const details = page.locator('[data-testid="bracket-details"]');
+    await toggle.click();
+    await expect(details).toBeVisible();
+    // The keyboard removes the last card with the details open (a click would close them).
+    await page.locator('[data-testid="remove-commander"]').focus();
+    await page.keyboard.press("Enter");
+    await expect(toggle).toHaveCount(0);
+    await page.keyboard.press("Control+z");
+    await expect(toggle).toBeVisible();
+    await expect(details).toHaveCount(0);
   });
 
   test("BF7 with three flags the header clips nothing: name, floor, two flags, +1, both marks", async ({ page, isMobile }) => {

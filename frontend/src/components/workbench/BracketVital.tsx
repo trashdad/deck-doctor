@@ -58,7 +58,13 @@ export function BracketVital({ bracket, error, onFlagClick, compact, className }
   const panelRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
-  const isOpen = open && view != null;
+  const hasView = view != null;
+  const isOpen = open && hasView;
+  // An emptied deck has no analysis: forget the open panel, or it would pop back up by
+  // itself when the next card is added.
+  useEffect(() => {
+    if (!hasView) setOpen(false);
+  }, [hasView]);
 
   const place = useCallback(() => {
     const root = rootRef.current;
@@ -174,7 +180,14 @@ export function BracketVital({ bracket, error, onFlagClick, compact, className }
               key={f}
               type="button"
               data-testid="bracket-flag"
-              onClick={onFlagClick ? () => onFlagClick(f) : undefined}
+              onClick={
+                onFlagClick
+                  ? () => {
+                      setOpen(false); // the click goes to another panel; don't leave this one over it
+                      onFlagClick(f);
+                    }
+                  : undefined
+              }
               title={f}
               className={[
                 "inline-flex h-[18px] items-center rounded border border-magenta/60 bg-magenta/10 px-1.5 text-[11px] font-semibold text-[#ff9de9] hover:bg-magenta/20 focus-visible:outline focus-visible:outline-1 focus-visible:outline-cyan",
