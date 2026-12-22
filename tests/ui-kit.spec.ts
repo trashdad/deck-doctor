@@ -15,7 +15,12 @@ const intersects = (a: Box, b: Box) =>
 
 async function gotoKit(page: Page) {
   await page.goto(URL);
-  await page.waitForSelector('[data-testid="kit-find"] [data-card-id]');
+  // The cards are in the server's HTML, so being there does not mean the page listens yet:
+  // a key pressed before React takes over is lost. Wait until it owns the first card.
+  await page.waitForFunction(() => {
+    const card = document.querySelector('[data-testid="kit-find"] [data-card-id]');
+    return !!card && Object.keys(card).some((k) => k.startsWith("__reactProps$"));
+  });
   // Park the pointer away from every card before each scenario.
   await page.mouse.move(2, 2);
 }
