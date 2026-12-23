@@ -227,7 +227,7 @@ def stricter(index, g: dict):
             if not g.get("full"):
                 return out
             cards = g["cards"]
-            full = [cards.ids[i] for i in g["full"] if not cards.land[i]]
+            full = [cards.ids[i] for i in g["full"] if not cards.front_land[i]]
             has = np.zeros(len(self.cards), dtype=np.int32)
             has[[self._at[c] for c in full if c in self._at]] = 1
             both = np.add.reduceat(has[self.flat[self.off[a]:self.off[b]]],

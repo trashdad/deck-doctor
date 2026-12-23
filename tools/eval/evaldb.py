@@ -216,6 +216,8 @@ class Cards:
         self.index = {cid: i for i, cid in enumerate(self.ids)}
         self.ci = [sum(COLOR_BIT[x] for x in (c.get("color_identity") or [])) for c in data]
         self.land = ["Land" in (c.get("type_line") or "") for c in data]
+        # As similar_deck_index and "Fits your deck" see it: "Sorcery // Land" is no land.
+        self.front_land = [psimilar.front_is_land(c.get("type_line") or "") for c in data]
         self.basic = ["Basic" in (c.get("type_line") or "") for c in data]
         # Test-deck resolution is FIXED (full name, then front face) so the set of test
         # decks and hidden cards does not move when the product's miner changes.
@@ -616,10 +618,11 @@ def build_similar_part(cards_path: Path, corpus_part: Path, testset: dict,
         "a test deck is among the train decks"
     decks = [(cards.index[cmd], [i for i in map(cards.index.get, json.loads(ids))
                                  if not cards.land[i]]) for _deck_id, cmd, ids in rows]
+    decks = [d for d in decks if d[1]]                     # not the ones of lands alone
     tmp = _atomic(part)
     out = sqlite3.connect(tmp)
     psimilar.write_table(out, psimilar.index_arrays(
-        [d for d in decks if d[1]], cards, [testset["rate"].get(c, 0.0) for c in cards.ids]))
+        decks, cards, [testset["rate"].get(c, 0.0) for c in cards.ids]))
     out.close()
     os.replace(tmp, part)
     log(f"similar decks: {len(decks):,} train decks packed")

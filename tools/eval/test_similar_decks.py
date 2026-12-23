@@ -228,6 +228,33 @@ def test_the_eval_drops_near_copies_judged_on_the_hidden_cards_too(tiny, monkeyp
     assert again and all(product.cards_of(n) != best for _s, n in again)
 
 
+def test_the_near_copy_rule_counts_a_spell_with_a_land_on_its_back(tmp_path):
+    """Review by Neon: the index holds these 82 cards, and the guard left them out of the
+    test deck: 45 of 55 shared cards were counted as 40 of 55, and the copy stayed."""
+    from app.similar import SimilarDecks
+    both = [f"both{i:02d}" for i in range(40)] + [f"modal{i}" for i in range(5)]
+    train = both + [f"train{i}" for i in range(10)]
+    test = both + [f"test{i:02d}" for i in range(20)]
+    other = [f"other{i}" for i in range(9)]
+    names = sorted({"cmd", *train, *test, *other})
+    path = tmp_path / "cards.json"
+    path.write_text(json.dumps([
+        {"id": n, "name": n, "color_identity": ["U"], "type_line":
+         "Sorcery // Land" if n.startswith("modal") else "Artifact"} for n in names]))
+    cards = evaldb.Cards(path)
+    packed = evaldb.psimilar.Cards(evaldb.card_rows(path))
+    con = sqlite3.connect(":memory:")
+    evaldb.psimilar.write_table(con, evaldb.psimilar.index_arrays(
+        [(packed.index["cmd"], sorted(packed.index[x] for x in deck)) for deck in (train, other)],
+        packed, [0.1] * len(names)))
+    ix = SimilarDecks(con.execute("SELECT name, dtype, data FROM similar_deck_index").fetchall())
+    given = test[10:]                                    # ten cards hidden
+    assert len(ix.neighbors(given, ["cmd"], 2)) == 1
+    g = {"near_copy": 0.8, "cards": cards, "full": frozenset(cards.index[x] for x in test)}
+    assert 45 >= 0.8 * 55 > 40
+    assert sd.stricter(ix, g).neighbors(given, ["cmd"], 2) == []
+
+
 def test_the_benchmark_and_the_switch_leave_the_products_index_out(tiny, monkeypatch):  # noqa: F811
     """fits+knn mixes similar decks into `fits` itself: with them already inside, they
     would count twice."""
