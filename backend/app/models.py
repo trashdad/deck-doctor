@@ -307,9 +307,9 @@ class CompletionAdd(BaseModel):
 class CompleteResponse(BaseModel):
     added: list[CompletionAdd]
     final_size: int
-    # /deck/complete only: lands the deck already had beyond the template's, and other cards
-    # beyond those that fit beside the template's lands. It never fills past 100, so they
-    # come out of what it adds. None from /deck/lands, which only fills the land quota.
+    # What the deck already had too many of: lands beyond the template's (/deck/complete only,
+    # None from /deck/lands), and other cards beyond those that fit beside the template's
+    # lands. Neither tool fills past 100, so they come out of what it adds.
     lands_over: int | None = None
     nonlands_over: int | None = None
 

@@ -54,7 +54,6 @@ interface UIState {
   /** Which tab the left search panel shows. Defaults to the commander list. */
   searchTab: SearchTab;
   setSearchTab: (t: SearchTab) => void;
-  /** True while the user is picking a second (partner) commander. */
   /** The commander (card id) a partner is being picked for; null when nobody asked. */
   partnerPick: string | null;
   setPartnerPick: (commanderId: string | null) => void;
