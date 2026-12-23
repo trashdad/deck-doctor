@@ -243,8 +243,7 @@ export function SuggestionsPanel({
         {/* Footer */}
         {data && (
           <div className="border-t border-accent/30 px-4 py-2 text-[10px] text-zinc-500">
-            {count} suggestions · blended from EDHREC, deck co-occurrence,
-            structural synergy & combo completion
+            {count} suggestions · blended from EDHREC, real decklists, card texts &amp; combos
           </div>
         )}
       </div>
