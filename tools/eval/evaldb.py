@@ -645,4 +645,8 @@ def prepare(cards_path: Path, decks_db: Path, edhrec_db: Path, split: str, cache
     for table in CORPUS_TABLES:        # the leak-prone tables must be the train-only ones
         assert where.get(table) == "main", f"{table} is not served from the train-only part"
     testset["parts"] = [p.name for p in backend.parts]
+    # Those with a complete train deck, as similar_deck_index has them; commander_train_decks
+    # counts the decks cut short, too.
+    testset["commanders_with_decks"] = {
+        r[0] for r in backend.query("SELECT DISTINCT commander FROM eval_train_decks")}
     return backend, testset, cards

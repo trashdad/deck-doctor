@@ -256,7 +256,7 @@ def _groups(cmd: str, testset: dict) -> list[str]:
         return ["overall", "page fresh"]
     if cmd in testset["any_page"]:
         return ["overall", "page old"]
-    own = testset["commander_train_decks"].get(cmd, 0) > 0
+    own = cmd in testset["commanders_with_decks"]
     return ["overall", "page none", f"page none, {'own' if own else 'no'} decks"]
 
 
@@ -404,7 +404,8 @@ def render(result: dict) -> str:
                           "page none, no decks") if g in summ["methods"][methods[0]]["empty"]]
     lines += ["", f"Empty deck, only the commander known: cards of the real deck, lands apart, "
               f"among the first {TOP} shown, per deck (all / non-staples; in brackets how many "
-              "cards are shown, and the share of them the real deck plays):", "",
+              "cards are shown, and the share of them the real deck plays; a land shown counts "
+              "as wrong):", "",
               "| Method | " + " | ".join(groups) + " |", "| --- |" + " --- |" * len(groups)]
     for m in methods:
         e = summ["methods"][m]["empty"]
@@ -464,7 +465,8 @@ def compare(new: dict, old: dict, testset: dict | None = None) -> str:
             a, b, low, high = _paired(cells, rng)
             lines.append(f"| {m} | {s} | {a:.4f} | {b:.4f} | {b - a:+.4f} "
                          f"[{low:+.4f}, {high:+.4f}] |")
-    if testset is not None and all("e" in rec for rec in old["per_deck"].values()):
+    if testset is not None and all(
+            "e" in rec for run_ in (old, new) for rec in run_["per_deck"].values()):
         lines += ["", "Empty deck: cards of the real deck among the first "
                   f"{TOP} shown, per deck", "",
                   "| Method | Commanders | Subset | Before | After | Change [95%] |",

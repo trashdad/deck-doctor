@@ -378,9 +378,13 @@ def test_the_empty_deck_in_the_report_and_the_comparison(tiny):
     assert cell == {"decks": 12, "shown": 10.0, "all": 4.0, "staple": 1.0, "nonstaple": 3.0,
                     "right": 0.4}
     assert summary["methods"]["engine"]["empty"]["page none"]["decks"] == 6
-    # Commander B has train decks of its own; a commander without any is another group.
+    # Commander B has complete train decks of its own; one without any is another group.
     assert summary["methods"]["engine"]["empty"]["page none, own decks"]["decks"] == 6
     assert "page none, no decks" not in summary["methods"]["engine"]["empty"]
+    none = suggest_eval.aggregate(records, {**testset, "commanders_with_decks": []})
+    assert none["methods"]["engine"]["empty"]["page none, no decks"]["decks"] == 6
+    old_page = suggest_eval.aggregate(records, {**testset, "fresh_page": []})
+    assert old_page["methods"]["engine"]["empty"]["page old"]["decks"] == 6
     meta = {"label": "t", "git": "x", "split": SPLIT, "testset": "k", "test_decks": 12,
             "train_decks_mined": 120, "pairs": 1, "seconds": 1.0}
     old = {"meta": meta, "summary": summary, "per_deck": suggest_eval.per_deck_compact(records)}
@@ -393,3 +397,14 @@ def test_the_empty_deck_in_the_report_and_the_comparison(tiny):
     assert "| engine | page fresh | staple | 1.00 | 1.00 | +0.00 [+0.00, +0.00] |" in text
     del old["per_deck"][next(iter(old["per_deck"]))]["e"]          # saved before the measure
     assert "page none | nonstaple" not in suggest_eval.compare(new, old, testset)
+    assert "page none | nonstaple" not in suggest_eval.compare(old, new, testset)
+
+
+def test_own_decks_are_the_complete_ones_the_product_gets(tiny):
+    """Review by Neon: a commander whose train decks were all cut short counted as one with
+    decks of its own, while the index has none of them."""
+    backend, testset = tiny["backend"], tiny["testset"]
+    kept = {r[0] for r in backend.query("SELECT DISTINCT commander FROM eval_train_decks")}
+    assert set(testset["commanders_with_decks"]) == kept == {"cmd-A", "cmd-B"}
+    index = tiny["store"].similar_decks()
+    assert all(index.own_decks([c]) for c in kept)

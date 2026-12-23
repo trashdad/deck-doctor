@@ -142,8 +142,10 @@ class SimilarDecks:
         that play both: the corpus names one as the commander, the other is a card there."""
         ids = list(dict.fromkeys(commanders))
         out = []
+        if len(ids) > 1 and not all(cid in self._at for cid in ids):
+            return out                                  # one of them is in no deck at all
         for cid in ids:
-            others = {self._at.get(c, -1) for c in ids if c != cid}
+            others = {self._at[c] for c in ids if c != cid}
             for deck in range(*self._of_commander.get(cid, (0, 0))):
                 if not others or others <= set(
                         self.flat[self.off[deck]:self.off[deck + 1]].tolist()):

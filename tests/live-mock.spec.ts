@@ -1944,6 +1944,16 @@ test.describe("Suggestions: Core, Fits your deck, Lands", () => {
       expect(wide).toBeLessThanOrEqual(0);
     }
     if (isMobile) return;
+    // The other ways the two fields can meet: similar decks beside an old list of staples,
+    // own decks beside an old list with signals, and a back end from before the three lists.
+    const panel = page.locator('[data-testid="suggest-panel"]');
+    await openLists(page, true, { ...body, core_source: "similar_decks" });
+    await expect(panel).toContainText("Source: real decks (no EDHREC page");
+    await openLists(page, true, { ...body, tier: "cooccurrence" });
+    await expect(panel).toContainText("Source: real decks · mechanics · combos");
+    await expect(panel).toContainText("what its own public decks play");
+    await openLists(page, true, { tier: "color_staple", suggestions: none.suggestions });
+    await expect(panel).toContainText("these are generic staples");
     // Really nothing but staples: that is still said.
     await openLists(page, true, { ...none, tier: "color_staple" });
     await expect(page.locator('[data-testid="suggest-panel"]')).toContainText("these are generic staples");

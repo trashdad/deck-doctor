@@ -478,6 +478,7 @@ def test_own_decks_are_all_decks_of_the_commander_and_count_the_same():
     assert own_of(ix, ["cmdA"]) == [set(d) for _cmd, d in decks]         # no K, no THRESHOLD
     assert {one for one, _n in ix.own_decks(["cmdA"])} == {1.0}
     assert own_of(ix, ["brand new"]) == []
+    assert ix.shares([]) == {} == ix.played_by([])
 
 
 def test_own_decks_of_two_commanders_are_those_that_play_both():
@@ -551,6 +552,52 @@ def test_an_empty_deck_shows_only_what_may_be_suggested():
     store._cards["Offcolor"]["color_identity"] = ["G"]
     res = recommend(store, CMD, [], limit=24)
     assert ids(res["core"]) == CORE_CARDS[:12] and not set(bad) & set(ids(res["fits"]))
+
+
+def test_an_empty_deck_shows_no_card_that_is_blocked_by_name(monkeypatch):
+    monkeypatch.setattr(suggest, "BANLIST", frozenset({"Core 00", "Core 12"}))
+    res = recommend(no_page(OWN), CMD, [], limit=24)
+    assert ids(res["core"]) == CORE_CARDS[1:12] + ["Core 13"]
+    assert "Core 12" not in ids(res["fits"])
+
+
+def test_own_decks_without_a_card_that_may_be_suggested_leave_the_six_staples():
+    store = no_page([(CMD, ["Tower", "Outpost"])], types={"Tower": "Land", "Outpost": "Land"})
+    res = recommend(store, CMD, [], limit=24, explain=True)
+    assert res["core_source"] == "color_staple" and res["fits"] == []
+    assert ids(res["core"]) == [f"Staple {i:02d}" for i in range(6)]
+
+
+@pytest.mark.parametrize("card,empty", [
+    ("Tower", True), ("Land first", True), ("Spell first", False), ("not a card", False)])
+def test_what_counts_as_a_card_chosen(card, empty):
+    """All but a land by its front face, as the index sees it; an id nobody knows too."""
+    store = no_page(OWN, types={"Tower": "Land"}, faces={
+        "Land first": ("Land", "Creature"), "Spell first": ("Sorcery", "Land")})
+    source = recommend(store, CMD, [card], limit=24)["core_source"]
+    assert source == ("commander_decks" if empty else "color_staple")     # no deck plays it
+
+
+def test_the_reason_that_added_the_most_leads_in_an_empty_deck_too():
+    """Both cards are played with the commander, too. All four decks play Core 00: that
+    adds more. One of them plays Core 12: there co-occurrence does."""
+    store = no_page(OWN)
+    store._cooc = {CMD: [("Core 00", 50.0, 0.5), ("Core 12", 50.0, 0.5)]}
+    fits = {e["card"]["id"]: [r["signal"] for r in e["reasons"]] for e in recommend(
+        store, CMD, [], limit=24, core_limit=0, explain=True)["fits"]}
+    assert fits["Core 00"] == ["commander_decks", "cooccurrence"]
+    assert fits["Core 12"] == ["cooccurrence", "commander_decks"]
+    assert fits["Core 13"] == ["commander_decks"]
+
+
+def test_two_commanders_nobody_plays_together_are_compared_as_cards():
+    """As before own decks were asked: the decks that play one of the two as a card."""
+    decks = [(CMD, OTHER[0][1]), ("cmdB", ["Second", *CORE_CARDS])]
+    store = with_index(no_page(decks), decks, colors={"cmdB": []})
+    store._cards["Second"]["type_line"] = "Legendary Creature"
+    res = recommend(store, CMD, [], partner_ids=["Second"], limit=24, explain=True)
+    assert res["core_source"] == "similar_decks" and ids(res["core"]) == CORE_CARDS[:12]
+    assert res["core"][0]["reasons"][0]["detail"] == "the deck most like yours plays it"
 
 
 def test_own_decks_with_few_cards_are_filled_up_with_staples():

@@ -265,8 +265,8 @@ it stays on that scale.)
 another. `core` and `fits` then ask every deck of the commander in the index, each counting the same: `core`
 by the share of them that play the card, `fits` by that share in place of the ten decks' above. The reason
 reads "3 of the 4 public decks we have for this commander play it". Of two commanders, only decks that play
-both count. From the first other card on, similar decks decide. A commander nobody published a complete deck
-of keeps the 6 staples.
+both count; without one, the two are compared as if they were chosen cards. From the first other card on,
+similar decks decide. A commander nobody published a complete deck of keeps the 6 staples.
 
 The numbers were chosen with `tools/eval/similar_decks.py`. The decks are the table `similar_deck_index`
 (`scoring/build_similar_decks.py`), which is **optional**: without it, or with
