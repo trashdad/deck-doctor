@@ -18,8 +18,10 @@ pairs contribute 0.
 Two lists, each scored for its own job (plan F7), returned beside `suggestions` (above,
 unchanged for old clients):
   core  - what most decks of this commander play that this deck lacks: EDHREC inclusion
-          alone. A commander with no EDHREC page gets the color staples, labelled
-          core_source "color_staple" (a generic fallback).
+          alone. For a commander with no EDHREC page: what the 20 decks most like this
+          one play (core_source "similar_decks", app/similar.py). Without an index of real
+          decks, or a deck in it like this one: the color staples, labelled
+          "color_staple" (a generic fallback), and half as many of them.
   fits  - what goes with THIS deck: co-occurrence with its cards, commander-specific
           EDHREC synergy, the text pairs and the combo bonus (same rules and cap); no
           inclusion term (FITS_WEIGHTS, fitted, not chosen by hand). Nothing core shows.
@@ -294,12 +296,12 @@ def _signals(store: Store, commander_id: str, deck_ids: list[str],
             "edh": edh, "acc": acc, "facts": facts}
 
 
-def core_length(limit: int, has_page: bool) -> int:
-    """How many of a list of `limit` cards `core` shows by default: half with an EDHREC
-    page, a quarter without one (12 and 6 of the 24 the page asks for). Without a page core
-    is generic staples, and more of the hidden cards come back when `fits` has the room:
-    measured on 217 such decks, 6 beat 12 (owner's decision, 2026-12-23)."""
-    return limit // 2 if has_page else limit // 4
+def core_length(limit: int, generic: bool) -> int:
+    """How many of a list of `limit` cards `core` shows by default: half (12 of the 24 the
+    page asks for), or a quarter when all it has is `generic` staples. Measured on 217 decks
+    of commanders without an EDHREC page: of staples 6 beat 12, and 12 cards that similar
+    decks play beat both (owner's decisions, 2026-12-23)."""
+    return limit // 4 if generic else limit // 2
 
 
 def pop_discount(freq: int | float, top: int | float, power: float = FITS_POP_POWER) -> float:
@@ -321,9 +323,10 @@ def fits_terms(a: dict, n: int, weights: dict, discount: float = 1.0) -> dict[st
 
 
 def _similar_picks(store: Store, command: list[str], ci: set[str], deck_set: set[str],
-                   record) -> tuple[dict[str, tuple[float, int]], int]:
+                   record, core: bool = False) -> tuple[dict[str, tuple[float, int]], int]:
     """({card id: (score, how many of the similar decks play it)}, how many decks were
-    found) for the cards `fits` may show; ({}, 0) without an index (Store.similar_decks)."""
+    found) for the cards `fits` may show, or with `core` those `core` may, which asks other
+    decks and scores by the plain share; ({}, 0) without an index (Store.similar_decks)."""
     get_index = getattr(store, "similar_decks", None)
     index = get_index() if get_index is not None else None
     if index is None:
@@ -331,11 +334,13 @@ def _similar_picks(store: Store, command: list[str], ci: set[str], deck_set: set
     # An indexed deck does not list its own commander. Of two commanders the corpus names
     # one, and the other is among the cards: there it is a card like any other.
     given = deck_set if len(command) > 1 else deck_set - set(command)
-    near = index.neighbors(given, command, sum(similar.COLOR_BIT[x] for x in ci))
+    search, count = ((index.core_neighbors, index.shares) if core
+                     else (index.neighbors, index.played_by))
+    near = search(given, command, sum(similar.COLOR_BIT[x] for x in ci))
     if not near:
         return {}, 0
     picks = {}
-    for cid, pick in index.played_by(near).items():
+    for cid, pick in count(near).items():
         card = record(cid) if cid not in deck_set else None
         if card is not None and _suggestable(card, ci) and not _front_is_land(card):
             picks[cid] = pick
@@ -414,10 +419,12 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
     records = getattr(store, "_cards", None)
     record = records.get if records is not None else store.get
     picks, similar_found = _similar_picks(store, command, ci, deck_set, record)
+    core_picks, core_found = ({}, 0) if edh else _similar_picks(store, command, ci, deck_set,
+                                                                record, core=True)
     scored: list[tuple[float, str, dict, float]] = []   # (score, id, signals, no-bonus score)
     fits: list[tuple[float, str, dict, float]] = []     # the same, scored for `fits`
     lands: list[tuple[float, str, dict, float]] = []    # `scored`'s lands
-    core_ids: list[tuple[float, str, dict]] = []        # (inclusion, id, signals)
+    core_ids: list[tuple[float, str, dict]] = []        # (inclusion or share, id, signals)
     for cid, a in acc.items():
         if cid in deck_set:
             continue
@@ -456,6 +463,8 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
             mine = own(a)                 # core and fits share it: fits never ranks core's
             if a["inc"] > 0.0 and edh:
                 core_ids.append((a["inc"], cid, mine))
+            elif cid in core_picks:
+                core_ids.append((core_picks[cid][0], cid, mine))
             terms = sum(fits_terms(a, n, fits_w, pop_discount(
                 freq.get(cid, 0), top_freq)).values())
             ix = interaction_weight * a.get("interaction", 0.0)
@@ -500,21 +509,28 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
     suggestions += [entry(score, cid, _staple_reasons(score) if explain else [])
                     for score, cid, _a in staple_fill]
 
-    # ---- core: inclusion alone; no page -> the color staples, labelled (plan F7) ----
-    k_core = max(0, min(core_length(limit, bool(edh)) if core_limit is None else core_limit,
-                        limit))
-    if edh:
-        core_source = "edhrec"
-        core_ids.sort(key=lambda t: (-t[0], -freq.get(t[1], 0), t[1]))
-        core = [entry(inc, cid, _lead(_reasons(store, a, n, cmd_name),
-                                      {"edhrec_inclusion": inc}) if explain else [])
-                for inc, cid, a in core_ids[:k_core]]
-    else:
-        core_source = "color_staple"
-        fill = _staple_fill(store, ci, deck_set, k_core, STAPLE_SCORE,
-                            keep=lambda c: not _front_is_land(c))
-        core = [entry(score, cid, _staple_reasons(score) if explain else [])
-                for score, cid, _a in fill]
+    # ---- core: inclusion alone (plan F7); no page -> what similar decks play, filled up
+    # with color staples; no similar decks either -> fewer cards, all staples, labelled ----
+    core_source = "edhrec" if edh else "similar_decks" if core_picks else "color_staple"
+    k_core = max(0, min(core_length(limit, core_source == "color_staple")
+                        if core_limit is None else core_limit, limit))
+    core_ids += [(share, cid, acc[cid]) for cid, (share, _n) in core_picks.items()
+                 if cid not in acc]                     # nothing but similar decks names these
+    core_ids.sort(key=lambda t: (-t[0], -freq.get(t[1], 0), t[1]))
+    core = []
+    for score, cid, a in core_ids[:k_core]:
+        reasons = _reasons(store, a, n, cmd_name) if explain else []
+        if explain and not edh:
+            reasons.append(_similar_reason(core_picks[cid][1], core_found))
+        core.append(entry(score, cid, _lead(
+            reasons, {"edhrec_inclusion" if edh else SIMILAR_SIGNAL: score})))
+    if not edh and len(core) < k_core:
+        # As in `suggestions`, a staple stays below every card something speaks for.
+        ceiling = min(STAPLE_SCORE, core[-1]["score"] / 2) if core else STAPLE_SCORE
+        core += [entry(score, cid, _staple_reasons(score) if explain else [])
+                 for score, cid, _a in _staple_fill(
+                     store, ci, deck_set | {e["card"]["id"] for e in core},
+                     k_core - len(core), ceiling, keep=lambda c: not _front_is_land(c))]
 
     # ---- fits: the deck's own signals and what similar decks play, nothing core shows ----
     shown = {e["card"]["id"] for e in core}

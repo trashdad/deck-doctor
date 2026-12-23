@@ -87,7 +87,7 @@ export function HowWeCalcModal({
               <span className="font-semibold text-accent">Short version:</span> suggestions are read from
               four places: what decks of your commander play on EDHREC, which cards real decklists play
               together, what the card texts do for each other, and known combos. EDHREC counts for the
-              most: it alone decides Core, and it weighs the most in Lands, so expect popular cards there.
+              most: it alone decides Core when it has a page for your commander, and it weighs the most in Lands, so expect popular cards there.
               Only Fits your deck goes by your own cards first. Nothing here plays your deck or knows your
               table.
             </p>
@@ -98,7 +98,7 @@ export function HowWeCalcModal({
               items={[
                 {
                   name: "Core for this commander",
-                  text: "Cards other than lands that decks of this commander play and yours does not, in the order of how many of those decks on EDHREC play them. Nothing else counts here. If EDHREC has no page for your commander, this list shows generic staples in your colors instead, only half as many, and says so.",
+                  text: "Cards other than lands that decks of this commander play and yours does not, in the order of how many of those decks on EDHREC play them. Nothing else counts here. If EDHREC has no page for your commander, this list shows what the 20 real decks most like yours play instead, and says so: decks of your commander, which count double, and of other commanders in the same colors. If we have no deck like yours, it shows generic staples in your colors, only half as many.",
                 },
                 {
                   name: "Fits your deck",

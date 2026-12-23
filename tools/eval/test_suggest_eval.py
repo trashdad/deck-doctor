@@ -265,7 +265,7 @@ def test_two_list_adapters(tiny):
         core = suggest_eval.ranked("core", d["commander"], deck, 30)
         fits = suggest_eval.ranked("fits", d["commander"], deck, 30)
         split = suggest_eval.ranked("split", d["commander"], deck, 25)
-        n_core = suggest_eval.core_shown(store, d["commander"])
+        n_core = len(suggest_eval.seen(store, d["commander"], deck, 25)["core"])
         shown = core[:n_core]
         assert len(shown) == n_core and fits
         beside = [s["card"]["id"] for s in recommend(
@@ -311,13 +311,17 @@ def test_install_is_undone_after_a_test(tmp_path):
     assert {k for k in before if after.get(k) is not before[k]} == set()
 
 
-def test_split_shows_as_many_core_cards_as_the_page_does():
-    """12 of 25 with an EDHREC page, 6 without (owner decision of 2026-12-23)."""
-    class Store:
-        def edhrec_for(self, commander):
-            return {"x": (0.1, 0.5)} if commander == "paged" else {}
-    assert suggest_eval.core_shown(Store(), "paged") == 12
-    assert suggest_eval.core_shown(Store(), "unknown") == 6
+def test_split_shows_as_many_core_cards_as_the_page_does(tiny, monkeypatch):
+    """12 of 25 with an EDHREC page or similar decks, 6 staples with neither (owner's
+    decision of 2026-12-23): Commander B has no page."""
+    store = tiny["store"]
+    paged, bare = (next(d for d in tiny["testset"]["decks"]
+                        if bool(store.edhrec_for(d["commander"])) is page) for page in (True, False))
+    def n_core(d):
+        return len(suggest_eval.seen(store, d["commander"], d["cards"][:40], 25)["core"])
+    assert (n_core(paged), n_core(bare)) == (12, 12)
+    monkeypatch.setenv("DECKDOCTOR_SIMILAR_DECKS", "off")
+    assert (n_core(paged), n_core(bare)) == (12, 6)
 
 
 def test_split_is_what_recommend_gives_a_page_that_asks_for_that_many(tiny):

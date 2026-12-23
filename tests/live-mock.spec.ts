@@ -1797,6 +1797,8 @@ test.describe("Suggestions: Core, Fits your deck, Lands", () => {
       test(`SG4 ${h.home}: no EDHREC page: Core says it is generic staples`, async ({ page }) => {
         await openLists(page, h.workbench, sectionsRecommendResponse({ noPage: true }));
         await expect(page.locator(`[data-testid="${h.section}-core"]`)).toContainText("No EDHREC page for this commander — generic staples in your colors.");
+        await openLists(page, h.workbench, { ...sectionsRecommendResponse({ noPage: true }), core_source: "similar_decks" });
+        await expect(page.locator(`[data-testid="${h.section}-core"]`)).toContainText("No EDHREC page for this commander — what the real decks most like yours play.");
       });
     }
 
@@ -1929,6 +1931,7 @@ test.describe("Suggestions: Core, Fits your deck, Lands", () => {
       "Cards other than lands", "would complete any combo of only two cards", "it can cut lands",
       "the 10 real decks most like yours", "rare cards count more",      // similar decks (F8)
       "fewer than 100 decks", "is a small popularity count",
+      "the 20 real decks most like yours", "which count double",         // Core without a page
     ]) await expect(how, said).toContainText(said);
     for (const gone of [/sanity check/i, /eight versions/i, /covers a job/i, /four-way/i, /break ties/i, /isn.t calculating/i, /does not count here/i])
       await expect(how).not.toContainText(gone);

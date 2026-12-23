@@ -25,7 +25,9 @@ export function suggestionSections(
       note:
         data.core_source === "color_staple"
           ? "No EDHREC page for this commander — generic staples in your colors."
-          : undefined,
+          : data.core_source === "similar_decks"
+            ? "No EDHREC page for this commander — what the real decks most like yours play."
+            : undefined,
       rows: keep(data.core),
     },
     { key: "fits", title: "Fits your deck", rows: keep(data.fits) },

@@ -203,12 +203,12 @@ commander included, and returns **three lists**. Each is ranked for its own ques
 
 | List | On screen | Ranked by |
 |---|---|---|
-| `core` | Core for this commander | EDHREC **inclusion alone**: what most decks of this commander play and yours lacks. Without an EDHREC page: the most-played cards in your colors, labelled as generic staples (`core_source: "color_staple"`), and half as many. |
+| `core` | Core for this commander | EDHREC **inclusion alone**: what most decks of this commander play and yours lacks. Without an EDHREC page: what the 20 real decks most like yours play (`core_source: "similar_decks"`; decks of the same commander count double), topped up with staples. Without such decks: the most-played cards in your colors, labelled as generic staples (`"color_staple"`), and half as many. |
 | `fits` | Fits your deck | Your deck: what the 10 real decks most like it play (0.6 of the score), then co-occurrence with your cards, EDHREC synergy, card texts, the combo bonus. **No EDHREC inclusion.** Never repeats a card shown in `core`. |
 | `lands` | Lands | Non-basic lands (by the front face), kept out of the other two, on the blended score below. Topped up with the most-played lands in your colors. |
 
-`core` gets half of the requested length (12 of the 24 on the page), or a quarter (6) for a commander
-without an EDHREC page; `fits` gets the rest. The response also still
+`core` gets half of the requested length (12 of the 24 on the page), or a quarter (6) when all
+it has is generic staples; `fits` gets the rest. The response also still
 has `suggestions`, one list on the blended score with lands mixed in. Older clients read it, and
 "Complete my deck" (§6) picks from it.
 

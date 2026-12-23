@@ -97,7 +97,9 @@ class SuggestionResponse(BaseModel):
     # Two lists, each scored for its own job (plan F7), and lands apart. Defaults keep
     # a response built without them (an older recommend) valid.
     core: list[Suggestion] = []      # what most decks of this commander play: inclusion
-    core_source: str | None = None   # "edhrec" | "color_staple" (no page: generic fallback)
+    # "edhrec"; without a page "similar_decks" (what the decks most like this one play) or,
+    # when there are none, "color_staple" (generic fallback)
+    core_source: str | None = None
     fits: list[Suggestion] = []      # what goes with this deck; never repeats core
     lands: list[Suggestion] = []     # non-basic lands, by the front face
 

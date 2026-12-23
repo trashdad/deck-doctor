@@ -22,7 +22,7 @@ from app.store import Store  # noqa: E402
 from app.suggest import recommend  # noqa: E402
 from tests.fixtures.sqlite_db import use_sqlite  # noqa: E402
 from tests.test_suggest_combo_bonus import CMD, FAST_MANA  # noqa: E402
-from tests.test_suggest_two_lists import DECK, ids, lists_store  # noqa: E402
+from tests.test_suggest_two_lists import DECK, ListsStore, ids, lists_store  # noqa: E402
 
 BLUE, RED, FIVE = 2, 8, 31
 
@@ -279,6 +279,8 @@ def test_two_commanders_and_their_colors_reach_the_index(monkeypatch):
         def neighbors(self, *args):
             seen.append(args)
             return []
+        core_neighbors = neighbors
+        played_by = shares = None                           # no deck found: never called
     store = lists_store(extra=["Second"])
     store._cards[CMD]["color_identity"] = ["U"]
     store._cards["Second"].update(type_line="Legendary Creature", color_identity=["R"])
@@ -288,6 +290,128 @@ def test_two_commanders_and_their_colors_reach_the_index(monkeypatch):
     # A deck of one commander may hold the other as a card, so with two both count as cards.
     assert [(set(given), list(zone), colors) for given, zone, colors in seen] == [
         ({CMD, "Second", *DECK}, [CMD, "Second"], BLUE | RED), (set(DECK), [CMD], BLUE)]
+
+
+# ---- Core for a commander without an EDHREC page (owner's decision, 2026-12-23) ------------
+def core_near(ix, given, commanders=("cmdA",), colors=BLUE) -> list[set[str]]:
+    return [ix.cards_of(n) for _likeness, n in ix.core_neighbors(given, commanders, colors)]
+
+
+def test_core_asks_twenty_decks_of_the_commander_and_of_its_colors(monkeypatch):
+    """Always both: Fits leaves the other commanders out once there are THRESHOLD decks."""
+    own = [("cmdA", c((0, 3), (10 + i, 30 + i))) for i in range(15)]
+    others = [("cmdB", c((0, 3), (60 + i, 80 + i))) for i in range(15)]
+    ix = index([*own, *others, ("cmdR", c((0, 3), (100, 120)))])
+    monkeypatch.setattr(similar, "THRESHOLD", 1)
+    assert similar.CORE_K == 20
+    got = core_near(ix, c((0, 3)))
+    assert len(got) == 20 and set(c((0, 3), (100, 120))) not in got
+    assert sum(set(d) in got for _cmd, d in own) == 15     # doubled, they come first
+    assert core_near(ix, []) == [] == core_near(ix, c((200, 210)))
+
+
+def test_core_counts_a_deck_of_the_same_commander_double():
+    """Two equally alike decks: the card this commander's deck plays wins two to one."""
+    ix = index([("cmdA", c((0, 5), (20, 40))), ("cmdB", c((0, 5), (40, 60)))])
+    assert similar.CORE_OWN_BOOST == 2.0
+    found = ix.core_neighbors(c((0, 5)), ("cmdA",), BLUE)
+    assert found[0][0] == pytest.approx(2 * found[1][0])
+    shares = ix.shares(found)
+    # A plain share: not divided by how popular the card is anywhere else.
+    assert shares["c020"] == (pytest.approx(2 / 3), 1)
+    assert shares["c040"] == (pytest.approx(1 / 3), 1)
+    assert shares["c000"] == (pytest.approx(1.0), 2)
+
+
+def test_a_deck_this_one_already_holds_does_not_fill_core():
+    own = c((0, 60))
+    ix = index([("cmdA", own), ("cmdA", c((13, 73)))])
+    assert core_near(ix, own) == [set(c((13, 73)))]
+
+
+CORE_CARDS = [f"Core {i:02d}" for i in range(16)]
+
+
+def no_page(decks, **kw) -> ListsStore:
+    """A commander without a page and 30 staples, beside an index of `decks`."""
+    many = [(f"Staple {i:02d}", 100 - i) for i in range(30)]
+    linked = {"Have": [(f"Linked {i:02d}", 5.0, 0.1) for i in range(30)]}
+    names = {x for _cmd, deck in decks for x in deck if x != "Unknown"} - set(DECK)
+    return with_index(ListsStore({}, staples=many, cooc=linked, extra=names, **kw), decks)
+
+
+def test_without_a_page_core_is_what_similar_decks_play():
+    """Twelve of the 24 the page asks for, most played first; Fits takes the rest."""
+    decks = [(CMD, [*DECK, *CORE_CARDS[:n], f"Pad {n}"]) for n in (16, 12, 10)]
+    res = recommend(no_page(decks), CMD, DECK, limit=24, explain=True)
+    assert res["core_source"] == "similar_decks"
+    assert ids(res["core"]) == CORE_CARDS[:12]
+    assert [e["score"] for e in res["core"]] == sorted(
+        (e["score"] for e in res["core"]), reverse=True)
+    assert res["core"][0]["score"] == 1.0
+    assert res["core"][0]["reasons"][0] == {
+        "signal": "similar_decks", "value": 1.0,
+        "detail": "all 3 decks most like yours play it"}
+    assert res["core"][11]["reasons"][0]["detail"] == "2 of the 3 decks most like yours play it"
+    assert len(res["fits"]) == 12 and not set(ids(res["core"])) & set(ids(res["fits"]))
+    assert all(e["reasons"] == [] for e in recommend(
+        no_page(decks), CMD, DECK, limit=24)["core"])
+
+
+def test_core_from_similar_decks_shows_only_what_may_be_suggested():
+    bad = ["Tower", "Offcolor", "Unknown", "Basic", "Dockside Extortionist"]
+    decks = [(CMD, [*DECK, *bad, *CORE_CARDS[:12]])] * 2
+    store = no_page(decks, types={"Tower": "Land", "Offcolor": "Instant",
+                                  "Basic": "Basic Land — Island"})
+    store._cards["Offcolor"]["color_identity"] = ["G"]
+    res = recommend(store, CMD, DECK, limit=24)
+    assert ids(res["core"]) == CORE_CARDS[:12]
+
+
+def test_a_short_core_is_filled_with_staples_that_say_so():
+    """Similar decks name three cards: nine staples follow, each scored below them."""
+    res = recommend(no_page([(CMD, [*DECK, *CORE_CARDS[:3]])]), CMD, DECK, limit=24, explain=True)
+    assert res["core_source"] == "similar_decks"
+    assert ids(res["core"]) == [*CORE_CARDS[:3], *(f"Staple {i:02d}" for i in range(9))]
+    assert [e["reasons"][0]["signal"] for e in res["core"]] == (
+        ["similar_decks"] * 3 + ["staple"] * 9)
+    scores = [e["score"] for e in res["core"]]
+    assert scores == sorted(scores, reverse=True) and scores[3] < scores[2]
+
+
+def test_no_similar_deck_leaves_the_six_staples():
+    """No index, nothing chosen yet, or no deck that shares a card: not twelve staples."""
+    decks = [(CMD, [*DECK, *CORE_CARDS])]
+    bare = no_page(decks)
+    bare.similar_decks = lambda: None
+    stranger = no_page([(CMD, c((0, 9)))])
+    for store, deck in ((bare, DECK), (stranger, DECK), (no_page(decks), [])):
+        res = recommend(store, CMD, deck, limit=24, explain=True)
+        assert res["core_source"] == "color_staple"
+        assert ids(res["core"]) == [f"Staple {i:02d}" for i in range(6)]
+
+
+def test_a_caller_that_says_how_many_core_cards_gets_as_many():
+    decks = [(CMD, [*DECK, *CORE_CARDS])]
+    for n in (0, 3, 14):
+        assert ids(recommend(no_page(decks), CMD, DECK, limit=24, core_limit=n)["core"]) == (
+            CORE_CARDS[:n])
+
+
+def test_core_keeps_the_other_reasons_of_a_card():
+    """After the count of decks: what else speaks for it, as in the other lists."""
+    decks = [(CMD, [*DECK, "Linked 00", "Core 00"])]
+    core = {e["card"]["id"]: e["reasons"] for e in recommend(
+        no_page(decks), CMD, DECK, limit=24, explain=True)["core"]}
+    assert [r["signal"] for r in core["Linked 00"]] == ["similar_decks", "cooccurrence"]
+    assert [r["signal"] for r in core["Core 00"]] == ["similar_decks"]
+
+
+def test_a_commander_with_a_page_never_asks_the_index_for_core():
+    store = similar_store()
+    ix = store.similar_decks()
+    ix.core_neighbors = None                               # calling it would fail
+    assert recommend(store, CMD, DECK, limit=24)["core_source"] == "edhrec"
 
 
 # ---- off, or no table: exactly today ------------------------------------------------------

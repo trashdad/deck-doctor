@@ -95,14 +95,14 @@ def record_deck(d: dict) -> dict:
                      freq.get(cid, 0)))
     core.sort(key=lambda t: (-t[0], -freq.get(t[1], 0), t[1]))
     core_ids = [cid for _inc, cid in core]
-    if not sig["edh"]:              # no page: recommend's core is the color staples
+    if not sig["edh"]:              # no page: recommend's core without similar decks
         core_ids = [cid for _s, cid, _a in suggest._staple_fill(
             store, ci, deck_set, se.TOP, suggest.STAPLE_SCORE,
             keep=lambda c: not suggest._front_is_land(c))]
     keep = _prune(rows, n, G["top_freq"]) if G["prune"] else rows
     return {"deck_id": d["deck_id"], "commander": cmd, "n": n, "page": bool(sig["edh"]),
             "hidden": hidden, "staple": [c in G["staples"] for c in hidden],
-            "core": core_ids[:se.core_shown(store, cmd)], "rows": keep}
+            "core": core_ids[:suggest.core_length(se.TOP, not sig["edh"])], "rows": keep}
 
 
 def _prune(rows: list, n: int, top: int) -> list:

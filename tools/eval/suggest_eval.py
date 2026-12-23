@@ -64,14 +64,19 @@ def engine_list(store, commander: str, deck: list[str], limit: int) -> list[str]
     return [s["card"]["id"] for s in recommend(store, commander, deck, limit=limit)["suggestions"]]
 
 
-def core_shown(store, commander: str) -> int:
-    """Core cards a user sees beside fits: 12 of TOP, 6 for a commander without a page."""
-    from app.suggest import core_length
-    return core_length(TOP, bool(store.edhrec_for(commander)))
+def seen(store, commander: str, deck: list[str], limit: int) -> dict:
+    """recommend() with as many core cards as a user sees in a list of TOP, however long
+    `limit` is: 12, or 6 when core has nothing but generic staples."""
+    from app.suggest import core_length, recommend
+    res = recommend(store, commander, deck, limit=limit, core_limit=core_length(TOP, False))
+    if res["core_source"] == "color_staple":
+        res = recommend(store, commander, deck, limit=limit, core_limit=core_length(TOP, True))
+    return res
 
 
 def core_list(store, commander: str, deck: list[str], limit: int) -> list[str]:
-    """`core` alone: EDHREC inclusion (a commander with no page: color staples)."""
+    """`core` alone: EDHREC inclusion (a commander with no page: what similar decks play,
+    then color staples)."""
     from app.suggest import recommend
     return [s["card"]["id"] for s in
             recommend(store, commander, deck, limit=limit, core_limit=limit)["core"]]
@@ -85,11 +90,8 @@ def fits_list(store, commander: str, deck: list[str], limit: int) -> list[str]:
 
 
 def split_list(store, commander: str, deck: list[str], limit: int) -> list[str]:
-    """What a user sees, lands apart: the first core_shown() of core, then fits, which
-    never repeats them."""
-    from app.suggest import recommend
-    res = recommend(store, commander, deck, limit=limit,
-                    core_limit=core_shown(store, commander))
+    """What a user sees, lands apart: core, then fits, which never repeats it."""
+    res = seen(store, commander, deck, limit)
     return [s["card"]["id"] for s in res["core"] + res["fits"]]
 
 

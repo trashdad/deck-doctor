@@ -79,7 +79,7 @@ export interface SuggestionResponse {
   suggestions: Suggestion[];
   /** Two lists and lands apart (plan F7); absent from an older back end. */
   core?: Suggestion[];
-  core_source?: "edhrec" | "color_staple" | null;
+  core_source?: "edhrec" | "similar_decks" | "color_staple" | null;
   fits?: Suggestion[];
   lands?: Suggestion[];
 }

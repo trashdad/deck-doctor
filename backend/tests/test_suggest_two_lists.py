@@ -188,9 +188,10 @@ def test_list_lengths():
 
 
 def test_without_a_page_core_shows_six_cards_not_twelve():
-    """Owner decision of 2026-12-23. Without an EDHREC page Core is generic staples in the
-    deck's colors: half as many leave the room to "Fits your deck". With a page: half of
-    the list, as before. The page asks for 24."""
+    """Owner decision of 2026-12-23. Without an EDHREC page, and without real decks to ask
+    (this store has none; tests/test_similar_decks.py has some), Core is generic staples in
+    the deck's colors: half as many leave the room to "Fits your deck". With a page: half
+    of the list, as before. The page asks for 24."""
     many = [(f"Card {i:02d}", 100 - i) for i in range(30)]
     linked = {"Have": [(f"Linked {i:02d}", 5.0, 0.1) for i in range(30)]}
     def store(edh):
@@ -202,8 +203,8 @@ def test_without_a_page_core_shows_six_cards_not_twelve():
         assert (page["core_source"], none["core_source"]) == ("edhrec", "color_staple")
         assert (len(page["core"]), len(none["core"])) == (with_page, without)
         assert len(none["fits"]) == min(30, limit - without)          # fits takes the rest
-        assert suggest.core_length(limit, True) == with_page
-        assert suggest.core_length(limit, False) == without
+        assert suggest.core_length(limit, generic=False) == with_page
+        assert suggest.core_length(limit, generic=True) == without
     # A caller that says how many gets as many, page or not.
     assert len(recommend(store({}), CMD, DECK, limit=24, core_limit=12)["core"]) == 12
 

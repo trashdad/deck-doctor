@@ -9,7 +9,7 @@ Lackey a lot. Likeness is the cosine of the two decks under those weights.
 The decks come from the table similar_deck_index (scoring/build_similar_decks.py has its
 layout), which is OPTIONAL: without it, without numpy, or with DECKDOCTOR_SIMILAR_DECKS=off
 the back end does what it did before this existed. suggest.recommend() mixes the result
-into `fits`, and into nothing else.
+into `fits`, and fills `core` from it for a commander without an EDHREC page.
 
 The numbers below were chosen by tools/eval/similar_decks.py on the fit half of the test
 decks; its docstring has the grid and the result on the other half. One rule is not the
@@ -19,6 +19,12 @@ Here the deck may have ten cards, and then that rule would drop every deck that 
 of them, the very decks to look at. So the share is taken of the corpus deck: one is
 dropped when this deck already holds 80% of it, which is mostly the person's own published
 list and has little left to suggest.
+
+Core asks differently (CORE_*), because it answers another question: what do decks like
+this one play, popular cards included? 20 decks, always of the commander and of its colors,
+the commander's own counting double, and a plain share that no popularity divides. Measured
+on 217 decks of commanders without a page: 12 such cards beat the 6 staples shown before
+(0.310 of the hidden cards found, against 0.284).
 """
 
 from __future__ import annotations
@@ -41,6 +47,8 @@ Q = 0.25                # a pick's share is divided by its overall play rate to 
 WEIGHT = 0.6            # the picks' part of a `fits` score; the rest is what it was
 NEAR_COPY = 0.80
 RATE_FLOOR = 0.001      # Q: a card hardly anybody plays is not divided by zero
+CORE_K = 20             # the same for `core` without an EDHREC page
+CORE_OWN_BOOST = 2.0    # there, a deck of the same commander counts this many times
 
 COLOR_BIT = {"W": 1, "U": 2, "B": 4, "R": 8, "G": 16}
 _DTYPES = {"flat": "<u2", "off": "<u4", "cmd": "<u2", "ci": "u1",
@@ -104,6 +112,16 @@ class SimilarDecks:
         """[(likeness, deck)], most alike first, at most K: of the decks led by one of
         `commanders`, and, when fewer than THRESHOLD of those share a card with `given`, of
         every deck whose commander has exactly `colors` (bits of COLOR_BIT)."""
+        return self._nearest(given, commanders, colors, K, THRESHOLD, 1.0)
+
+    def core_neighbors(self, given, commanders, colors: int) -> list[tuple[float, int]]:
+        """The same for `core`: at most CORE_K, of the commanders' decks and the colors'
+        alike, the likeness of the commanders' own times CORE_OWN_BOOST."""
+        return self._nearest(given, commanders, colors, CORE_K, None, CORE_OWN_BOOST)
+
+    def _nearest(self, given, commanders, colors: int, k: int, threshold: int | None,
+                 own_boost: float) -> list[tuple[float, int]]:
+        """At most `k` decks. threshold None: the colors' decks always join."""
         has = np.zeros(len(self.cards), dtype=np.int32)
         has[[self._at[c] for c in given if c in self._at]] = 1
         weight = np.where(has, self.idf2, 0.0).astype(np.float64)
@@ -113,7 +131,8 @@ class SimilarDecks:
         own = [self._of_commander[c] for c in dict.fromkeys(commanders)
                if c in self._of_commander]
         found = [self._alike(a, b, has, weight) for a, b in own]
-        if sum(len(decks) for decks, _dot in found) < THRESHOLD:
+        found = [(decks, dot * own_boost) for decks, dot in found]
+        if threshold is None or sum(len(decks) for decks, _dot in found) < threshold:
             a, b = (int(np.searchsorted(self.ci, colors, side)) for side in ("left", "right"))
             decks, dot = self._alike(a, b, has, weight)
             others = np.ones(len(decks), dtype=bool)
@@ -122,10 +141,10 @@ class SimilarDecks:
             found.append((decks[others], dot[others]))
         decks = np.concatenate([d for d, _dot in found])
         likeness = np.concatenate([dot for _d, dot in found]) / (mine * self.norm[decks])
-        if len(decks) > K:                              # sort only what can be among the K
-            keep = likeness >= np.partition(likeness, -K)[-K]
+        if len(decks) > k:                              # sort only what can be among the k
+            keep = likeness >= np.partition(likeness, -k)[-k]
             decks, likeness = decks[keep], likeness[keep]
-        order = np.lexsort((decks, -likeness))[:K]      # a tie goes to the lower number
+        order = np.lexsort((decks, -likeness))[:k]      # a tie goes to the lower number
         return [(float(likeness[i]), int(decks[i])) for i in order]
 
     def _alike(self, a: int, b: int, has, weight):
@@ -145,9 +164,18 @@ class SimilarDecks:
         return shared >= NEAR_COPY * self.size[a:b]
 
     def played_by(self, neighbors) -> dict[str, tuple[float, int]]:
-        """{card id: (score, how many of the neighbors play it)}: the share of the neighbors
-        that play it, each counted by its likeness, over its overall play rate to the power
-        Q, so that a card everybody plays does not win by that alone."""
+        """{card id: (score, how many of the neighbors play it)}: its share (`shares`) over
+        its overall play rate to the power Q, so that a card everybody plays does not win
+        by that alone."""
+        return {self.cards[i]: (share * float(self._discount[i]), n)
+                for i, (share, n) in self._shares(neighbors).items()}
+
+    def shares(self, neighbors) -> dict[str, tuple[float, int]]:
+        """{card id: (share, how many of the neighbors play it)}: the share of the neighbors
+        that play it, each counted by its likeness."""
+        return {self.cards[i]: pick for i, pick in self._shares(neighbors).items()}
+
+    def _shares(self, neighbors) -> dict[int, tuple[float, int]]:
         total = sum(likeness for likeness, _deck in neighbors)
         score: dict[int, float] = {}
         count: dict[int, int] = {}
@@ -155,5 +183,4 @@ class SimilarDecks:
             for i in self.flat[self.off[deck]:self.off[deck + 1]].tolist():
                 score[i] = score.get(i, 0.0) + likeness
                 count[i] = count.get(i, 0) + 1
-        return {self.cards[i]: (s / total * float(self._discount[i]), count[i])
-                for i, s in score.items()}
+        return {i: (s / total, count[i]) for i, s in score.items()}
