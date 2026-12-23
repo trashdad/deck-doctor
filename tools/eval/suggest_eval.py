@@ -15,6 +15,9 @@ What it does (design: docs/plans/2026-12-22-suggest-fixes.md, section 2):
     size and by EDHREC page state;
   * repeats with a harder partial deck (commander, lands, and the 30 most-played of its
     cards known), because random hiding flatters every method;
+  * repeats with nothing known but the commander: how many cards of the real deck, lands
+    apart, are among the first 25 shown (the measure for an empty deck, fixed on 2026-12-23
+    before any result was looked at);
   * reports what the lists are made of: lands, staples, slots that would raise the deck's
     bracket floor, slots that complete a two-card combo.
 
@@ -182,13 +185,18 @@ def eval_deck(d: dict) -> dict:
     assert not (hidden_set & set(given)) and cmd not in hidden_set
     G["full"] = frozenset(cards.index[c] for c in ids)     # similar_decks: near-copies only
     rec = {"deck_id": d["deck_id"], "commander": cmd, "hidden": hidden,
-           "ranks": {}, "props": {}, "top": {}, "partial": {}}
+           "ranks": {}, "props": {}, "top": {}, "partial": {}, "empty": {}}
     for name in G["methods"]:
         lst = ranked(name, cmd, given, DEEP)
         pos = {c: n + 1 for n, c in enumerate(lst)}
         rec["ranks"][name] = [pos.get(c, 0) for c in hidden]
         rec["top"][name] = lst[:TOP]
         rec["props"][name] = _list_props(cmd, given, lst[:TOP])
+        first = ranked(name, cmd, [], TOP)[:TOP]              # nothing chosen yet
+        right = set(first) & set(nonland)
+        staple = len(right & G["staples"])
+        rec["empty"][name] = {"shown": len(first), "staple": staple,
+                              "nonstaple": len(right) - staple}
 
     # Partial deck: the commander, every land, and the KNOWN most-played non-land cards.
     if G["partial"] and len(nonland) >= KNOWN + HOLDOUT:
@@ -240,6 +248,31 @@ def subsets_of(card: str) -> list[str]:
     if G["new"] and card in G["new"]:
         out.append("new")
     return out
+
+
+def _groups(cmd: str, testset: dict) -> list[str]:
+    """The groups of the empty-deck table a commander is in."""
+    if cmd in testset["fresh_page"]:
+        return ["overall", "page fresh"]
+    if cmd in testset["any_page"]:
+        return ["overall", "page old"]
+    own = testset["commander_train_decks"].get(cmd, 0) > 0
+    return ["overall", "page none", f"page none, {'own' if own else 'no'} decks"]
+
+
+def _empty(records: list[dict], name: str, testset: dict) -> dict:
+    """{group: means per deck}: cards shown, cards of the real deck among them (all, staples,
+    non-staples) and `right`, the share of the shown cards the real deck plays."""
+    sums: dict = defaultdict(lambda: [0, 0, 0, 0])
+    for r in records:
+        e = r["empty"][name]
+        for g in _groups(r["commander"], testset):
+            for i, v in enumerate((1, e["shown"], e["staple"], e["nonstaple"])):
+                sums[g][i] += v
+    return {g: {"decks": n, "shown": round(shown / n, 2), "all": round((st + non) / n, 4),
+                "staple": round(st / n, 4), "nonstaple": round(non / n, 4),
+                "right": round((st + non) / max(1, shown), 4)}
+            for g, (n, shown, st, non) in sorted(sums.items())}
 
 
 def aggregate(records: list[dict], testset: dict) -> dict:
@@ -300,13 +333,15 @@ def aggregate(records: list[dict], testset: dict) -> dict:
                       "distinct_ratio_commanders_10plus": round(distinct, 4) if distinct else None},
             "partial_precision25": round(part[0] / part[1], 4) if part[1] else None,
             "partial_decks": part[1] // TOP,
+            "empty": _empty(records, name, testset),
         }
     return out
 
 
 def per_deck_compact(records: list[dict]) -> dict:
     return {r["deck_id"]: {"c": r["commander"], "h": r["hidden"],
-                           "r": {m: r["ranks"][m] for m in r["ranks"]}} for r in records}
+                           "r": {m: r["ranks"][m] for m in r["ranks"]},
+                           "e": r["empty"]} for r in records}
 
 
 # --------------------------------------------------------------------------- report
@@ -365,6 +400,19 @@ def render(result: dict) -> str:
                      f"{ls['raise_bracket_floor']:.4f} | {ls['complete_two_card_combo']:.4f} | "
                      f"{'n/a' if d is None else f'{d:.3f}'} | "
                      f"{'n/a' if p is None else f'{p:.3f}'} |")
+    groups = [g for g in ("page fresh", "page old", "page none", "page none, own decks",
+                          "page none, no decks") if g in summ["methods"][methods[0]]["empty"]]
+    lines += ["", f"Empty deck, only the commander known: cards of the real deck, lands apart, "
+              f"among the first {TOP} shown, per deck (all / non-staples; in brackets how many "
+              "cards are shown, and the share of them the real deck plays):", "",
+              "| Method | " + " | ".join(groups) + " |", "| --- |" + " --- |" * len(groups)]
+    for m in methods:
+        e = summ["methods"][m]["empty"]
+        lines.append(f"| {m} | " + " | ".join(
+            f"{e[g]['all']:.2f} / {e[g]['nonstaple']:.2f} ({e[g]['shown']:.1f}, "
+            f"{e[g]['right']:.2f})" for g in groups) + " |")
+    lines.append("| decks | " + " | ".join(
+        f"{summ['methods'][methods[0]]['empty'][g]['decks']:,}" for g in groups) + " |")
     lines += ["", "Staple: a non-land card in at least 10% of the train decks that could play it. "
               "New: absent from the supplied scores build. Distinct lists: distinct cards "
               "suggested across a commander's test decks over 25 times those decks "
@@ -372,9 +420,23 @@ def render(result: dict) -> str:
     return "\n".join(lines)
 
 
-def compare(new: dict, old: dict) -> str:
+def _paired(cells: dict, rng: random.Random) -> tuple[float, float, float, float]:
+    """(before, after, low, high): `cells` is commander -> [sum before, sum after, how many];
+    the 95% interval of the difference comes from resampling whole commanders."""
+    n = sum(c[2] for c in cells.values())
+    keys, diffs = list(cells), []
+    for _ in range(BOOT):
+        pick = rng.choices(keys, k=len(keys))
+        den = sum(cells[k][2] for k in pick)
+        diffs.append(sum(cells[k][1] - cells[k][0] for k in pick) / den if den else 0.0)
+    diffs.sort()
+    return (sum(c[0] for c in cells.values()) / n, sum(c[1] for c in cells.values()) / n,
+            diffs[int(0.025 * BOOT)], diffs[int(0.975 * BOOT) - 1])
+
+
+def compare(new: dict, old: dict, testset: dict | None = None) -> str:
     """Paired difference in recall at 25 for every method both runs have, with a 95%
-    interval from resampling whole commanders."""
+    interval from resampling whole commanders; with `testset`, also of the empty deck."""
     if new["meta"]["testset"] != old["meta"]["testset"]:
         raise SystemExit("the two runs scored different test decks; "
                          f"not comparable ({new['meta']['testset']} vs {old['meta']['testset']})")
@@ -399,20 +461,38 @@ def compare(new: dict, old: dict) -> str:
             cells = per_cmd.get(s)
             if not cells:
                 continue
-            n = sum(c[2] for c in cells.values())
-            a = sum(c[0] for c in cells.values()) / n
-            b = sum(c[1] for c in cells.values()) / n
-            keys = list(cells)
-            diffs = []
-            for _ in range(BOOT):
-                pick = rng.choices(keys, k=len(keys))
-                den = sum(cells[k][2] for k in pick)
-                diffs.append(sum(cells[k][1] - cells[k][0] for k in pick) / den if den else 0.0)
-            diffs.sort()
+            a, b, low, high = _paired(cells, rng)
             lines.append(f"| {m} | {s} | {a:.4f} | {b:.4f} | {b - a:+.4f} "
-                         f"[{diffs[int(0.025 * BOOT)]:+.4f}, {diffs[int(0.975 * BOOT) - 1]:+.4f}] |")
+                         f"[{low:+.4f}, {high:+.4f}] |")
+    if testset is not None and all("e" in rec for rec in old["per_deck"].values()):
+        lines += ["", "Empty deck: cards of the real deck among the first "
+                  f"{TOP} shown, per deck", "",
+                  "| Method | Commanders | Subset | Before | After | Change [95%] |",
+                  "| --- | --- | --- | --- | --- | --- |"]
+        lines += _compare_empty(new, old, testset, rng)
     lines.append("")
     return "\n".join(lines)
+
+
+def _compare_empty(new: dict, old: dict, testset: dict, rng: random.Random) -> list[str]:
+    lines = []
+    for m in new["summary"]["methods"]:
+        if m not in old["summary"]["methods"]:
+            continue
+        cells: dict = defaultdict(lambda: defaultdict(lambda: [0, 0, 0]))
+        for deck_id, rec in new["per_deck"].items():
+            pair = [r["e"][m] for r in (old["per_deck"][deck_id], rec)]
+            for g in _groups(rec["c"], testset):
+                for s in ("all", "nonstaple", "staple"):
+                    cell = cells[(g, s)][rec["c"]]
+                    for i, e in enumerate(pair):
+                        cell[i] += e["staple"] + e["nonstaple"] if s == "all" else e[s]
+                    cell[2] += 1
+        for (g, s), per_cmd in sorted(cells.items()):
+            a, b, low, high = _paired(per_cmd, rng)
+            lines.append(f"| {m} | {g} | {s} | {a:.2f} | {b:.2f} | {b - a:+.2f} "
+                         f"[{low:+.2f}, {high:+.2f}] |")
+    return lines
 
 
 # --------------------------------------------------------------------------- run
@@ -488,6 +568,7 @@ def run(args) -> dict:
     else:
         records = [eval_deck(d) for d in decks]
     summary = aggregate(records, testset)
+    G["testset"] = testset
     return {
         "meta": {"label": args.label, "git": git, "split": args.split,
                  "testset": f"{testset['id']}:{args.fold or 'all'}:{len(decks)}",
@@ -539,7 +620,7 @@ def main(argv=None) -> int:
     text = render(result)
     if args.compare:
         text += "\n" + compare(result, json.loads(
-            (RESULTS / f"{args.compare}.json").read_text(encoding="utf-8")))
+            (RESULTS / f"{args.compare}.json").read_text(encoding="utf-8")), G["testset"])
     print(text)
     if not args.no_save:
         RESULTS.mkdir(parents=True, exist_ok=True)

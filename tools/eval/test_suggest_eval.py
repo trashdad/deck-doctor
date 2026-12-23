@@ -346,3 +346,50 @@ def test_a_run_names_the_commit_it_started_on(monkeypatch):
     with pytest.raises(RuntimeError, match="far enough"):
         suggest_eval.main(["--no-save", "--decks", __file__, "--edhrec", __file__])
     assert order == ["commit", "work"]
+
+
+# ---- the empty deck: nothing chosen but the commander (owner's decision, 2026-12-23) --------
+def test_the_empty_deck_is_scored_against_the_whole_real_deck(tiny, monkeypatch):
+    """Every card of the real deck but its lands counts, and the method is told none."""
+    d = tiny["testset"]["decks"][0]
+    nonland = [c for c in d["cards"] if "Land" not in tiny["store"].get(c)["type_line"]]
+    told = []
+
+    def fake(_store, commander, deck, limit):
+        told.append(list(deck))
+        others = [c for c in tiny["store"]._cards if c not in {*d["cards"], commander}]
+        return [c for c in [*nonland[:7], *others[:20]] if c not in deck][:limit]
+    monkeypatch.setitem(suggest_eval.METHODS, "engine", fake)
+    suggest_eval.G["staples"] = set(nonland[:2])
+    rec = suggest_eval.eval_deck(d)
+    assert told.count([]) == 1
+    assert rec["empty"]["engine"] == {"shown": 25, "staple": 2, "nonstaple": 5}
+
+
+def test_the_empty_deck_in_the_report_and_the_comparison(tiny):
+    """Cards of the real deck among the first 25, per deck, and the share of what is shown
+    that is right, so that a longer list alone does not look better."""
+    testset = tiny["testset"]
+    records = [suggest_eval.eval_deck(d) for d in testset["decks"]]
+    for r in records:
+        r["empty"]["engine"] = {"shown": 10, "staple": 1, "nonstaple": 3}
+    summary = suggest_eval.aggregate(records, testset)
+    cell = summary["methods"]["engine"]["empty"]["overall"]
+    assert cell == {"decks": 12, "shown": 10.0, "all": 4.0, "staple": 1.0, "nonstaple": 3.0,
+                    "right": 0.4}
+    assert summary["methods"]["engine"]["empty"]["page none"]["decks"] == 6
+    # Commander B has train decks of its own; a commander without any is another group.
+    assert summary["methods"]["engine"]["empty"]["page none, own decks"]["decks"] == 6
+    assert "page none, no decks" not in summary["methods"]["engine"]["empty"]
+    meta = {"label": "t", "git": "x", "split": SPLIT, "testset": "k", "test_decks": 12,
+            "train_decks_mined": 120, "pairs": 1, "seconds": 1.0}
+    old = {"meta": meta, "summary": summary, "per_deck": suggest_eval.per_deck_compact(records)}
+    assert "Empty deck" in suggest_eval.render(old)
+    new = json.loads(json.dumps(old))
+    for r in new["per_deck"].values():
+        r["e"]["engine"] = {"shown": 25, "staple": 1, "nonstaple": 5}
+    text = suggest_eval.compare(new, old, testset)
+    assert "| engine | page none | nonstaple | 3.00 | 5.00 | +2.00 [+2.00, +2.00] |" in text
+    assert "| engine | page fresh | staple | 1.00 | 1.00 | +0.00 [+0.00, +0.00] |" in text
+    del old["per_deck"][next(iter(old["per_deck"]))]["e"]          # saved before the measure
+    assert "page none | nonstaple" not in suggest_eval.compare(new, old, testset)
