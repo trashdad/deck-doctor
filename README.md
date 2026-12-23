@@ -116,7 +116,7 @@ The key databases (all gitignored, rebuilt from the pipelines; sizes on the dev 
 |---|---|---|
 | `data/cards.json` | ~32,000 Magic cards (Scryfall fields) — *committed* | bundled |
 | `data/decks.sqlite` | 5,288 real human decklists (which cards appear together) | `scrape_decklists` |
-| `data/edhrec.sqlite` | EDHREC's per-commander card stats (355 commanders, 94,673 rows) — **historical; no longer collected** (see the compliance note at the top) | `scrape_decklists` (disabled) |
+| `data/edhrec.sqlite` | EDHREC's per-commander card stats (354 commanders and one pair, Frodo with Sam; 94,673 rows) — **historical; no longer collected** (see the compliance note at the top) | `scrape_decklists` (disabled) |
 | `data/spellbook.sqlite` | 88,144 curated two-to-six-card combos | `import_spellbook` |
 | `data/scores.sqlite` | the **query store**: per-card power, card↔card relationships, co-occurrence, engines | `scoring/build_*.py` |
 
@@ -511,8 +511,8 @@ the server**:
 ```
 
 \* EDHREC, Archidekt and Moxfield are disabled for compliance (see the note at the top). A site is
-walked only when its permission is on file in `tools/scrape_decklists/permissions.json`; today that is
-TappedOut.
+walked only when its permission is on file in `tools/scrape_decklists/permissions.json` and the
+nightly job names it; today `deploy/refresh_corpus.sh` names TappedOut alone.
 
 This was demonstrated live during build: the combo database was hot-reloaded from 10,646 → 87,980
 combos via a single `POST /admin/reload`, with the server never stopping. On the VPS the cycle is the

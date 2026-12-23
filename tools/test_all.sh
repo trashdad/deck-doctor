@@ -48,7 +48,7 @@ run() {  # run <name> <dir> <command...>
 # The scraper tests wait out real pauses between requests, so they run as two halves.
 mapfile -t SCRAPE < <(find tools/scrape_decklists/tests -name 'test_*.py' -o -name '*_test.py' | sort)
 [ ${#SCRAPE[@]} -ge 2 ] || { echo "fewer than 2 scraper test files found" >&2; exit 2; }
-HALF=$(( ${#SCRAPE[@]} / 2 + 1 ))
+HALF=$(( (${#SCRAPE[@]} + 1) / 2 ))        # never all of them: pytest without a path runs everything
 PYT=(-m pytest -q -p no:cacheprovider)
 { run backend        backend  "$PY" "${PYT[@]}"
   run scoring        scoring  "$PY" "${PYT[@]}"; } &

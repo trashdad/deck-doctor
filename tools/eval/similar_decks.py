@@ -12,9 +12,10 @@ What goes in, exactly. `knn`: the train decks most like the test deck's shown ca
 cosine over non-land cards weighted with idf = ln(train decks / decks playing the card);
 a candidate scores the likeness-weighted share of those neighbors that play it, over its
 overall play rate to the power Q. Neighbors have the same commander; when fewer than
-THRESHOLD do, decks of the same color identity join. `fits+knn`: (1 - w) * the `fits` score
-+ w * that share, each divided by the best in its list, with w = W * m / (m + SHRINK), m =
-how many neighbors have the same commander. EDHREC inclusion is not read. But a share among
+THRESHOLD do (counting those that share a card and are no near-copy), decks of the same
+color identity join. `fits+knn`: (1 - w) * the `fits` score + w * that share, each divided by
+the best in its list, with w = W * m / (m + SHRINK), m = how many neighbors have the same
+commander; SHRINK 0 means w = W always, also when m is 0. EDHREC inclusion is not read. But a share among
 decks of one commander IS a play rate for that commander, on fewer and closer decks: the
 fusion brings back some of what `fits` leaves out on purpose.
 
@@ -32,7 +33,7 @@ number and keeps the others as below:
     W          0.4 .388   0.5 .389   0.6 .391   0.7 .389   0.8 .387
     SHRINK     0 .391   10 .377
 
-The best of all 1,152 settings is .3917 (K 7, THRESHOLD 200); the ones used here are .3913,
+The best of all 960 settings of the fusion is .3917 (K 7, THRESHOLD 200); the ones used here are .3913,
 the middle of a flat top, and need the same-color decks for fewer commanders.
 
 Result of 2026-12-22 on --fold report (1,704 decks), non-staples in the top 25, fusion minus
@@ -40,6 +41,11 @@ Result of 2026-12-22 on --fold report (1,704 decks), non-staples in the top 25, 
 .032] at 60%, -0.015 [-.028, -.002] at 50%. It passes the rule fixed before the run (at least
 +0.02 at 80%, +0.01 at 60%, not negative for commanders with 50 to 499 decks: +0.010). The
 50% row says where the gain is: in decks that share half to four fifths of the list.
+
+One small advantage over `fits`: the eval counts the 82 cards with a spell in front and a land
+behind (Malakir Rebirth) as lands, so they are never hidden. `fits` still suggests them, 0.6%
+of its slots; `knn` and the fusion do not. Without them `fits` finds 0.001 more (0.3489 to
+0.3499 of the non-staples). A product has to decide whether they belong in its index.
 """
 
 from __future__ import annotations
