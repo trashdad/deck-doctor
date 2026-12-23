@@ -23,7 +23,7 @@ from .diagnosis import diagnose
 from .decks import get_userdecks
 from .doctor import TEMPLATE as DOCTOR_TEMPLATE, complete_deck, suggest_cuts
 from .cut_to_100 import cut_to_100, validate_template as validate_cut_template
-from .manabase import fill_lands
+from .manabase import fill_lands, land_room
 from .graph import deck_graph
 from .importer import parse_decklist, parse_decklist_rich
 from .models import (Card, CompleteResponse, CutsResponse, DeckAnalysis, DeckCombos,
@@ -738,7 +738,8 @@ def deck_complete(req: DeckRequest, explain: bool = False) -> dict:
 
 @app.post("/deck/lands", response_model=CompleteResponse)
 def deck_lands(req: DeckRequest, max_price: float = Query(0.0, ge=0)) -> dict:
-    """Fill the deck's manabase to the template's land quota.
+    """Fill the deck's manabase to the template's land quota, never past 100 cards:
+    `nonlands_over` says how many other cards leave too little room for it.
 
     Only adds lands (nonbasic fixers + basics); never removes existing lands.
     Returns the same CompleteResponse shape as /deck/complete.
@@ -762,7 +763,8 @@ def deck_lands(req: DeckRequest, max_price: float = Query(0.0, ge=0)) -> dict:
         added.append({"card": card, "zone": a["zone"], "quantity": a["quantity"],
                       "reason": a["reason"]})
     final_size = len(zone) + len(deck_ids) + sum(a["quantity"] for a in result)
-    return {"added": added, "final_size": final_size}
+    return {"added": added, "final_size": final_size,
+            "nonlands_over": land_room(store, zone, deck_ids, template)[2]}
 
 
 @app.post("/deck/cuts", response_model=CutsResponse)

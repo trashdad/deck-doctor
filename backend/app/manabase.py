@@ -85,6 +85,22 @@ def _pip_basics(store: Store, ci: set[str], present: set[str],
             _emit_basic(store, added, BASIC_FOR_COLOR[c], n)
 
 
+def land_room(store: Store, command: list[str], deck_ids: list[str],
+              template: dict) -> tuple[int, int, int]:
+    """(lands the deck has, lands it should end with, other cards too many).
+
+    It should end with the template's lands, or with as many as fit beside its other cards
+    in DECK_SIZE; the third number is how many of those cards are in the way. Every copy
+    counts, and a card the Store does not know takes a slot, as in doctor.complete_deck."""
+    in_deck = [cid for cid in deck_ids if cid not in command]
+    lands = sum(1 for cid in in_deck
+                if (card := store.get(cid)) is not None and category_of(card) == "land")
+    others = len(in_deck) - lands
+    slots = DECK_SIZE - len(command)
+    quota = min(template.get("land", DEFAULT_LAND_TARGET), slots)
+    return lands, min(quota, max(slots - others, 0)), max(others - (slots - quota), 0)
+
+
 def fill_lands(
     store: Store,
     commander_id: str,
@@ -93,10 +109,10 @@ def fill_lands(
     max_price: float = 0.0,
     partner_ids: list[str] | None = None,
 ) -> list[dict]:
-    """Fill the deck's manabase to the template's land quota.
+    """Fill the deck's manabase to the template's land quota, never past DECK_SIZE cards.
 
     Returns a list of add-dicts: {"card_id", "zone", "quantity", "reason"}.
-    Returns [] if the deck already meets or exceeds the land quota.
+    Returns [] if the deck already has the lands it should end with (land_room).
 
     Args:
         store:        The loaded Store instance.
@@ -110,15 +126,8 @@ def fill_lands(
                       join the identity and its pips count; it is not a land slot.
     """
     command = command_zone(store, commander_id, partner_ids)
-    target_land = min(template.get("land", DEFAULT_LAND_TARGET), DECK_SIZE - len(command))
-
-    # Count current lands (exclude commander)
-    current_land_count = sum(
-        1 for cid in deck_ids
-        if cid not in command and store.get(cid) is not None
-        and category_of(store.get(cid)) == "land"  # type: ignore[arg-type]
-    )
-    deficit = max(target_land - current_land_count, 0)
+    current_lands, target_land, _over = land_room(store, command, deck_ids, template)
+    deficit = target_land - current_lands
     if deficit <= 0:
         return []
 

@@ -221,7 +221,7 @@ export interface CompletionAdd {
 export interface CompleteResponse {
   added: CompletionAdd[];
   final_size: number;
-  /** /deck/complete only: lands beyond the template's, and other cards beyond those that fit
+  /** Lands beyond the template's (/deck/complete only), and other cards beyond those that fit
    * beside them, that the deck already had. Absent from an older back end. */
   lands_over?: number | null;
   nonlands_over?: number | null;

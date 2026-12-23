@@ -1926,6 +1926,30 @@ test.describe("Land tools add to the deck's basics (review Q10, mocked backend)"
   }
 
   for (const c of [
+    { added: 29, over: { nonlands_over: 8, final_size: 100 }, line: "Your deck already had 8 more other cards than fit beside its lands. So 8 fewer lands were added." },
+    { added: 0, over: { nonlands_over: 8, final_size: 106 }, line: "Your deck already had 8 more other cards than fit beside its lands. It has 106 cards: cut 6." },
+    { added: 0, over: { nonlands_over: 0, final_size: 100 }, line: null },
+  ])
+    test(`Fill in my lands says why it adds ${c.added} and stops at ${c.over.final_size}: ${c.line ? "too many other cards" : "at target"}`, async ({ page, isMobile }) => {
+      test.skip(Boolean(isMobile), "the classic Doctor panel");
+      const added = c.added ? [{ card: FX.basic, zone: "Lands", quantity: c.added, reason: "basic land (pip ratio)" }] : [];
+      await gotoDeck(page, {
+        before: (p) =>
+          p.route(`**${API_PREFIX}/deck/lands**`, (route) =>
+            route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ added, ...c.over }) })),
+      });
+      await page.getByTitle("Deck Doctor").click();
+      await page.getByRole("button", { name: "Lands", exact: true }).click();
+      await page.getByTestId("doctor-fill-lands").click();
+      const panel = page.getByTestId("doctor-panel");
+      await expect(panel).toContainText(`Added ${c.added} lands`);
+      if (c.line) await expect(panel.getByTestId("doctor-over")).toHaveText(c.line);
+      else await expect(panel.getByTestId("doctor-over")).toHaveCount(0);
+      // "Already at target" is only true when it is.
+      await expect(panel.getByText("Lands already at target")).toHaveCount(c.line ? 0 : 1);
+    });
+
+  for (const c of [
     { over: { lands_over: 3, nonlands_over: 0, final_size: 100 }, line: "Your deck already had 3 more lands than the template's. So 3 fewer other cards were added." },
     { over: { lands_over: 0, nonlands_over: 1, final_size: 100 }, line: "Your deck already had 1 more other card than fit beside its lands. So 1 fewer land was added." },
     { over: { lands_over: 8, nonlands_over: 8, final_size: 116 }, line: "Your deck already had 8 more lands than the template's and 8 more other cards than fit beside its lands. It has 116 cards: cut 16." },

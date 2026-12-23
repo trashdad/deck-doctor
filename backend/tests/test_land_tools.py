@@ -213,6 +213,33 @@ def test_complete_never_adds_past_100_and_says_what_is_over(
     assert (res["lands_over"], res["nonlands_over"]) == (lands_over, nonlands_over)
 
 
+@pytest.mark.parametrize("nonland, mountains, template, added, over", [
+    (70, 0, {"land": 37}, 29, 8),        # 71 cards: 29 lands and not 37 (was 108)
+    (80, 10, {"land": 37}, 9, 18),       # 91 cards: 9 lands and not 27 (was 118)
+    (70, 35, {"land": 37}, 0, 8),        # 106 cards: nothing to add (was 108)
+    (1, 0, {"land": 100}, 98, 1),        # a quota past the slots (was 101)
+    (62, 30, {"land": 37}, 7, 0),        # room for all of them
+])
+def test_fill_lands_never_adds_past_100_and_says_why(nonland, mountains, template, added, over):
+    """Neon's second review: other cards beyond those that fit beside the template's lands
+    were ignored, though Complete my deck counts them. Both tools now stop at 100."""
+    body = _body("Krenko, Mob Boss", _nonlands({"R"}, nonland, {_id("Krenko, Mob Boss")}),
+                 "Mountain", max(mountains, 1))
+    if not mountains:
+        body["cards"].pop()
+    res = client.post("/deck/lands", json={**body, "template": template}).json()
+    start = 1 + nonland + mountains
+    assert _added_lands(res) == added and res["final_size"] == start + added
+    assert res["nonlands_over"] == over and not res["lands_over"]
+
+
+def test_fill_lands_leaves_room_for_cards_the_store_does_not_know():
+    body = _body("Krenko, Mob Boss", _nonlands({"R"}, 62, {_id("Krenko, Mob Boss")}), "Mountain", 30)
+    body["cards"] += [{"id": f"no-such-card-{i}"} for i in range(5)]
+    res = client.post("/deck/lands", json=body).json()
+    assert res["final_size"] == 100 and _added_lands(res) == 2 and res["nonlands_over"] == 5
+
+
 def test_complete_with_partners_and_too_many_lands_ends_at_100():
     pair = [_id("Thrasios, Triton Hero"), _id("Vial Smasher the Fierce")]
     nonlands = _nonlands({"G", "U"}, 10, set(pair))

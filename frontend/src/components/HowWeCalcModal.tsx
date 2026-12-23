@@ -167,7 +167,7 @@ export function HowWeCalcModal({
                 },
                 {
                   name: "Fill in my lands",
-                  text: "Adds the most-played lands that suit your colors, skips those priced above your cap, leaves room for basics, and splits the basics the same way.",
+                  text: "Adds the most-played lands that suit your colors, skips those priced above your cap, leaves room for basics, and splits the basics the same way. Neither this nor Complete my deck adds cards past 100.",
                 },
               ]}
             />

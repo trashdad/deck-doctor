@@ -76,6 +76,7 @@ export function DeckDoctorPanel({
   const [landPriceCap, setLandPriceCap] = useState<number>(20);
   const [landsAdded, setLandsAdded] = useState<CompletionAdd[] | null>(null);
   const [landsFinalSize, setLandsFinalSize] = useState(0);
+  const [landsOver, setLandsOver] = useState<string | null>(null);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -145,6 +146,7 @@ export function DeckDoctorPanel({
       }
       setLandsAdded(res.added);
       setLandsFinalSize(res.final_size);
+      setLandsOver(overLine(res));
     });
   }
 
@@ -325,7 +327,12 @@ export function DeckDoctorPanel({
                       Undo
                     </button>
                   </div>
-                  {landsAdded.length === 0 && (
+                  {landsOver && (
+                    <p data-testid="doctor-over" className="mb-2 text-[11px] text-amber-200">
+                      {landsOver}
+                    </p>
+                  )}
+                  {landsAdded.length === 0 && !landsOver && (
                     <p className="py-4 text-center text-xs text-zinc-500">
                       Lands already at target — nothing to add.
                     </p>
