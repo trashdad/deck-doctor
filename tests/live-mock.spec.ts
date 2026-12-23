@@ -1665,6 +1665,31 @@ test.describe("Partners and colors follow the API (backend app/commanders.py)", 
     await expect(leaders).toHaveCount(1);
   });
 
+  test("PR10 another commander while picking a partner ends the pick, and its search with it", async ({ page }) => {
+    await gotoDeck(page, { state: deckLedBy([thrasios], [atreus]), before: lists });
+    const find = page.locator('[data-testid="find-panel"]');
+    await page.locator('[data-testid="add-partner"]').click();
+    await expect(find).toContainText("Pick a valid partner for");
+    await find.getByPlaceholder("Search commanders").fill("dargo");
+    await menuPick(page, atreus.id, "Set as commander");
+    await expect(find).not.toContainText("Pick a valid partner for");
+    await expect(find.getByPlaceholder("Search commanders")).toHaveValue("");
+    await expect(find).toContainText("3 of 3 commanders");
+  });
+
+  test("PR11 the partner list is never asked for with the colors of the last search", async ({ page }) => {
+    const asked: string[] = [];
+    page.on("request", (r) => r.url().includes("partner_for=") && asked.push(new URL(r.url()).search));
+    await gotoDeck(page, { state: deckLedBy([thrasios]), before: lists });
+    const find = page.locator('[data-testid="find-panel"]');
+    await find.getByRole("button", { name: "Commanders" }).click();
+    await find.getByRole("button", { name: "U", exact: true }).click();
+    await page.locator('[data-testid="add-partner"]').click();
+    await expect(find).toContainText("Pick a valid partner for");
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    expect(asked.filter((q) => /colors=U/.test(q))).toEqual([]);
+  });
+
   test("PR4 card objects saved before the API sent the fields still pair, and never wrongly", async ({ page }) => {
     const old = ({ partner_seeks: _s, partner_fills: _f, ...c }: Card): Card => c;
     expect(await offered(page, old(thrasios), [dargo, atreus].map(old))).toEqual(names(dargo));

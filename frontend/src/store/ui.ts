@@ -55,8 +55,9 @@ interface UIState {
   searchTab: SearchTab;
   setSearchTab: (t: SearchTab) => void;
   /** True while the user is picking a second (partner) commander. */
-  partnerPick: boolean;
-  setPartnerPick: (v: boolean) => void;
+  /** The commander (card id) a partner is being picked for; null when nobody asked. */
+  partnerPick: string | null;
+  setPartnerPick: (commanderId: string | null) => void;
   /** Non-null while the Engine Staples panel is open. */
   engineStaples: EngineStaplesTarget | null;
   openEngineStaples: (target: EngineStaplesTarget) => void;
@@ -110,7 +111,7 @@ export const useUI = create<UIState>((set) => ({
 
   searchTab: "commanders",
   setSearchTab: (t) => set({ searchTab: t }),
-  partnerPick: false,
+  partnerPick: null,
   setPartnerPick: (v) => set({ partnerPick: v }),
   engineStaples: null,
   openEngineStaples: (target) => set({ engineStaples: target }),

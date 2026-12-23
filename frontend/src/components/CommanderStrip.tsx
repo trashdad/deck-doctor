@@ -124,7 +124,7 @@ export function CommanderStrip({ commanders, onRemove, controls }: Props) {
           {canPartner && (
             <button
               onClick={() => {
-                setPartnerPick(true);
+                setPartnerPick(commanders[0].id);
                 setSearchTab("commanders");
                 if (!desktop) setMobileFindOpen(true); // below 1024 px the list is behind "Find"
               }}

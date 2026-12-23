@@ -83,7 +83,7 @@ function CardWithMenu({
 export function SearchPanel({ onAdd }: { onAdd: (card: Card) => void }) {
   const tab = useUI((s) => s.searchTab);
   const setTab = useUI((s) => s.setSearchTab);
-  const partnerAsked = useUI((s) => s.partnerPick);
+  const partnerAskedFor = useUI((s) => s.partnerPick);
   const setPartnerPick = useUI((s) => s.setPartnerPick);
   const setCommander = useDeck((s) => s.setCommander);
   const deckCards = useDeck((s) => s.cards);
@@ -92,18 +92,19 @@ export function SearchPanel({ onAdd }: { onAdd: (card: Card) => void }) {
     [deckCards],
   );
   const existingCommander = commanders[0] ?? null;
-  // Only one commander that can have a partner is still waiting for one: the deck may have
-  // got its second, or another first, elsewhere (card menu, pivot, undo) since the ask.
-  const partnerPick = partnerAsked && commanders.length === 1 && canHavePartner(commanders[0]);
+  // The commander asked for must still lead alone: the deck may have got its second, or
+  // another first, elsewhere (card menu, pivot, undo) since the ask.
+  const partnerPick =
+    commanders.length === 1 && commanders[0].id === partnerAskedFor && canHavePartner(commanders[0]);
   useEffect(() => {
-    if (partnerAsked && !partnerPick) setPartnerPick(false);
-  }, [partnerAsked, partnerPick, setPartnerPick]);
+    if (partnerAskedFor && !partnerPick) setPartnerPick(null);
+  }, [partnerAskedFor, partnerPick, setPartnerPick]);
   // Picking from the commander list: in partner-pick mode add a (validated)
   // second commander; otherwise set/replace the primary commander.
   const pickCommander = (card: Card) => {
     if (partnerPick) {
       setCommander(card, true);
-      setPartnerPick(false);
+      setPartnerPick(null);
     } else {
       setCommander(card, false);
     }
@@ -118,10 +119,13 @@ export function SearchPanel({ onAdd }: { onAdd: (card: Card) => void }) {
   const [cmdQ, setCmdQ] = useState("");
   const [cmdColors, setCmdColors] = useState<string[]>([]);
   // The search that found the commander would hide its partners, and the other way round.
-  useEffect(() => {
+  // Cleared while rendering, not in an effect: no request goes out with the old colors.
+  const [searchedAsPartner, setSearchedAsPartner] = useState(partnerPick);
+  if (searchedAsPartner !== partnerPick) {
+    setSearchedAsPartner(partnerPick);
     setCmdQ("");
     setCmdColors([]);
-  }, [partnerPick]);
+  }
   // Default the commander list to the most-popular commanders, highest first.
   const [cmdSort, setCmdSort] = useState<CommanderSort>("popularity");
 
@@ -343,7 +347,7 @@ export function SearchPanel({ onAdd }: { onAdd: (card: Card) => void }) {
                 <span className="font-semibold">{existingCommander.name}</span>
               </span>
               <button
-                onClick={() => setPartnerPick(false)}
+                onClick={() => setPartnerPick(null)}
                 className="shrink-0 rounded border border-accent/50 px-1.5 py-0.5 text-[10px] text-accent
                            transition hover:bg-accent/10"
               >
