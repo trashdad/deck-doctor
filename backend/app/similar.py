@@ -82,6 +82,7 @@ class SimilarDecks:
             np.frombuffer(raw[n][1], dtype=dtype) for n, dtype in _DTYPES.items())
         self._check(rate)
         self.off = self.off.astype(np.int64)
+        self.norm = self.norm.astype(np.float64)        # products of two may pass float32
         self.size = np.diff(self.off)
         self._discount = np.maximum(rate, RATE_FLOOR).astype(np.float64) ** -Q
         self._at = {cid: i for i, cid in enumerate(self.cards)}
@@ -100,9 +101,13 @@ class SimilarDecks:
             raise ValueError("deck limits that do not follow each other")
         if max(self.flat.max(), self.cmd.max()) >= n_cards:
             raise ValueError("a card number without a card")
-        if not all(np.isfinite(x).all() and (x >= 0).all() for x in (self.idf2, rate)) or not (
-                np.isfinite(self.norm).all() and (self.norm > 0).all()):
+        if not all(np.isfinite(x).all() and (x >= 0).all()
+                   for x in (self.idf2, rate, self.norm)):
             raise ValueError("a number that is no weight")
+        # In a small corpus every deck may play all of a deck's cards: they and it weigh 0.
+        weightless = np.add.reduceat(self.idf2[self.flat] > 0, off[:-1]) == 0
+        if ((self.norm > 0) == weightless).any():
+            raise ValueError("a deck without the weight of its cards")
         place = self.ci.astype(np.int64) * 65536 + self.cmd
         if (np.diff(place) < 0).any() or len(np.unique(place)) != len(np.unique(self.cmd)):
             raise ValueError("decks not sorted by colors and commander")

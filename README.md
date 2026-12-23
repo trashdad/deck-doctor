@@ -108,7 +108,7 @@ Everything is a one-way river from raw public data on the left to your screen on
 ```
 
 Two steps are not drawn. `scoring/build_similar_decks.py` packs the real decks into one more table of the
-query store, `similar_deck_index`, which "Fits your deck" compares yours with (§4; optional). And
+query store, `similar_deck_index`, which the suggestions compare yours with (§4; optional). And
 `tools/load_to_postgres.py` copies the `data/*.sqlite` files into Postgres, and that is what the FastAPI
 server reads.
 
@@ -263,8 +263,8 @@ it stays on that scale.)
 
 The numbers were chosen with `tools/eval/similar_decks.py`. The decks are the table `similar_deck_index`
 (`scoring/build_similar_decks.py`), which is **optional**: without it, or with
-`DECKDOCTOR_SIMILAR_DECKS=off`, `fits` is the formula above and nothing else changes. `/health` says
-which under `similar_decks`.
+`DECKDOCTOR_SIMILAR_DECKS=off`, `fits` is the formula above, and `core` for a commander without an EDHREC
+page is a few generic staples; nothing else changes. `/health` says which under `similar_decks`.
 
 ### The combo bonus
 
@@ -525,7 +525,7 @@ the server**:
    ┌──────────────────────────────────────────────────────────────────────────────┐
    │ 1. SCRAPE   more decks (permitted sources only*)     → data/decklists/*.jsonl  │
    │ 2. LOAD     fold JSONL into the corpus DB            → decks.sqlite            │
-   │ 3. REBUILD  recompute relationships + co-occurrence  → scores.sqlite           │
+   │ 3. REBUILD  relationships, co-occurrence, similar decks → scores.sqlite        │
    │ 4. PUSH     tools/load_to_postgres.py                → Postgres                │
    │ 5. RELOAD   POST /admin/reload                       → backend swaps tables    │
    └──────────────────────────────────────────────────────────────────────────────┘
@@ -591,15 +591,16 @@ colours — strong evidence it's modelling genuine synergy, not just popularity.
    backend/    FastAPI (:8001 dev, :8002 prod) — reads go to the in-memory Store, loaded once
                from Postgres (DATABASE_URL), and to indexed Postgres tables for the links between
                cards. No model inference at request time.
-   scoring/    Offline Python pipeline (stdlib-only) — IER, relationships, co-occurrence, eval harness.
+   scoring/    Offline Python pipeline (stdlib, numpy for similar decks) — IER, relationships,
+               co-occurrence, similar decks, eval harness.
    tools/      The scrapers, load_to_postgres.py (SQLite build artifacts → Postgres), backup_db.py.
    deploy/     deploy.sh / backup.sh / refresh_corpus.sh + systemd units (prod), Dockerfiles (alt).
    data/       cards.json (committed) + generated sqlite build artifacts (gitignored).
 ```
 
 The backend is built around a single in-memory `Store` (`backend/app/store.py`) loaded once, on
-the first request: cards, EDHREC stats, overall popularity, engines, and the spellbook. The links between
-cards (co-occurrence and text pairs) are too many to hold and are read from Postgres for the cards of
+the first request: cards, EDHREC stats, overall popularity, engines, the packed real decks, and the
+spellbook. The links between cards (co-occurrence and text pairs) are too many to hold and are read from Postgres for the cards of
 the deck in the request. Each engine —
 `suggest.py` (recommendations), `doctor.py` (completion/cuts), `graph.py` (synergy graph) — is a
 thin, pure function over that store.

@@ -180,6 +180,31 @@ def test_arrays_that_do_not_belong_together_are_refused(spoil):
         SimilarDecks(spoil(rows))
 
 
+@pytest.mark.parametrize("norm,idf2", [(1e38, 100.0), (1e-42, 1e-10)])
+def test_weights_far_too_large_or_small_still_give_numbers(norm, idf2):
+    """Neon's second review: finite in the table, but their product was not (float32), and
+    the request failed on 0/0 or on a score that JSON cannot carry."""
+    rows = table([("cmdA", c((0, 20))), ("cmdA", c((5, 25)))])
+    ix = SimilarDecks(changed(changed(rows, "norm", put(slice(None), norm)),
+                              "idf2", put(slice(None), idf2)))
+    for near_, count in ((ix.neighbors, ix.played_by), (ix.core_neighbors, ix.shares)):
+        picks = count(near_(c((0, 8)), ("cmdA",), BLUE))
+        assert picks and all(0.0 < s < 100.0 for s, _n in picks.values())
+
+
+def test_a_corpus_of_one_deck_loads_and_suggests_nothing():
+    """The builder writes it: a card every deck plays weighs 0, and so does the deck."""
+    cards = bsd.Cards([(n, n, "Artifact", ["U"]) for n in ("cmdA", *c((0, 20)))])
+    con = sqlite3.connect(":memory:")
+    bsd.write_table(con, bsd.index_arrays(
+        [(cards.index["cmdA"], sorted(cards.index[x] for x in c((0, 20))))], cards,
+        [0.1] * len(cards.ids)))
+    ix = SimilarDecks(con.execute("SELECT name, dtype, data FROM similar_deck_index").fetchall())
+    assert len(ix) == 1
+    assert ix.neighbors(c((0, 5)), ("cmdA",), BLUE) == [] == ix.core_neighbors(
+        c((0, 5)), ("cmdA",), BLUE)
+
+
 def test_a_commander_in_two_places_is_refused():
     """Its decks would be looked up in the second place alone."""
     rows = table([("cmdA", c((0, 20))), ("cmdB", c((5, 25))), ("cmdC", c((9, 29)))])

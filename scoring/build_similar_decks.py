@@ -3,7 +3,8 @@
 "Fits your deck" looks up the public decks that share the most telling cards with the deck
 being built, and suggests what they play (backend/app/similar.py). This step writes those
 decks as a few packed arrays into one small table, which tools/load_to_postgres.py copies
-like every other table. The table is optional: without it "Fits your deck" does without.
+like every other table. Core shows them too for a commander without an EDHREC page. The table
+is optional: without it both do without.
 
 Kept: decks with a known commander, at least MIN_DISTINCT different cards that are no basic
 lands, at most MAX_OFF_COLOR cards outside the commander's colors, any card that is no land,

@@ -457,8 +457,8 @@ class Store:
     # ---- similar decks (app/similar.py) -----------------------------------
     def _load_similar_decks(self) -> None:
         """The index of real decks, if there is one. Nothing about the table itself (absent,
-        other columns, contents that do not fit together) stops the Store: "Fits your deck"
-        then does without. A database that fails to answer raises, as in every loader."""
+        other columns, contents that do not fit together) stops the Store: "Fits your deck",
+        and Core without an EDHREC page, then do without. A database that fails to answer raises, as in every loader."""
         self._similar: similar.SimilarDecks | None = None
         if not similar.enabled():
             self._similar_status = "off"

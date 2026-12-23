@@ -87,10 +87,10 @@ export function HowWeCalcModal({
               <span className="font-semibold text-accent">Short version:</span> suggestions are read from
               four places: what decks of your commander play on EDHREC, real decklists (which cards they
               play together, and what the ones most like yours play), what the card texts do for each
-              other, and known combos. EDHREC counts for the
-              most: it alone decides Core when it has a page for your commander, and it weighs the most in Lands, so expect popular cards there.
-              Only Fits your deck goes by your own cards first. Nothing here plays your deck or knows your
-              table.
+              other, and known combos. EDHREC counts for the most: it alone decides Core when it has a
+              page for your commander, and it weighs the most in Lands, so expect popular cards there.
+              Fits your deck goes by your own cards first, and so does Core when EDHREC has no page.
+              Nothing here plays your deck or knows your table.
             </p>
           </section>
 
