@@ -175,3 +175,23 @@ def test_an_old_index_stays_when_its_replacement_could_not_be_made(conn):
     assert lp.create_indexes(conn) == []       # idx_cooc_*_lift skipped: lift absent
     assert lp.drop_retired_indexes(conn) == []
     assert "idx_cooc_a" in _indexes(conn)
+
+
+def test_the_similar_deck_index_survives_the_way_through_postgres(conn, tmp_path):
+    """Packed bytes: BLOB in the scores file, BYTEA in Postgres, the same arrays in the Store."""
+    import sqlite3
+
+    from app.similar import SimilarDecks
+    from tests.test_similar_decks import c, table
+    rows = table([("cmdA", c((0, 60))), ("cmdA", c((30, 90)))])
+    scores = sqlite3.connect(tmp_path / "scores.sqlite")
+    scores.execute("CREATE TABLE similar_deck_index (name TEXT PRIMARY KEY, dtype TEXT, data BLOB)")
+    scores.executemany("INSERT INTO similar_deck_index VALUES (?,?,?)", rows)
+    scores.commit()
+    with conn.cursor() as cur:
+        assert _loader().load_table(scores.cursor(), cur, "scores", "similar_deck_index") == 8
+        cur.execute("SELECT name, dtype, data FROM similar_deck_index")
+        got = cur.fetchall()
+    assert {n: (t, bytes(d)) for n, t, d in got} == {n: (t, bytes(d)) for n, t, d in rows}
+    index = SimilarDecks(got)
+    assert len(index) == 6 and index.cards_of(0) == set(c((0, 60)))

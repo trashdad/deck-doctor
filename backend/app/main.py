@@ -146,7 +146,8 @@ for _error in DATABASE_UNAVAILABLE_ERRORS:
 @app.get("/health")
 def health():
     """"ok" with the Store's counts. 503 when the Store cannot be built; when that is
-    because required tables are absent, `missing_tables` names them."""
+    because required tables are absent, `missing_tables` names them. `similar_decks` is
+    optional: whatever its status, the answer stays "ok" (Store.similar_status)."""
     try:
         store = get_store()
     except MissingTables as exc:
@@ -161,6 +162,7 @@ def health():
         "edhrec_commanders": len(store._edhrec),
         "spellbook_combos": len(store._spellbook),
         "engines": len(store._engines),
+        "similar_decks": store.similar_status(),
     }
 
 
@@ -182,6 +184,7 @@ def admin_reload() -> dict:
         "edhrec_commanders": len(store._edhrec),
         "spellbook_combos": len(store._spellbook),
         "engines": len(store._engines),
+        "similar_decks": store.similar_status(),
     }
 
 

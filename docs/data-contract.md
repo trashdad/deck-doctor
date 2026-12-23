@@ -16,7 +16,7 @@ image_uris.normal` plus enrichment from the score store: `ier`, `mechanic_tags[]
 ## Endpoints
 | Method | Path | Body / Query | Returns |
 | --- | --- | --- | --- |
-| GET | `/health` | — | `{status, scores_loaded, cards, edhrec_commanders, spellbook_combos, engines}` |
+| GET | `/health` | — | `{status, scores_loaded, cards, edhrec_commanders, spellbook_combos, engines, similar_decks: {optional: true, status, decks}}`; 503 with `missing_tables` when a required table is absent, never because of `similar_decks` |
 | POST | `/admin/reload` | — | hot-reloads the in-memory Store; returns corpus sizes |
 | GET | `/cards` | `q, colors, type, max_cmc, limit` | `Card[]` |
 | GET | `/cards/commanders` | — | `Card[]` (legendary creatures/planeswalkers) |

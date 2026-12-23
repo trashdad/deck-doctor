@@ -8,6 +8,7 @@ methods are pure lookups — no scoring happens at request time.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 from functools import lru_cache
@@ -92,7 +93,7 @@ _COMPLEMENT_PAIRS: list[tuple[str, str]] = [
     ("e:tap",          "t:tapped"),
 ]
 
-from . import brackets, config, db
+from . import brackets, config, db, similar
 from .commanders import WUBRG, commander_identity, is_commander, is_partner_pair, partner_tokens
 
 # EDHREC kill switch (docs/plans/2026-11-24-edhrec-compliance.md).
@@ -166,6 +167,7 @@ class Store:
         self._load_spellbook()
         self._load_commander_decks()
         self._load_land_meta(cards_path)
+        self._load_similar_decks()
 
     def _require_tables(self) -> None:
         missing = sorted(t for t, columns in REQUIRED_TABLES.items()
@@ -451,6 +453,40 @@ class Store:
 
     def commander_deck_count(self, card_id: str) -> int:
         return self._commander_decks.get(card_id, 0)
+
+    # ---- similar decks (app/similar.py) -----------------------------------
+    def _load_similar_decks(self) -> None:
+        """The index of real decks, if there is one. Nothing about the table itself (absent,
+        other columns, contents that do not fit together) stops the Store: "Fits your deck"
+        then does without. A database that fails to answer raises, as in every loader."""
+        self._similar: similar.SimilarDecks | None = None
+        if not similar.enabled():
+            self._similar_status = "off"
+        elif similar.np is None:
+            self._similar_status = "numpy missing"
+        elif not db.has_table(similar.TABLE, *similar.COLUMNS):
+            self._similar_status = "no table"
+        else:
+            rows = db.query(f"SELECT name, dtype, data FROM {similar.TABLE}")
+            try:
+                self._similar = similar.SimilarDecks(rows)
+                self._similar_status = "on"
+            except ValueError as exc:
+                self._similar_status = "unreadable"
+                logging.getLogger("deckdoctor").warning(
+                    "%s cannot be used (%s): no similar decks", similar.TABLE, exc)
+
+    def similar_decks(self) -> similar.SimilarDecks | None:
+        """The index, or None when there is none or the switch is off (read on every call;
+        switched on again, an index that was never loaded needs a reload)."""
+        return self._similar if similar.enabled() else None
+
+    def similar_status(self) -> dict:
+        """For /health: {optional: True, status, decks}. Status is "on", "off" (the switch),
+        "no table", "unreadable" or "numpy missing"; only "on" uses similar decks."""
+        index = self.similar_decks()
+        return {"optional": True, "decks": len(index) if index else 0,
+                "status": self._similar_status if similar.enabled() else "off"}
 
     # ---- SP12: land meta (prices + produced_mana) -------------------------
     def _load_land_meta(self, cards_path: Path) -> None:

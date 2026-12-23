@@ -23,6 +23,8 @@ unchanged for old clients):
   fits  - what goes with THIS deck: co-occurrence with its cards, commander-specific
           EDHREC synergy, the text pairs and the combo bonus (same rules and cap); no
           inclusion term (FITS_WEIGHTS, fitted, not chosen by hand). Nothing core shows.
+          With an index of real decks (app/similar.py, optional) that score is 0.4 of the
+          total, and what the 10 decks most like this one play is 0.6 (_with_similar).
   lands - non-basic lands by the front face, out of the other two, ranked as
           `suggestions` ranks them.
 
@@ -39,7 +41,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 
-from . import brackets
+from . import brackets, similar
 from .commanders import front_face
 from .commanders import commander_identity
 from .commanders import is_commander  # noqa: F401  (re-exported: one rule everywhere)
@@ -83,6 +85,7 @@ STAPLE_SCORE = 0.05      # below any signal-driven score; staples are a last res
 # lift already divides by the candidate's frequency.
 FITS_WEIGHTS = {"edh": 0.27, "cooc": 0.45, "struct": 0.18, "engine": 0.10}
 FITS_POP_POWER = 0.0
+SIMILAR_SIGNAL = "similar_decks"        # the reason of a card the similar decks play
 # Interaction-record signal (app/interactions.py). OFF by default: weight 0 and no
 # records unless INTERACTIONS_JSONL is set, so existing scores are unchanged.
 INTERACTION_WEIGHT = 0.0
@@ -309,6 +312,59 @@ def fits_terms(a: dict, n: int, weights: dict, discount: float = 1.0) -> dict[st
             "synergy": weights["struct"] * a["struct"] / n}
 
 
+def _similar_picks(store: Store, command: list[str], ci: set[str], deck_set: set[str],
+                   record) -> tuple[dict[str, tuple[float, int]], int]:
+    """({card id: (score, how many of the similar decks play it)}, how many decks were
+    found) for the cards `fits` may show; ({}, 0) without an index (Store.similar_decks)."""
+    get_index = getattr(store, "similar_decks", None)
+    index = get_index() if get_index is not None else None
+    if index is None:
+        return {}, 0
+    # An indexed deck does not list its own commander. Of two commanders the corpus names
+    # one, and the other is among the cards: there it is a card like any other.
+    given = deck_set if len(command) > 1 else deck_set - set(command)
+    near = index.neighbors(given, command, sum(similar.COLOR_BIT[x] for x in ci))
+    if not near:
+        return {}, 0
+    picks = {}
+    for cid, pick in index.played_by(near).items():
+        card = record(cid) if cid not in deck_set else None
+        if card is not None and _suggestable(card, ci) and not _front_is_land(card):
+            picks[cid] = pick
+    return picks, len(near)
+
+
+def _with_similar(fits: list[tuple], picks: dict[str, tuple[float, int]], signals
+                  ) -> tuple[list[tuple], float]:
+    """`fits` as (score, id, signals, no-bonus score) with the similar decks' picks mixed in:
+    (1 - WEIGHT) * the score + WEIGHT * the pick's, the best pick counting as much as the
+    best score. So a mixed score stays on the scale of `fits`. Second: what a pick's score
+    was multiplied with. `signals`: card id -> its signals, for picks nothing else named."""
+    top = max((t[0] for t in fits), default=0.0)
+    unit = similar.WEIGHT * (top if top > 0.0 else 1.0) / max(s for s, _n in picks.values())
+    keep = 1.0 - similar.WEIGHT
+    known = {t[1] for t in fits}
+    fits = fits + [(0.0, cid, signals(cid), 0.0) for cid in picks if cid not in known]
+    out = []
+    for score, cid, a, base in fits:
+        add = unit * picks[cid][0] if cid in picks else 0.0
+        if keep * score + add > 0.0:
+            out.append((keep * score + add, cid, a, keep * base + add))
+    return out, unit
+
+
+def _similar_reason(playing: int, found: int) -> dict:
+    """In words: how many of the `found` similar decks play the card."""
+    if found == 1:
+        detail = "the deck most like yours plays it"
+    elif playing == found:
+        detail = f"{'both' if found == 2 else f'all {found}'} decks most like yours play it"
+    else:
+        detail = (f"{playing} of the {found} decks most like yours "
+                  f"{'plays' if playing == 1 else 'play'} it")
+    return {"signal": SIMILAR_SIGNAL, "value": round(playing / found, 4), "detail": detail}
+
+
 def recommend(store: Store, commander_id: str, deck_ids: list[str],
               limit: int = 12, explain: bool = False,
               interactions: list | None = None,
@@ -349,6 +405,7 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
     # and enriches every card (about 15 us each: 311 -> 194 ms median a request in the eval).
     records = getattr(store, "_cards", None)
     record = records.get if records is not None else store.get
+    picks, similar_found = _similar_picks(store, command, ci, deck_set, record)
     scored: list[tuple[float, str, dict, float]] = []   # (score, id, signals, no-bonus score)
     fits: list[tuple[float, str, dict, float]] = []     # the same, scored for `fits`
     lands: list[tuple[float, str, dict, float]] = []    # `scored`'s lands
@@ -396,7 +453,7 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
             ix = interaction_weight * a.get("interaction", 0.0)
             f_base = (terms + fits_w["engine"] * a["engine"]) / fits_total + ix
             f_score = (terms + fits_w["engine"] * max(a["engine"], a["combo"])) / fits_total + ix
-            if f_score > 0.0:
+            if f_score > 0.0 or cid in picks:
                 fits.append((f_score, cid, mine, f_base))
         if score <= 0.0:
             continue
@@ -450,8 +507,10 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
         core = [entry(score, cid, _staple_reasons(score) if explain else [])
                 for score, cid, _a in fill]
 
-    # ---- fits: the deck's own signals, nothing core shows ----
+    # ---- fits: the deck's own signals and what similar decks play, nothing core shows ----
     shown = {e["card"]["id"] for e in core}
+    if picks:
+        fits, similar_unit = _with_similar(fits, picks, acc.__getitem__)
     fits_ranked = _rank_with_cap([t for t in fits if t[1] not in shown], limit - len(core))
     fits_out = []
     for score, cid, a in fits_ranked:
@@ -460,7 +519,13 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
             parts = fits_terms(a, n, fits_w, pop_discount(freq.get(cid, 0), top_freq))
             parts["engine"] = fits_w["engine"] * max(a["engine"], a["combo"])
             parts["interaction"] = interaction_weight * a.get("interaction", 0.0) * fits_total
-            reasons = _lead(_reasons(store, a, n, cmd_name), parts)
+            reasons = _reasons(store, a, n, cmd_name)
+            if cid in picks:
+                # In the units of `parts`, which leave out the division by fits_total.
+                parts = {signal: (1.0 - similar.WEIGHT) * v for signal, v in parts.items()}
+                parts[SIMILAR_SIGNAL] = similar_unit * picks[cid][0] * fits_total
+                reasons.append(_similar_reason(picks[cid][1], similar_found))
+            reasons = _lead(reasons, parts)
         fits_out.append(entry(score, cid, reasons))
 
     # ---- lands: ranked as `suggestions` ranks them, filled from land staples ----

@@ -6,3 +6,4 @@ psycopg2-binary>=2.9
 pyjwt>=2.8
 pytest>=8.0
 python-dotenv>=1.0
+numpy>=1.26         # app/similar.py; without it the API starts and "Fits your deck" does without
