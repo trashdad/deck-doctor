@@ -22,6 +22,7 @@ const SIGNAL_LABEL: Record<string, string> = {
   edhrec: "EDHREC",
   edhrec_inclusion: "EDHREC inclusion",
   cooccurrence: "played with",
+  similar_decks: "similar decks",
   synergy: "synergy",
   engine: "combo piece",
   staple: "staple",

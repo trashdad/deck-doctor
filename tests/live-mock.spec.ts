@@ -1890,6 +1890,29 @@ test.describe("Suggestions: Core, Fits your deck, Lands", () => {
     await expect(panel.locator("[data-reason-sentence]")).toHaveText(["In 25 % of one of your commanders' decks on EDHREC."]);
   });
 
+  test("SG11 a card similar decks play says how many of them, on both homes and on a phone", async ({ page, isMobile }) => {
+    const body = sectionsRecommendResponse();
+    const similar = (n: number, detail: string) => ({ signal: "similar_decks", value: n / 10, detail });
+    const [a, b] = body.fits;
+    const fits = [
+      { ...a, reasons: [similar(7, "7 of the 10 decks most like yours play it"), ...a.reasons] },
+      { ...b, reasons: [...b.reasons.slice(0, 1), similar(1, "1 of the 10 decks most like yours plays it")] },
+    ];
+    for (const h of isMobile ? homes.slice(0, 1) : homes) {
+      await openLists(page, h.workbench, { ...body, fits });
+      if (isMobile) await page.locator('[data-testid="rail-tabbar"] [data-tab="suggest"]').tap();
+      const rows = page.locator(`[data-testid="${h.section}-fits"]`).locator(h.row);
+      await expect(rows.nth(0).locator("[data-reason-sentence]")).toHaveText("7 of the 10 decks most like yours play it.");
+      await expect(rows.nth(0).locator("[data-reason-chip]").first()).toHaveText(/^SIMILAR DECKS\s*0\.7$/);
+      // Second place: the back end's order leads with another reason, and this one is in the list.
+      await expect(rows.nth(1).locator("[data-reason-sentence]")).toHaveText("Real decks run it with 9 of your cards.");
+      await rows.nth(1).getByRole("button", { name: /why/i }).click();
+      await expect(rows.nth(1).locator("[data-reason-evidence] li").nth(1)).toHaveText(/SIMILAR DECKS.*1 of the 10 decks most like yours plays it/);
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(wide).toBeLessThanOrEqual(0);
+    }
+  });
+
   test("SG8 How We Calc describes the lists on screen and claims nothing the code does not do", async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), "desktop composition");
     await gotoDeck(page);
@@ -1904,8 +1927,10 @@ test.describe("Suggestions: Core, Fits your deck, Lands", () => {
       "do not use the efficiency score", "do not check whether you have enough ramp",
       "several cards that do the same job",
       "Cards other than lands", "would complete any combo of only two cards", "it can cut lands",
+      "the 10 real decks most like yours", "rare cards count more",      // similar decks (F8)
+      "fewer than 100 decks", "is a small popularity count",
     ]) await expect(how, said).toContainText(said);
-    for (const gone of [/sanity check/i, /eight versions/i, /covers a job/i, /four-way/i, /break ties/i, /isn.t calculating/i])
+    for (const gone of [/sanity check/i, /eight versions/i, /covers a job/i, /four-way/i, /break ties/i, /isn.t calculating/i, /does not count here/i])
       await expect(how).not.toContainText(gone);
   });
 

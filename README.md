@@ -204,7 +204,7 @@ commander included, and returns **three lists**. Each is ranked for its own ques
 | List | On screen | Ranked by |
 |---|---|---|
 | `core` | Core for this commander | EDHREC **inclusion alone**: what most decks of this commander play and yours lacks. Without an EDHREC page: the most-played cards in your colors, labelled as generic staples (`core_source: "color_staple"`). |
-| `fits` | Fits your deck | Your deck: co-occurrence with your cards first, then EDHREC synergy, card texts, the combo bonus. **No inclusion**, so popularity with the commander does not count. Never repeats a card shown in `core`. |
+| `fits` | Fits your deck | Your deck: what the 10 real decks most like it play (0.6 of the score), then co-occurrence with your cards, EDHREC synergy, card texts, the combo bonus. **No EDHREC inclusion.** Never repeats a card shown in `core`. |
 | `lands` | Lands | Non-basic lands (by the front face), kept out of the other two, on the blended score below. Topped up with the most-played lands in your colors. |
 
 `core` gets half of the requested length (24 on the page), `fits` the rest. The response also still
@@ -240,6 +240,28 @@ EDHREC rows both EDHREC terms drop out, and the rest, bonus included, is divided
 These weights were fitted with `tools/eval/fit_two_lists.py` on real decks with cards hidden; the note
 at `FITS_WEIGHTS` has the numbers. Without EDHREC rows the synergy term drops out here too, and the
 rest is divided by 0.73.
+
+**Similar decks** (`backend/app/similar.py`) are then mixed in:
+
+```
+   score(c) =   0.4 · fits(c) / best fits
+              + 0.6 · s(c)    / best s
+
+   s(c) = share of the 10 decks most like yours that play c, each counted by its likeness,
+          divided by (how often c is played overall) ^ 0.25
+```
+
+Likeness is the cosine of the two decks' non-land cards, each weighted by ln(decks / decks playing it):
+sharing Sol Ring says little, sharing Goblin Lackey a lot. The ten come from decks of your commander,
+and from every deck of a commander with the same colors when fewer than 100 of its own share a card with
+yours. A deck of which you already have 80% is skipped: it is mostly your own published list. The reason
+reads "7 of the 10 decks most like yours play it". (`score` is returned multiplied by the best `fits`, so
+it stays on that scale.)
+
+The numbers were chosen with `tools/eval/similar_decks.py`. The decks are the table `similar_deck_index`
+(`scoring/build_similar_decks.py`), which is **optional**: without it, or with
+`DECKDOCTOR_SIMILAR_DECKS=off`, `fits` is the formula above and nothing else changes. `/health` says
+which under `similar_decks`.
 
 ### The combo bonus
 
@@ -617,6 +639,7 @@ python tools/scrape_decklists/load_corpus.py                              # → 
 python scoring/build_store.py --cards data/cards.json --out data/scores.sqlite  # → card scores, `synergies`
 python scoring/build_relationships.py  --db data/scores.sqlite     --catalog ../simmander/data/combo_catalog.json     --catalog ../simmander/data/known_combos.json                         # → relationships, engines
 python scoring/build_cooccurrence.py   --scores data/scores.sqlite ...    # → co-occurrence, synergy
+python scoring/build_similar_decks.py                                     # → similar_deck_index (optional)
 python tools/import_spellbook/runner.py && python tools/import_spellbook/load_spellbook.py  # combos
 python tools/load_to_postgres.py                                          # → Postgres, which the backend reads
 ```

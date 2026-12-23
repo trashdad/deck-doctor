@@ -102,7 +102,7 @@ export function HowWeCalcModal({
                 },
                 {
                   name: "Fits your deck",
-                  text: "Cards ranked against the ones you already have. What counts for the most is how often real decks play the card together with yours, beyond what chance would give. Then come how much more this commander's decks play it than other decks do, whether the card texts work together (one makes what the other uses), and combos. How popular the card is with your commander does not count here. A card shown in Core is not repeated.",
+                  text: "Cards ranked against the ones you already have. What counts for the most is what the 10 real decks most like yours play and yours does not. Decks are alike when they share cards, and rare cards count more than ones everybody plays. We look among decks of your commander and, when there are fewer than 100 decks of it to compare, also among other commanders' decks in the same colors. That is a small popularity count with your commander; how many of all its decks on EDHREC play the card is left to Core and Lands. Next come how often real decks play the card together with yours, beyond what chance would give, how much more this commander's decks play it than other decks do, whether the card texts work together (one makes what the other uses), and combos. If we have no deck like yours, only these count. A card shown in Core is not repeated.",
                 },
                 {
                   name: "Lands",

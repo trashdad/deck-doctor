@@ -29,6 +29,8 @@ export function sourceInfo(signal: string, detail?: string): SourceInfo {
       return { label: "EDHREC", known: true };
     case "cooccurrence":
       return { label: "REAL DECKS", known: true };
+    case "similar_decks":
+      return { label: "SIMILAR DECKS", known: true };
     case "synergy":
       return { label: "MECHANICS", known: true };
     case "engine":
@@ -96,6 +98,9 @@ export function reasonSentence(r: Reason, commanderName: string | null, context:
       const n = countOfYours(detail);
       return n ? `Real decks run it with ${n} of your cards.` : "Real decks run it with your cards.";
     }
+    case "similar_decks":
+      // "7 of the 10 decks most like yours play it", said as the back end counts it.
+      return detail ? `${detail[0].toUpperCase()}${detail.slice(1)}.` : "Decks most like yours play it.";
     case "synergy": {
       const n = countOfYours(detail);
       return n ? `Its mechanics fit ${n} of your cards.` : "Its mechanics fit cards you already run.";
