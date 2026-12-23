@@ -265,10 +265,11 @@ def test_two_list_adapters(tiny):
         core = suggest_eval.ranked("core", d["commander"], deck, 30)
         fits = suggest_eval.ranked("fits", d["commander"], deck, 30)
         split = suggest_eval.ranked("split", d["commander"], deck, 25)
-        shown = core[:suggest_eval.CORE_SHOWN]
-        assert len(shown) == suggest_eval.CORE_SHOWN and fits
+        n_core = suggest_eval.core_shown(store, d["commander"])
+        shown = core[:n_core]
+        assert len(shown) == n_core and fits
         beside = [s["card"]["id"] for s in recommend(
-            store, d["commander"], deck, limit=25, core_limit=suggest_eval.CORE_SHOWN)["fits"]]
+            store, d["commander"], deck, limit=25, core_limit=n_core)["fits"]]
         assert beside == [c for c in fits if c not in shown][:len(beside)]
         assert split == shown + beside and len(split) <= 25
         assert not any(cards.land[cards.index[c]] for c in core + fits)
@@ -308,3 +309,22 @@ def test_install_is_undone_after_a_test(tmp_path):
         evaldb.SqliteBackend([tmp_path / "a.sqlite"]).install()
     after = {k: v for k, v in vars(db).items() if callable(v)}
     assert {k for k in before if after.get(k) is not before[k]} == set()
+
+
+def test_split_shows_as_many_core_cards_as_the_page_does():
+    """12 of 25 with an EDHREC page, 6 without (owner decision of 2026-12-23)."""
+    class Store:
+        def edhrec_for(self, commander):
+            return {"x": (0.1, 0.5)} if commander == "paged" else {}
+    assert suggest_eval.core_shown(Store(), "paged") == 12
+    assert suggest_eval.core_shown(Store(), "unknown") == 6
+
+
+def test_split_is_what_recommend_gives_a_page_that_asks_for_that_many(tiny):
+    from app.suggest import recommend
+    store = tiny["store"]
+    for d in tiny["testset"]["decks"]:
+        deck = d["cards"][::2]
+        res = recommend(store, d["commander"], deck, limit=suggest_eval.TOP)
+        seen = [e["card"]["id"] for e in res["core"] + res["fits"]]
+        assert suggest_eval.split_list(store, d["commander"], deck, 200)[:len(seen)] == seen

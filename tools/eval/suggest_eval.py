@@ -64,7 +64,10 @@ def engine_list(store, commander: str, deck: list[str], limit: int) -> list[str]
     return [s["card"]["id"] for s in recommend(store, commander, deck, limit=limit)["suggestions"]]
 
 
-CORE_SHOWN = 12            # core cards a user sees beside fits (plan F7: 12 + 13 = TOP)
+def core_shown(store, commander: str) -> int:
+    """Core cards a user sees beside fits: 12 of TOP, 6 for a commander without a page."""
+    from app.suggest import core_length
+    return core_length(TOP, bool(store.edhrec_for(commander)))
 
 
 def core_list(store, commander: str, deck: list[str], limit: int) -> list[str]:
@@ -82,10 +85,11 @@ def fits_list(store, commander: str, deck: list[str], limit: int) -> list[str]:
 
 
 def split_list(store, commander: str, deck: list[str], limit: int) -> list[str]:
-    """What a user sees, lands apart: the first CORE_SHOWN of core, then fits, which
+    """What a user sees, lands apart: the first core_shown() of core, then fits, which
     never repeats them."""
     from app.suggest import recommend
-    res = recommend(store, commander, deck, limit=limit, core_limit=CORE_SHOWN)
+    res = recommend(store, commander, deck, limit=limit,
+                    core_limit=core_shown(store, commander))
     return [s["card"]["id"] for s in res["core"] + res["fits"]]
 
 

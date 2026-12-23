@@ -43,7 +43,6 @@ import suggest_eval as se  # noqa: E402
 from evaldb import h, log  # noqa: E402
 
 OUT = se.RESULTS / "fit_two_lists"
-CORE_SHOWN = 12           # core cards a user sees beside fits (suggest_eval's `split`)
 KEEP = 200                # per signal, candidates kept for the offline ranking
 BONUS_SHARE = 0.10        # FITS_WEIGHTS["engine"]: the bonus keeps WEIGHTS' share
 SPREAD = 1.0 - BONUS_SHARE
@@ -98,12 +97,12 @@ def record_deck(d: dict) -> dict:
     core_ids = [cid for _inc, cid in core]
     if not sig["edh"]:              # no page: recommend's core is the color staples
         core_ids = [cid for _s, cid, _a in suggest._staple_fill(
-            store, ci, deck_set, CORE_SHOWN, suggest.STAPLE_SCORE,
+            store, ci, deck_set, se.TOP, suggest.STAPLE_SCORE,
             keep=lambda c: not suggest._front_is_land(c))]
     keep = _prune(rows, n, G["top_freq"]) if G["prune"] else rows
     return {"deck_id": d["deck_id"], "commander": cmd, "n": n, "page": bool(sig["edh"]),
             "hidden": hidden, "staple": [c in G["staples"] for c in hidden],
-            "core": core_ids[:max(se.TOP, CORE_SHOWN)], "rows": keep}
+            "core": core_ids[:se.core_shown(store, cmd)], "rows": keep}
 
 
 def _prune(rows: list, n: int, top: int) -> list:
@@ -181,13 +180,13 @@ def fits_list(rec: dict, setting: tuple, top_freq: int, limit: int,
 
 def measure(data: dict, setting: tuple) -> dict:
     """Recall at 25 as suggest_eval.py counts it, for its adapters `fits` (ranked on its
-    own) and `split` (the CORE_SHOWN core cards, then fits without them), and for
+    own) and `split` (the core cards a user sees, then fits without them), and for
     `beside`: the top 25 of fits without those core cards."""
     top_freq = data["meta"]["top_freq"]
     count = {f"{m}|{sub}": [0, 0] for m in ("fits", "split", "beside")
              for sub in ("all", "nonstaple", "staple")}
     for rec in data["decks"]:
-        core = rec["core"][:CORE_SHOWN]
+        core = rec["core"]
         beside = fits_list(rec, setting, top_freq, se.TOP, set(core))
         lists = {"fits": set(fits_list(rec, setting, top_freq, se.TOP, set())),
                  "split": set(core + beside[:se.TOP - len(core)]),
@@ -254,7 +253,7 @@ def cmd_check(args) -> None:
     differ = total = 0
     for rec in full["decks"]:
         small = pruned[rec["deck_id"]]
-        for shown, setting in itertools.product((set(), set(rec["core"][:CORE_SHOWN])), grid()):
+        for shown, setting in itertools.product((set(), set(rec["core"])), grid()):
             total += 1
             differ += (fits_list(rec, setting, top_freq, se.TOP, shown)
                        != fits_list(small, setting, top_freq, se.TOP, shown))

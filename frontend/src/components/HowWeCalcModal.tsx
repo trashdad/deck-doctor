@@ -98,7 +98,7 @@ export function HowWeCalcModal({
               items={[
                 {
                   name: "Core for this commander",
-                  text: "Cards other than lands that decks of this commander play and yours does not, in the order of how many of those decks on EDHREC play them. Nothing else counts here. If EDHREC has no page for your commander, this list shows generic staples in your colors instead, and says so.",
+                  text: "Cards other than lands that decks of this commander play and yours does not, in the order of how many of those decks on EDHREC play them. Nothing else counts here. If EDHREC has no page for your commander, this list shows generic staples in your colors instead, only half as many, and says so.",
                 },
                 {
                   name: "Fits your deck",

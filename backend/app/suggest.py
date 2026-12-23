@@ -294,6 +294,14 @@ def _signals(store: Store, commander_id: str, deck_ids: list[str],
             "edh": edh, "acc": acc, "facts": facts}
 
 
+def core_length(limit: int, has_page: bool) -> int:
+    """How many of a list of `limit` cards `core` shows by default: half with an EDHREC
+    page, a quarter without one (12 and 6 of the 24 the page asks for). Without a page core
+    is generic staples, and more of the hidden cards come back when `fits` has the room:
+    measured on 217 such decks, 6 beat 12 (owner's decision, 2026-12-23)."""
+    return limit // 2 if has_page else limit // 4
+
+
 def pop_discount(freq: int | float, top: int | float, power: float = FITS_POP_POWER) -> float:
     """Factor on a card's co-occurrence sum in `fits`: 1 / (freq / top) ** power. 1 when
     the power is 0 or the Store has no corpus frequency (top 0); a card with no stored
@@ -378,7 +386,7 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
     the deck: never suggested.
 
     Lengths: `suggestions` and `lands` hold at most `limit` cards; `core` holds
-    `core_limit` (default half of `limit`, never more than `limit`) and `fits` the rest of
+    `core_limit` (default core_length(), never more than `limit`) and `fits` the rest of
     `limit`, so core and fits together are the list of `limit` a user sees."""
     from .interactions import lookup as _ix_lookup
     sig = _signals(store, commander_id, deck_ids, partner_ids)
@@ -493,7 +501,8 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
                     for score, cid, _a in staple_fill]
 
     # ---- core: inclusion alone; no page -> the color staples, labelled (plan F7) ----
-    k_core = max(0, min(limit // 2 if core_limit is None else core_limit, limit))
+    k_core = max(0, min(core_length(limit, bool(edh)) if core_limit is None else core_limit,
+                        limit))
     if edh:
         core_source = "edhrec"
         core_ids.sort(key=lambda t: (-t[0], -freq.get(t[1], 0), t[1]))

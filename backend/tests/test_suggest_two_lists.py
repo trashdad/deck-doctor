@@ -187,6 +187,27 @@ def test_list_lengths():
     assert recommend(lists_store(), CMD, DECK, limit=4, core_limit=9)["core"].__len__() == 4
 
 
+def test_without_a_page_core_shows_six_cards_not_twelve():
+    """Owner decision of 2026-12-23. Without an EDHREC page Core is generic staples in the
+    deck's colors: half as many leave the room to "Fits your deck". With a page: half of
+    the list, as before. The page asks for 24."""
+    many = [(f"Card {i:02d}", 100 - i) for i in range(30)]
+    linked = {"Have": [(f"Linked {i:02d}", 5.0, 0.1) for i in range(30)]}
+    def store(edh):
+        return ListsStore(edh, staples=many, cooc=linked)
+    paged = store({name: (0.0, freq / 100) for name, freq in many})
+    for limit, with_page, without in ((24, 12, 6), (25, 12, 6), (12, 6, 3), (60, 30, 15)):
+        page = recommend(paged, CMD, DECK, limit=limit)
+        none = recommend(store({}), CMD, DECK, limit=limit)
+        assert (page["core_source"], none["core_source"]) == ("edhrec", "color_staple")
+        assert (len(page["core"]), len(none["core"])) == (with_page, without)
+        assert len(none["fits"]) == min(30, limit - without)          # fits takes the rest
+        assert suggest.core_length(limit, True) == with_page
+        assert suggest.core_length(limit, False) == without
+    # A caller that says how many gets as many, page or not.
+    assert len(recommend(store({}), CMD, DECK, limit=24, core_limit=12)["core"]) == 12
+
+
 def test_lands_by_the_front_face_ranked_as_today():
     res = recommend(lists_store(), CMD, DECK, limit=40, core_limit=10, explain=True)
     lands = ids(res["lands"])
