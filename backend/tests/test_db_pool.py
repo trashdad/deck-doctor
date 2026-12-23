@@ -51,3 +51,11 @@ def test_a_pool_closed_after_the_commit_does_not_turn_the_save_into_an_error():
         with db.connection():
             db.reset_pool()
             raise ZeroDivisionError
+
+
+def test_a_connection_the_open_pool_does_not_know_is_still_an_error():
+    """Only a closed pool is forgiven: anything else psycopg2 says about it is a bug here."""
+    from psycopg2 import pool as pgpool
+    with pytest.raises(pgpool.PoolError, match="unkeyed"):
+        with db.connection() as conn:
+            db.init_pool().putconn(conn)                # given back twice

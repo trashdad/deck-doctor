@@ -58,8 +58,11 @@ def connection():
     finally:
         # reset_pool() may have closed the pool, and with it this connection, since. What
         # the caller committed is saved, so giving the connection back must not raise.
-        with contextlib.suppress(_pgpool.PoolError):
+        try:
             pool.putconn(conn)
+        except _pgpool.PoolError:
+            if not pool.closed:
+                raise
 
 
 @contextlib.contextmanager
