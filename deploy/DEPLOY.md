@@ -117,11 +117,18 @@ systemd only logs a missing OnFailure= target; the units themselves are unaffect
 ## Nightly data refresh (`deckdoctor-refresh`, 04:30 UTC)
 
 `deploy/refresh_corpus.sh`: scrape (newest-first per source + a commander-breadth pass) →
-`load_corpus` → `build_relationships` → `build_cooccurrence` → `load_to_postgres` →
-`POST localhost:8002/admin/reload` (allowed: loopback, no proxy headers); the last four steps
+`load_corpus` → `build_relationships` → `build_cooccurrence` → `build_similar_decks` →
+`load_to_postgres` → `POST localhost:8002/admin/reload` (allowed: loopback, no proxy headers); the
+last five steps
 are `deploy/rebuild_and_reload.sh`, shared with the card-update pipeline. Logs:
 `journalctl -u deckdoctor-refresh`. It runs code from `/opt/deck-doctor`, which is why deploys
 refuse to run while it is active; it waits (up to 2 h, then fails) for the shared data lock.
+
+`build_similar_decks` writes `similar_deck_index`, the real decks "Fits your deck" compares with.
+The table is optional: if the step fails the run logs a WARNING and goes on with the last one, and
+without the table "Fits your deck" does without. `/health` says which: `similar_decks.status` is
+`on`, `no table`, `unreadable`, `numpy missing`, or `off`. To switch it off, set
+`DECKDOCTOR_SIMILAR_DECKS=off` in the API's environment and restart it (default: on).
 
 ### EDHREC stats crawl + deck-date backfill (`deckdoctor-edhrec-crawl`, 22:30 UTC)
 

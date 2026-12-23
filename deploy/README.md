@@ -14,7 +14,7 @@ These files must exist on the host before first run (none are baked into images)
 | File | Produced by |
 |---|---|
 | `data/cards.json` | committed (21 MB) |
-| `data/scores.sqlite` | `scoring/build_store.py` + `build_relationships.py` + `build_cooccurrence.py` |
+| `data/scores.sqlite` | `scoring/build_store.py` + `build_relationships.py` + `build_cooccurrence.py` + `build_similar_decks.py` (optional) |
 | `data/decks.sqlite` | `tools/scrape_decklists/load_corpus.py` |
 | `data/edhrec.sqlite` | **No longer produced** (EDHREC scraping disabled 2026-11-24; see `docs/plans/2026-11-24-edhrec-compliance.md`). Existing local copies are historical. Run the backend with `DECKDOCTOR_EDHREC_SIGNAL=off` to ignore `edhrec_metrics`. |
 | `data/spellbook.sqlite` | `tools/import_spellbook/runner.py` + `load_spellbook.py` |
@@ -37,5 +37,6 @@ These files must exist on the host before first run (none are baked into images)
 tools/scrape_decklists/load_corpus.py
 scoring/build_relationships.py --db data/scores.sqlite --catalog ... (see NEXT_SESSION.md)
 scoring/build_cooccurrence.py  --scores data/scores.sqlite --decks data/decks.sqlite --edhrec data/edhrec.sqlite --min-support 20
+scoring/build_similar_decks.py --scores data/scores.sqlite --decks data/decks.sqlite
 tools/import_spellbook/runner.py && tools/import_spellbook/load_spellbook.py
 ```

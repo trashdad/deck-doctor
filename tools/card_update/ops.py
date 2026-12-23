@@ -28,7 +28,8 @@ class OpsError(Exception):
 
 
 def run_rebuild(cfg: Config, runner: CommandRunner, timeout_s: float | None = None) -> CommandResult:
-    """build_relationships -> build_cooccurrence -> load_to_postgres -> POST /admin/reload.
+    """build_relationships -> build_cooccurrence -> build_similar_decks (may fail) ->
+    load_to_postgres -> POST /admin/reload.
 
     The caller holds the pipeline lock, so the script is told not to take it again.
     """

@@ -8,7 +8,8 @@
 #              a failing source is logged and the cycle continues.
 #   2. LOAD    the grown JSONL into decks.sqlite + edhrec.sqlite (idempotent,
 #              purely additive — never shrinks the corpus).
-#   3. REBUILD the scoring tables: build_relationships then build_cooccurrence.
+#   3. REBUILD the scoring tables: build_relationships, build_cooccurrence, then
+#              build_similar_decks (optional: a failure does not stop the cycle).
 #   4. PUSH    the SQLite artifacts into the deckdoctor Postgres DB.
 #   5. RELOAD  the live backend (POST /admin/reload) so the new tables go live
 #              WITHOUT a restart.

@@ -5,7 +5,8 @@
 #   * deploy/refresh_corpus.sh          (deckdoctor-refresh, after scrape + load_corpus)
 #   * tools/card_update (rebuild stage) (deckdoctor-cardupdate, after promoting new card data)
 #
-#   3. REBUILD build_relationships then build_cooccurrence on data/scores.sqlite
+#   3. REBUILD build_relationships, build_cooccurrence, then build_similar_decks (optional:
+#              a failure is logged and the last index stays) on data/scores.sqlite
 #   4. PUSH    tools/load_to_postgres.py (all data/*.sqlite -> the deckdoctor DB)
 #   5. RELOAD  POST $API/admin/reload (new tables + card files go live without a restart)
 #
@@ -42,7 +43,7 @@ if [ "${DD_DATA_LOCK_HELD:-0}" != "1" ]; then
   fi
 fi
 
-# ── 3. REBUILD — scoring tables (relationships then co-occurrence) ─────────────
+# ── 3. REBUILD — scoring tables (relationships, co-occurrence, similar decks) ──
 REL_ARGS=(scoring/build_relationships.py --db data/scores.sqlite)
 for cat in "$COMBO_CATALOG" "$KNOWN_COMBOS"; do
   [ -z "$cat" ] && continue
@@ -60,6 +61,13 @@ if ! "$PY" scoring/build_cooccurrence.py --scores data/scores.sqlite \
       --decks data/decks.sqlite --edhrec data/edhrec.sqlite --min-support 20; then
   log "build_cooccurrence FAILED — aborting before push (live tables untouched)"
   exit 1
+fi
+
+# Optional for the back end (/health: similar_decks), so it never holds up the tables that
+# are not: on failure the step leaves the index it found, and that one is pushed again.
+log "build_similar_decks"
+if ! "$PY" scoring/build_similar_decks.py --scores data/scores.sqlite --decks data/decks.sqlite; then
+  log "WARNING: build_similar_decks FAILED — going on with the last similar_deck_index, if any"
 fi
 
 # ── 4. PUSH — mirror SQLite artifacts into the deckdoctor Postgres DB ──────────
