@@ -8,6 +8,8 @@ decks. So nothing here re-implements the ranking. Instead:
     (scoring/cooccurrence/corpus.py), pair mining (same maths as mine.py::mine_pairs,
     proved equal in test_suggest_eval.py), the structural/co-occurrence fusion
     (fuse.py) and the Commander Spellbook import (tools/import_spellbook);
+  * the real decks "Fits your deck" compares with are packed by the product's own step
+    (scoring/build_similar_decks.py), again from the train decks alone;
   * the result is a set of SQLite files with the table names the backend reads from
     Postgres, and `SqliteBackend.query` stands in for `app.db.query`, so the real
     `app.store.Store` and `app.suggest.recommend` run unchanged on top of them.
@@ -40,6 +42,7 @@ for _p in (ROOT / "backend", ROOT / "scoring", ROOT / "tools" / "import_spellboo
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+import build_similar_decks as psimilar  # noqa: E402
 from cooccurrence import corpus as pcorpus  # noqa: E402  (product name resolution)
 from cooccurrence import edhrec as pedhrec  # noqa: E402
 from cooccurrence import fuse as pfuse  # noqa: E402
@@ -192,13 +195,22 @@ class SqliteBackend:
 
 
 # --------------------------------------------------------------------------- cards
+def _card_file(path: Path) -> list[dict]:
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return sorted(data["data"] if isinstance(data, dict) else data, key=lambda c: c["id"])
+
+
+def card_rows(path: Path) -> list[tuple]:
+    """cards.json as build_similar_decks.Cards takes it: (id, name, type line, colors)."""
+    return [(c["id"], c["name"], c.get("type_line"), c.get("color_identity"))
+            for c in _card_file(path)]
+
+
 class Cards:
     """cards.json as arrays indexed by a stable integer (id order)."""
 
     def __init__(self, path: Path):
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-        data = data["data"] if isinstance(data, dict) else data
-        data = sorted(data, key=lambda c: c["id"])
+        data = _card_file(path)
         self.ids = [c["id"] for c in data]
         self.names = [c["name"] for c in data]
         self.index = {cid: i for i, cid in enumerate(self.ids)}
@@ -377,7 +389,7 @@ def build_corpus_part(cards: Cards, decks_db: Path, edhrec_db: Path, split: str,
             jaccard REAL, support INT, PRIMARY KEY (a, b)) WITHOUT ROWID;
         CREATE TABLE corpus_decks (deck_id TEXT PRIMARY KEY, source TEXT, commander TEXT);
         CREATE TABLE eval_meta (key TEXT PRIMARY KEY, value TEXT);
-        -- For tools/eval/similar_decks.py; the Store never reads it.
+        -- For build_similar_part and tools/eval/similar_decks.py; the Store never reads it.
         CREATE TABLE eval_train_decks (deck_id TEXT PRIMARY KEY, commander TEXT, cards TEXT);
     """)
     n_pairs = 0
@@ -586,6 +598,34 @@ def build_combo_part(spellbook_raw: Path | None, cache: Path) -> Path:
     return part
 
 
+def build_similar_part(cards_path: Path, corpus_part: Path, testset: dict,
+                       cache: Path) -> Path:
+    """similar_deck_index from eval_train_decks: the product's own arrays and table. The
+    decks and the play rates were chosen by this file's fixed filter, which
+    test_similar_decks.py holds equal to the product's."""
+    key = _key("similar", BUILD_VERSION, corpus_part.name, _src(psimilar))
+    part = cache / f"similar-{key}.sqlite"
+    if part.exists():
+        return part
+    cards = psimilar.Cards(card_rows(cards_path))
+    con = _ro(corpus_part)
+    rows = con.execute("SELECT deck_id, commander, cards FROM eval_train_decks "
+                       "ORDER BY deck_id").fetchall()
+    con.close()
+    assert not {r[0] for r in rows} & {d["deck_id"] for d in testset["decks"]}, \
+        "a test deck is among the train decks"
+    decks = [(cards.index[cmd], [i for i in map(cards.index.get, json.loads(ids))
+                                 if not cards.land[i]]) for _deck_id, cmd, ids in rows]
+    tmp = _atomic(part)
+    out = sqlite3.connect(tmp)
+    psimilar.write_table(out, psimilar.index_arrays(
+        [d for d in decks if d[1]], cards, [testset["rate"].get(c, 0.0) for c in cards.ids]))
+    out.close()
+    os.replace(tmp, part)
+    log(f"similar decks: {len(decks):,} train decks packed")
+    return part
+
+
 def prepare(cards_path: Path, decks_db: Path, edhrec_db: Path, split: str, cache: Path,
             scores_db: Path | None = None, spellbook_raw: Path | None = None,
             workers: int = 1) -> tuple[SqliteBackend, dict, Cards]:
@@ -595,10 +635,11 @@ def prepare(cards_path: Path, decks_db: Path, edhrec_db: Path, split: str, cache
     corpus_part, tjson = build_corpus_part(cards, decks_db, edhrec_db, split, cache, workers)
     scores_part = build_scores_part(scores_db, corpus_part, edhrec_db, cards, cache)
     combo_part = build_combo_part(spellbook_raw, cache)
-    backend = SqliteBackend([corpus_part, scores_part, combo_part])
+    testset = json.loads(tjson.read_text(encoding="utf-8"))
+    similar_part = build_similar_part(cards_path, corpus_part, testset, cache)
+    backend = SqliteBackend([corpus_part, scores_part, combo_part, similar_part])
     where = backend.tables()
     for table in CORPUS_TABLES:        # the leak-prone tables must be the train-only ones
         assert where.get(table) == "main", f"{table} is not served from the train-only part"
-    testset = json.loads(tjson.read_text(encoding="utf-8"))
     testset["parts"] = [p.name for p in backend.parts]
     return backend, testset, cards

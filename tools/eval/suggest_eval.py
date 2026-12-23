@@ -94,7 +94,7 @@ METHODS = {"engine": engine_list, "core": core_list, "fits": fits_list, "split":
            "knn": lambda _store, *a: similar_decks.knn_list(G, *a),
            "fits+knn": lambda _store, *a: similar_decks.fused_list(G, *a)}
 BASELINES = ("pop", "inc")
-# Benchmarks of a signal the product does not have (plan F8): scored only when named.
+# The benchmark behind the product's similar decks (plan F8): scored only when named.
 ONLY_NAMED = ("knn", "fits+knn")
 
 
@@ -422,11 +422,17 @@ def git_rev() -> str:
 
 
 def make_store(backend: evaldb.SqliteBackend, cards_path: Path):
-    os.environ.pop("DECKDOCTOR_EDHREC_SIGNAL", None)      # the kill switch must not be off
+    for switch in ("DECKDOCTOR_EDHREC_SIGNAL", "DECKDOCTOR_SIMILAR_DECKS"):
+        os.environ.pop(switch, None)                      # neither may be off by accident
     backend.install()
     from app.store import Store
     with contextlib.redirect_stdout(sys.stderr):
-        return Store(cards_path)
+        store = Store(cards_path)
+    if store.similar_decks() is None:
+        raise SystemExit(f"no similar decks: {store.similar_status()['status']}")
+    G.setdefault("near_copy", similar_decks.NEAR_COPY)
+    store._similar = similar_decks.stricter(store._similar, G)        # noqa: SLF001
+    return store
 
 
 def run(args) -> dict:
@@ -442,7 +448,10 @@ def run(args) -> dict:
     backend, testset, cards = evaldb.prepare(
         Path(args.cards), Path(args.decks), Path(args.edhrec), args.split, Path(args.cache),
         scores_db=scores, spellbook_raw=raw, workers=args.workers)
+    G["near_copy"] = args.near_copy
     store = make_store(backend, Path(args.cards))
+    if args.no_similar:
+        os.environ["DECKDOCTOR_SIMILAR_DECKS"] = "off"     # the product's own switch
     if not store._cards or not store._staples:             # noqa: SLF001
         raise SystemExit("the Store loaded no cards or no co-occurrence; refusing to report")
     rate = testset["rate"]
@@ -452,8 +461,8 @@ def run(args) -> dict:
     new = {c for c in cards.ids if c not in old} if old else set()
     methods = default_methods(args.methods)
     if set(ONLY_NAMED) & set(methods):
-        G.update(near_copy=args.near_copy, similar=similar_decks.Index.load(
-            backend, cards, {d["deck_id"] for d in testset["decks"]}, rate))
+        G["similar"] = similar_decks.Index.load(
+            backend, cards, {d["deck_id"] for d in testset["decks"]}, rate)
     G.update(store=store, cards=cards, rate=rate, staples=staples, new=new, pop_order={},
              methods=methods, partial=not args.no_partial)
     decks = testset["decks"]
@@ -480,6 +489,8 @@ def run(args) -> dict:
                  "filter": testset["filter"], "seconds": round(time.time() - t0, 1),
                  "combos_loaded": len(store._spellbook),   # noqa: SLF001
                  "edhrec_pages": len(store._edhrec),       # noqa: SLF001
+                 "similar_decks": store.similar_status()["decks"],     # 0: switched off
+                 "near_copy": args.near_copy,
                  "new_cards_defined": len(new), "staples": len(staples),
                  "queries": backend.queries},
         "summary": summary,
@@ -506,7 +517,9 @@ def main(argv=None) -> int:
     ap.add_argument("--max-decks", type=int, help="score a fixed sample of the test decks")
     ap.add_argument("--methods", nargs="*", help="engine lists to score (default: all)")
     ap.add_argument("--near-copy", type=float, default=similar_decks.NEAR_COPY,
-                    help="knn, fits+knn: drop train decks sharing this much of the smaller deck")
+                    help="drop similar train decks sharing this much of the smaller deck")
+    ap.add_argument("--no-similar", action="store_true",
+                    help="run the product with DECKDOCTOR_SIMILAR_DECKS=off")
     ap.add_argument("--no-partial", action="store_true", help="skip the partial-deck scheme")
     ap.add_argument("--no-save", action="store_true")
     args = ap.parse_args(argv)

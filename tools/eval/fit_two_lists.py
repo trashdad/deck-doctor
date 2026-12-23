@@ -13,7 +13,9 @@ synergy, co-occurrence sum, text-pair sum, engine and combo bonus, corpus freque
 _rank_with_cap (combo cap included), and report what suggest_eval.py would for the
 adapters `fits` and `split`, and for `beside`: the first 25 of fits without the core cards
 a user sees, which it never repeats (a screen shows fewer than 25). `grid` picks by `fits` non-staple recall at 25.
-Confirm a winner with one real suggest_eval.py run per fold.
+Confirm a winner with one real suggest_eval.py --no-similar run per fold: the similar decks
+(app/similar.py) are mixed in after these weights and are not part of this file. When the
+weights change, tools/eval/similar_decks.py's grid has to run again too.
 
 A setting is c,e,s,p: the shares of co-occurrence, commander synergy (EDHREC) and text
 pairs in the 0.90 the three share (the combo/engine bonus keeps its 0.10, as in WEIGHTS),

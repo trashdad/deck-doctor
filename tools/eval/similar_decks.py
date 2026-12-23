@@ -1,6 +1,9 @@
 """Similar decks: does what the most alike train decks play improve `fits`? (plan F8)
 
-A benchmark, not a product signal: nothing here is read by the Store or recommend().
+The benchmark the product's version was chosen by. The product (backend/app/similar.py,
+scoring/build_similar_decks.py, built after this passed) has the same rules on packed
+arrays; suggest_eval.py's `fits` and `split` run that. Here `fits` is always the list
+WITHOUT similar decks, so that `fits+knn` does not count them twice.
 
     python tools/eval/suggest_eval.py --fold report --methods engine fits knn fits+knn
     python tools/eval/similar_decks.py record                 # fold fit, about a minute
@@ -51,10 +54,12 @@ of its slots; `knn` and the fusion do not. Without them `fits` finds 0.001 more 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gzip
 import itertools
 import json
 import math
+import os
 import pickle
 import random
 import resource
@@ -183,10 +188,53 @@ def knn_list(g: dict, commander: str, deck: list[str], limit: int) -> list[str]:
     return [c for c, _s in sorted(share.items(), key=lambda t: (-t[1], t[0]))[:limit]]
 
 
+@contextlib.contextmanager
+def without_similar():
+    """The product's own switch, off for as long as this lasts."""
+    from app.similar import SIMILAR_DECKS_ENV as name
+    old = os.environ.get(name)
+    os.environ[name] = "off"
+    try:
+        yield
+    finally:
+        if old is None:
+            del os.environ[name]
+        else:
+            os.environ[name] = old
+
+
 def fits_scored(store, commander: str, deck: list[str]) -> list[tuple[str, float]]:
     from app.suggest import recommend
-    return [(s["card"]["id"], s["score"]) for s in
-            recommend(store, commander, deck, limit=FITS_DEPTH, core_limit=0)["fits"]]
+    with without_similar():
+        return [(s["card"]["id"], s["score"]) for s in
+                recommend(store, commander, deck, limit=FITS_DEPTH, core_limit=0)["fits"]]
+
+
+def stricter(index, g: dict):
+    """The product's index with the benchmark's near-copy rule added: a deck is also dropped
+    when it shares g["near_copy"] of the smaller of the two lists, judged on g["full"], the
+    whole test deck with its hidden cards, while g has one. The product cannot know those
+    cards; an eval that let such decks in would count copies of the answer as a success."""
+    import numpy as np
+    from app.similar import SimilarDecks
+
+    class Stricter(SimilarDecks):
+        def __init__(self):
+            self.__dict__.update(index.__dict__)
+
+        def too_close(self, a, b, shared):
+            out = super().too_close(a, b, shared)
+            if not g.get("full"):
+                return out
+            cards = g["cards"]
+            full = [cards.ids[i] for i in g["full"] if not cards.land[i]]
+            has = np.zeros(len(self.cards), dtype=np.int32)
+            has[[self._at[c] for c in full if c in self._at]] = 1
+            both = np.add.reduceat(has[self.flat[self.off[a]:self.off[b]]],
+                                   self.off[a:b] - self.off[a])
+            return out | (both >= g["near_copy"] * np.minimum(len(full), self.size[a:b]))
+
+    return Stricter()
 
 
 def fused_list(g: dict, commander: str, deck: list[str], limit: int) -> list[str]:

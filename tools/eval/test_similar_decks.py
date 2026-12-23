@@ -162,3 +162,81 @@ def test_the_paired_gain_counts_hits_of_the_same_hidden_cards():
     only_a = sd.paired_gain(per_deck, "new", "old", lambda _c, card: card == "a")
     assert only_a == (1.0, 1.0, 0.0, 0.0)
     assert sd.paired_gain(per_deck, "new", "old", lambda _c, _card: False) is None
+
+
+# ---- the product's index (scoring/build_similar_decks.py, app/similar.py) in the eval --
+def _bench(tiny):  # noqa: F811
+    backend, testset = tiny["backend"], tiny["testset"]
+    return sd.Index.load(backend, suggest_eval.G["cards"],
+                         {d["deck_id"] for d in testset["decks"]}, testset["rate"])
+
+
+def test_the_product_keeps_the_same_decks_and_rates_as_the_benchmark(tiny):  # noqa: F811
+    """evaldb.py chooses the train decks by its own fixed filter; the step that ships has to
+    choose the same ones from the same corpus, or the eval measures something else."""
+    import build_similar_decks as bsd
+    backend, testset, cards = tiny["backend"], tiny["testset"], suggest_eval.G["cards"]
+    mine = bsd.Cards(evaldb.card_rows(tiny["tmp"] / "cards.json"))
+    train = {r[0] for r in backend.query("SELECT deck_id FROM corpus_decks")}
+    kept, rate, _dropped = bsd.choose((d for d in bsd.read_decks(
+        str(tiny["tmp"] / "decks.sqlite"), mine) if d[0] in train), mine)
+    want = [(cmd, {c for c in json.loads(raw) if not cards.land[cards.index[c]]})
+            for cmd, raw in backend.query(
+                "SELECT commander, cards FROM eval_train_decks ORDER BY deck_id")]
+    assert want and [(mine.ids[cmd], {mine.ids[i] for i in deck}) for cmd, deck in kept] == want
+    assert {c: round(float(r), 6) for c, r in zip(mine.ids, rate) if r > 0} == testset["rate"]
+
+
+def test_the_eval_runs_the_products_index_built_from_train_decks_alone(tiny):  # noqa: F811
+    backend, store = tiny["backend"], tiny["store"]
+    n = backend.query("SELECT COUNT(*) FROM eval_train_decks")[0][0]
+    assert store.similar_status() == {"optional": True, "status": "on", "decks": n}
+    assert backend.tables()["similar_deck_index"] not in ("main", "part1", "part2")
+    for d in tiny["testset"]["decks"]:
+        mine = {c for c in d["cards"] if not suggest_eval.G["cards"].land[
+            suggest_eval.G["cards"].index[c]]}
+        assert not any(store.similar_decks().cards_of(n) == mine for n in range(n))
+
+
+def test_product_and_benchmark_find_the_same_neighbors_and_shares(tiny, monkeypatch):  # noqa: F811
+    """Two programs, one answer: the packed arrays against the benchmark's plain sets."""
+    cards, bench = suggest_eval.G["cards"], _bench(tiny)
+    product = tiny["store"].similar_decks()
+    for d in tiny["testset"]["decks"]:
+        full = frozenset(cards.index[c] for c in d["cards"])
+        monkeypatch.setitem(suggest_eval.G, "full", full)
+        given, cmd = d["cards"][::2], cards.index[d["commander"]]
+        want = bench.neighbors({cards.index[c] for c in given}, full, cmd)
+        got = product.neighbors(given, [d["commander"]], cards.ci[cmd])
+        assert [s for s, _n in got] == pytest.approx([s for s, _n in want], rel=1e-5)
+        assert len(got) == sd.K
+        shares = {cards.ids[i]: s for i, s in bench.shares(
+            want, {cards.index[c] for c in given}, cmd, sd.Q).items()}
+        picks = {c: s for c, (s, _n) in product.played_by(got).items() if c not in given}
+        assert picks == pytest.approx(shares, rel=1e-5)
+
+
+def test_the_eval_drops_near_copies_judged_on_the_hidden_cards_too(tiny, monkeypatch):  # noqa: F811
+    """The product cannot know the hidden cards; the eval does, and is the stricter one."""
+    cards, product = suggest_eval.G["cards"], tiny["store"].similar_decks()
+    d = tiny["testset"]["decks"][0]
+    colors = cards.ci[cards.index[d["commander"]]]
+    monkeypatch.setitem(suggest_eval.G, "full", None)
+    best = product.cards_of(product.neighbors(d["cards"][:30], [d["commander"]], colors)[0][1])
+    monkeypatch.setitem(suggest_eval.G, "full", frozenset(cards.index[c] for c in best))
+    again = product.neighbors(d["cards"][:30], [d["commander"]], colors)
+    assert again and all(product.cards_of(n) != best for _s, n in again)
+
+
+def test_the_benchmark_and_the_switch_leave_the_products_index_out(tiny, monkeypatch):  # noqa: F811
+    """fits+knn mixes similar decks into `fits` itself: with them already inside, they
+    would count twice."""
+    monkeypatch.delenv("DECKDOCTOR_SIMILAR_DECKS", raising=False)
+    store, d = tiny["store"], tiny["testset"]["decks"][0]
+    deck = d["cards"][::2]
+    with_index = suggest_eval.fits_list(store, d["commander"], deck, 40)
+    plain = [c for c, _s in sd.fits_scored(store, d["commander"], deck)][:40]
+    assert plain != with_index
+    assert "DECKDOCTOR_SIMILAR_DECKS" not in sd.os.environ       # put back as it was
+    monkeypatch.setenv("DECKDOCTOR_SIMILAR_DECKS", "off")
+    assert suggest_eval.fits_list(store, d["commander"], deck, 40) == plain
