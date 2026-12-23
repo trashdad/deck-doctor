@@ -14,7 +14,7 @@ from collections import Counter, defaultdict
 from . import brackets
 from .land_fit import land_fits
 from .store import Store
-from .suggest import (BANLIST, NEIGHBOR_K, WEIGHTS, command_zone, edhrec_for_zone,
+from .suggest import (BANLIST, NEIGHBOR_K, WEIGHTS, command_zone, edhrec_as_printed, edhrec_for_zone,
                       lift_to_norm, recommend, zone_identity)
 
 CATEGORIES = ("commander", "land", "ramp", "card_draw", "removal",
@@ -290,12 +290,13 @@ def suggest_cuts(store: Store, commander_id: str, deck_ids: list[str],
     denom = max(n - 1, 1)
 
     edh = edhrec_for_zone(store, command)
-    whose, page = "this commander's", "this commander's EDHREC page"
+    printed = edhrec_as_printed(store, command)
+    whose, page, lead = "this commander's", "this commander's EDHREC page", "this commander"
     if len(command) == 2:           # without a page of the pair, the better of the two pages
         pair = getattr(store, "edhrec_pair", None)
         whose = ("your two commanders'" if pair is not None and pair(*command)
                  else "one of your commanders'")
-        page = "your commanders' EDHREC pages"
+        page, lead = "your commanders' EDHREC pages", "your commanders"
     cooc: dict[str, float] = defaultdict(float)
     cooc_hits: dict[str, int] = defaultdict(int)
     struct: dict[str, float] = defaultdict(float)
@@ -307,7 +308,7 @@ def suggest_cuts(store: Store, commander_id: str, deck_ids: list[str],
                 cooc[d] += norm
                 cooc_hits[d] += 1
         for other, synergy in store.synergy_neighbors(d, NEIGHBOR_K):
-            if other in deckset and other != d:
+            if other in deckset and other != d and synergy > 0.0:
                 struct[d] += synergy
                 struct_hits[d] += 1
 
@@ -341,7 +342,7 @@ def suggest_cuts(store: Store, commander_id: str, deck_ids: list[str],
         # EDHREC data listing the card, so the corpus staple score is the floor.
         raw_syn, raw_incl = edh.get(cid, (0.0, 0.0)) if edh else (0.0, 0.0)
         syn = max(0.0, min(1.0, raw_syn))        # clamped copies are for SCORING only;
-        incl = max(0.0, min(1.0, raw_incl))      # the explanation shows the raw values
+        incl = max(0.0, min(1.0, raw_incl))      # the explanation shows the page's values
         staple = max(0.0, min(1.0, store.staple_score(cid)))
         edh_v = max(syn, incl, staple)
         contrib = (WEIGHTS["edh"] * edh_v
@@ -354,13 +355,14 @@ def suggest_cuts(store: Store, commander_id: str, deck_ids: list[str],
         # One popularity rating, two sources: each reason shows its own number, and the one
         # that gave the rating stands for it in the order below.
         on_page = cid in edh
+        page_syn, page_incl = printed.get(cid, (0.0, 0.0))
         by_staple = not on_page or staple > max(syn, incl)
         popularity[cid] = "staple" if by_staple else "edhrec"
         reasons = []
         if on_page:
             reasons.append({"signal": "edhrec", "value": round(max(syn, incl), 4),
-                            "detail": f"EDHREC: in {raw_incl:.0%} of {whose} decks"
-                                      f" (synergy {raw_syn:+.2f})"})
+                            "detail": f"EDHREC: in {page_incl:.0%} of {whose} decks"
+                                      f" (synergy {page_syn:+.2f})"})
         if by_staple or staple >= 0.05:
             reasons.append({"signal": "staple", "value": round(staple, 4),
                             "detail": "corpus staple (1.0 = the most-played card)"})
@@ -368,9 +370,9 @@ def suggest_cuts(store: Store, commander_id: str, deck_ids: list[str],
                         "detail": f"played with {cooc_hits[cid]} of your other cards"})
         reasons.append({"signal": "synergy", "value": round(struct[cid] / denom, 4),
                         "detail": f"mechanical synergy with {struct_hits[cid]} of your cards"})
-        popular = (f"in {raw_incl:.0%} of {whose} decks on EDHREC, synergy {raw_syn:+.2f}"
+        popular = (f"in {page_incl:.0%} of {whose} decks on EDHREC, synergy {page_syn:+.2f}"
                    if on_page else f"not on {page}" if edh
-                   else "no EDHREC data for this commander")
+                   else f"no EDHREC data for {lead}")
         if by_staple:
             popular += f", overall popularity {staple:.2f} of 1"
         facts[cid] = {"edh": popular,

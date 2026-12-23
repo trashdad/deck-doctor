@@ -405,10 +405,12 @@ def test_a_pair_real_decks_avoid_does_not_count_as_played_together():
     assert "real decks run it with 0 of your other cards" in lone["reason"]
 
 
-@pytest.mark.parametrize("pair_page, whose", [
-    (False, "one of your commanders' decks"), (True, "your two commanders' decks")])
-def test_two_commanders_are_not_called_this_commander(pair_page, whose):
-    """Without a page for the pair each number is the better one of the two pages."""
+@pytest.mark.parametrize("pair_page, said", [
+    (False, "one of your commanders' decks (synergy -0.03)"),
+    (True, "your two commanders' decks (synergy +0.03)")])
+def test_two_commanders_are_not_called_this_commander(pair_page, said):
+    """Without a page for the pair both numbers come from the same commander's page, the one
+    that gave the rating: 25% of one with the +0.03 of the other was true of neither."""
     from app.doctor import suggest_cuts
     s = _why_store({})
     s._cards["mate"] = _card("mate", "MATE")
@@ -418,9 +420,28 @@ def test_two_commanders_are_not_called_this_commander(pair_page, whose):
     cuts = suggest_cuts(s, "cmd", ["a", "b", "c"], partner_ids=["mate"])
     a = next(c for c in cuts if c["card_id"] == "a")
     detail = next(r["detail"] for r in a["reasons"] if r["signal"] == "edhrec")
-    assert detail == f"EDHREC: in 25% of {whose} (synergy +0.03)"
+    assert detail == f"EDHREC: in 25% of {said}"
     b = next(c for c in cuts if c["card_id"] == "b")
     assert "not on your commanders' EDHREC pages" in b["reason"]
+
+
+def test_two_commanders_without_any_edhrec_page():
+    from app.doctor import suggest_cuts
+    s = _why_store({})
+    s._cards["mate"] = _card("mate", "MATE")
+    rows = suggest_cuts(s, "cmd", ["a", "b", "c", "lone"], partner_ids=["mate"])
+    assert "no EDHREC data for your commanders" in rows[0]["reason"]
+    assert not any("this commander" in c["reason"] for c in rows)
+
+
+def test_a_mechanical_link_of_strength_zero_is_not_a_match():
+    """As for co-play below chance: "it matches 1 of your other cards" with a strength of 0."""
+    from app.doctor import suggest_cuts
+    s = _why_store({"a": (0.0, 0.5)})
+    s._fits["lone"] = {"a": 0.0}
+    lone = next(c for c in suggest_cuts(s, "cmd", ["a", "b", "c", "lone"]) if c["card_id"] == "lone")
+    match = next(r for r in lone["reasons"] if r["signal"] == "synergy")
+    assert match["value"] == 0.0 and match["detail"] == "mechanical synergy with 0 of your cards"
 
 
 def _signals(cut):

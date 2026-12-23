@@ -161,6 +161,22 @@ def edhrec_for_zone(store: Store, command_ids) -> dict[str, tuple[float, float]]
     return merged
 
 
+def edhrec_as_printed(store: Store, command_ids) -> dict[str, tuple[float, float]]:
+    """edhrec_for_zone for a sentence that shows both numbers of a card. Of two commanders
+    without a page of the pair, both come from one commander's page: the page that has the
+    larger of all four, which is the one that gave the rating."""
+    ids = [cid for cid in dict.fromkeys(command_ids) if cid]
+    pair = getattr(store, "edhrec_pair", None)
+    if len(ids) < 2 or (pair is not None and len(ids) == 2 and pair(ids[0], ids[1])):
+        return edhrec_for_zone(store, ids)
+    out: dict[str, tuple[float, float]] = {}
+    for cid in ids:
+        for card, row in store.edhrec_for(cid).items():
+            if card not in out or (max(row), row[1]) > (max(out[card]), out[card][1]):
+                out[card] = row
+    return out
+
+
 def _zone_label(store: Store, command: list[str]) -> str:
     names = [(store.get(c) or {}).get("name", c) for c in command]
     if len(names) == 1:
