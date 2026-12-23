@@ -126,7 +126,8 @@ refuse to run while it is active; it waits (up to 2 h, then fails) for the share
 
 `build_similar_decks` writes `similar_deck_index`, the real decks "Fits your deck" compares with.
 The table is optional: if the step fails the run logs a WARNING and goes on with the last one, and
-without the table "Fits your deck" does without. `/health` says which: `similar_decks.status` is
+without the table "Fits your deck", and Core for a commander without an EDHREC page, do without
+(README §4). `/health` says which: `similar_decks.status` is
 `on`, `no table`, `unreadable`, `numpy missing`, or `off`. To switch it off, set
 `DECKDOCTOR_SIMILAR_DECKS=off` in the API's environment and restart it (default: on).
 
