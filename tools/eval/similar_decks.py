@@ -234,6 +234,11 @@ def stricter(index, g: dict):
                                    self.off[a:b] - self.off[a])
             return out | (both >= g["near_copy"] * np.minimum(len(full), self.size[a:b]))
 
+        def own_decks(self, commanders):
+            none = np.zeros(1, dtype=np.int32)               # an empty deck shares no card
+            return [(one, n) for one, n in super().own_decks(commanders)
+                    if not self.too_close(n, n + 1, none)[0]]
+
     return Stricter()
 
 

@@ -205,7 +205,7 @@ commander included, and returns **three lists**. Each is ranked for its own ques
 
 | List | On screen | Ranked by |
 |---|---|---|
-| `core` | Core for this commander | EDHREC **inclusion alone**: what most decks of this commander play and yours lacks. Without an EDHREC page: what the 20 real decks most like yours play (`core_source: "similar_decks"`; decks of the same commander count double), topped up with staples. Without such decks: the most-played cards in your colors, labelled as generic staples (`"color_staple"`), and half as many. |
+| `core` | Core for this commander | EDHREC **inclusion alone**: what most decks of this commander play and yours lacks. Without an EDHREC page: what the 20 real decks most like yours play (`core_source: "similar_decks"`; decks of the same commander count double), topped up with staples. While no card but lands is chosen: what all the commander's own decks play (`"commander_decks"`, below). Without such decks: the most-played cards in your colors, labelled as generic staples (`"color_staple"`), and half as many. |
 | `fits` | Fits your deck | Your deck: what the 10 real decks most like it play (0.6 of the score), then co-occurrence with your cards, EDHREC synergy, card texts, the combo bonus. **No EDHREC inclusion.** Never repeats a card shown in `core`. |
 | `lands` | Lands | Non-basic lands (by the front face), kept out of the other two, on the blended score below. Topped up with the most-played lands in your colors. |
 
@@ -260,6 +260,13 @@ and from every deck of a commander with the same colors when fewer than 100 of i
 yours. A deck of which you already have 80% is skipped: it is mostly your own published list. The reason
 reads "7 of the 10 decks most like yours play it". (`score` is returned multiplied by the best `fits`, so
 it stays on that scale.)
+
+**An empty deck without an EDHREC page.** With no card chosen but lands, no deck is more like yours than
+another. `core` and `fits` then ask every deck of the commander in the index, each counting the same: `core`
+by the share of them that play the card, `fits` by that share in place of the ten decks' above. The reason
+reads "3 of the 4 public decks we have for this commander play it". Of two commanders, only decks that play
+both count. From the first other card on, similar decks decide. A commander nobody published a complete deck
+of keeps the 6 staples.
 
 The numbers were chosen with `tools/eval/similar_decks.py`. The decks are the table `similar_deck_index`
 (`scoring/build_similar_decks.py`), which is **optional**: without it, or with
@@ -328,8 +335,8 @@ gracefully through three tiers so **every legal commander gets useful advice**:
    ┌─ Tier 1: EDHREC ─────────────┐   commander has EDHREC rows → the full blend (§4).
    │                              │
    ├─ Tier 2: CO-OCCURRENCE ──────┤   no EDHREC → both EDHREC terms drop out; candidates are the
-   │                              │   partners of the commander and of your cards. Core shows staples.
-   │                              │
+   │                              │   partners of the commander and of your cards. Core goes by
+   │                              │   real decks, or shows staples (§4).
    └─ Tier 3: COLOR STAPLES ──────┘   a list that comes out short is filled with the most-played
                                       cards in your colour identity. Labelled "staple" so you
                                       know the signal is generic. With no candidate at all this
@@ -338,6 +345,7 @@ gracefully through three tiers so **every legal commander gets useful advice**:
 
 The active tier is returned with the response and shown as a badge (`EDHREC` / `CO-OCCURRENCE` /
 `STAPLES`; in the workbench a "Source:" line) so you always know how strong the evidence behind your suggestions is.
+It speaks of `suggestions`: when that has only staples but `core` comes from real decks, the page says `REAL DECKS`.
 
 ---
 

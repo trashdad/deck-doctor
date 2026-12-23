@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import type { Card, Suggestion, SuggestionResponse } from "@/lib/types";
-import type { SuggestionSection } from "@/lib/suggestSections";
+import type { Card, Suggestion } from "@/lib/types";
+import type { SuggestionSection, SuggestionSource } from "@/lib/suggestSections";
 import { matchingZones } from "@/lib/functions";
 import { failedLine } from "@/lib/requestError";
 import { CardSurface } from "@/components/card/CardSurface";
@@ -10,7 +10,8 @@ import { RailRow } from "./RailRow";
 
 export interface SuggestTabProps {
   commander: Card | null;
-  tier: SuggestionResponse["tier"] | null;
+  /** What the lists shown are made from (suggestionSource). */
+  tier: SuggestionSource | null;
   suggestions: Suggestion[];
   onAdd: (card: Card) => void;
   /** Skeleton: set when the query is in flight. */
@@ -21,9 +22,10 @@ export interface SuggestTabProps {
   sections?: SuggestionSection[] | null;
 }
 
-const TIER_COPY: Record<SuggestionResponse["tier"], string> = {
+const TIER_COPY: Record<SuggestionSource, string> = {
   edhrec: "EDHREC · real decks · mechanics · combos",
   cooccurrence: "real decks · mechanics · combos (no EDHREC page for this commander)",
+  real_decks: "real decks (no EDHREC page for this commander)",
   color_staple: "generic staples in your colors",
 };
 

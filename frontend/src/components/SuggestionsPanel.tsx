@@ -6,15 +6,16 @@ import { commandZoneKey, recommendCards } from "@/lib/api";
 import { useDeck } from "@/store/deck";
 import { useRelationshipStore } from "@/store/relationship";
 import type { Card, DeckEntry, Reason, Suggestion } from "@/lib/types";
-import { suggestionSections } from "@/lib/suggestSections";
+import { suggestionSections, suggestionSource, type SuggestionSource } from "@/lib/suggestSections";
 import { ReasonLine } from "./reason/ReasonLine";
 import { formatSignal } from "@/lib/formatSignal";
 import { failedLine } from "@/lib/requestError";
 import { FloorChip } from "./workbench/rail/RailRow";
 
-const TIER_STYLE: Record<string, { label: string; cls: string }> = {
+const TIER_STYLE: Record<SuggestionSource, { label: string; cls: string }> = {
   edhrec: { label: "EDHREC", cls: "border border-accent/50 bg-accent/10 text-accent" },
   cooccurrence: { label: "CO-OCCURRENCE", cls: "border border-cyan/50 bg-cyan/10 text-cyan" },
+  real_decks: { label: "REAL DECKS", cls: "border border-cyan/50 bg-cyan/10 text-cyan" },
   color_staple: { label: "STAPLES", cls: "border border-edge bg-panel2/60 text-zinc-300" },
 };
 
@@ -23,6 +24,7 @@ const SIGNAL_LABEL: Record<string, string> = {
   edhrec_inclusion: "EDHREC inclusion",
   cooccurrence: "played with",
   similar_decks: "similar decks",
+  commander_decks: "commander decks",
   synergy: "synergy",
   engine: "combo piece",
   staple: "staple",
@@ -158,7 +160,8 @@ export function SuggestionsPanel({
 
   if (!isOpen) return null;
 
-  const tier = data ? TIER_STYLE[data.tier] : null;
+  const source = suggestionSource(data);
+  const tier = source ? TIER_STYLE[source] : null;
   // Hide anything added since the last fetch so the list reacts instantly.
   const visible = (data?.suggestions ?? []).filter((s) => !cards[s.card.id]);
   const sections = suggestionSections(data, (id) => !!cards[id])?.filter((sec) => sec.rows.length > 0);

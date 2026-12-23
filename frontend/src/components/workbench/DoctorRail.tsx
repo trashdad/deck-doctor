@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect } from "react";
-import type { Card, DeckCombos, Suggestion, SuggestionResponse } from "@/lib/types";
+import type { Card, DeckCombos, Suggestion } from "@/lib/types";
 import type { CutRow } from "@/lib/cuts";
 import type { PivotResponse } from "@/lib/pivot";
 import { useUI, type RailTab, type RailView } from "@/store/ui";
 import { RAIL_PANEL_ID, RailTabs, railTabId } from "./RailTabs";
 import { SuggestTab } from "./rail/SuggestTab";
-import type { SuggestionSection } from "@/lib/suggestSections";
+import type { SuggestionSection, SuggestionSource } from "@/lib/suggestSections";
 import { CutsTab } from "./rail/CutsTab";
 import { TuneUpTab, type TuneUpTabProps } from "./rail/TuneUpTab";
 import { CombosTab } from "./rail/CombosTab";
@@ -26,7 +26,7 @@ export interface DoctorRailProps {
   commander: Card | null;
   count: number;
   suggest: {
-    tier: SuggestionResponse["tier"] | null;
+    tier: SuggestionSource | null;
     suggestions: Suggestion[];
     sections?: SuggestionSection[] | null;
     loading?: boolean;

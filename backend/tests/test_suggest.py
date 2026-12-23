@@ -293,7 +293,9 @@ def test_recommend_returns_core_fits_and_lands():
     assert not any(_front_is_land(s["card"]) for s in body["core"] + body["fits"])
 
 
-def test_recommend_without_a_page_labels_core_as_color_staples():
+def test_recommend_without_a_page_labels_core_as_color_staples(monkeypatch):
+    """Without real decks to ask (the switch is off): with them, see the next test."""
+    monkeypatch.setenv("DECKDOCTOR_SIMILAR_DECKS", "off")
     cmd = next(
         (cid for cid, card in store._cards.items()
          if is_commander(card) and cid not in store._edhrec
@@ -306,6 +308,24 @@ def test_recommend_without_a_page_labels_core_as_color_staples():
     for s in body["core"]:
         assert s["reasons"][0]["signal"] == "staple"
         assert "generic fallback" in s["reasons"][0]["detail"]
+
+
+def test_an_empty_deck_without_a_page_says_where_core_is_from():
+    """The commander's own public decks when the index has any, else generic staples; the
+    test database may have the index or not (it is optional)."""
+    index = store.similar_decks()
+    commanders = [cid for cid, card in store._cards.items()
+                  if is_commander(card) and cid not in store._edhrec][:60]
+    seen = set()
+    for cmd in commanders:
+        body = _recommend(cmd, limit=24, explain=True).json()
+        own = bool(index and index.own_decks([cmd]))
+        seen.add(own)
+        assert body["core_source"] == ("commander_decks" if own else "color_staple")
+        assert len(body["core"]) == (12 if own else 6)
+        assert {s["reasons"][0]["signal"] for s in body["core"]} <= (
+            {"commander_decks", "staple"} if own else {"staple"})
+    assert seen == ({True, False} if index else {False})
 
 
 def test_entries_that_raise_the_bracket_floor_say_so():

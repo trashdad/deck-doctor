@@ -60,7 +60,7 @@ export interface SynergyEdge {
 
 // ---- SP5 suggestions ----
 export interface Reason {
-  signal: string; // "edhrec" | "edhrec_inclusion" | "cooccurrence" | "similar_decks" | "synergy" | "engine" | "staple"
+  signal: string; // "edhrec" | "edhrec_inclusion" | "cooccurrence" | "similar_decks" | "commander_decks" | "synergy" | "engine" | "staple"
   detail: string;
   value: number;
 }
@@ -79,7 +79,7 @@ export interface SuggestionResponse {
   suggestions: Suggestion[];
   /** Two lists and lands apart (plan F7); absent from an older back end. */
   core?: Suggestion[];
-  core_source?: "edhrec" | "similar_decks" | "color_staple" | null;
+  core_source?: "edhrec" | "similar_decks" | "commander_decks" | "color_staple" | null;
   fits?: Suggestion[];
   lands?: Suggestion[];
 }

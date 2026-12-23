@@ -253,6 +253,10 @@ def test_the_near_copy_rule_counts_a_spell_with_a_land_on_its_back(tmp_path):
     g = {"near_copy": 0.8, "cards": cards, "full": frozenset(cards.index[x] for x in test)}
     assert 45 >= 0.8 * 55 > 40
     assert sd.stricter(ix, g).neighbors(given, ["cmd"], 2) == []
+    # An empty deck asks for every deck of the commander: the copy is no answer there either.
+    kept = {n for _one, n in sd.stricter(ix, g).own_decks(["cmd"])}
+    assert {frozenset(ix.cards_of(n)) for n in kept} == {frozenset(other)}
+    assert len(ix.own_decks(["cmd"])) == 2
 
 
 def test_the_benchmark_and_the_switch_leave_the_products_index_out(tiny, monkeypatch):  # noqa: F811

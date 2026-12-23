@@ -31,6 +31,8 @@ export function sourceInfo(signal: string, detail?: string): SourceInfo {
       return { label: "REAL DECKS", known: true };
     case "similar_decks":
       return { label: "SIMILAR DECKS", known: true };
+    case "commander_decks":
+      return { label: "COMMANDER DECKS", known: true };
     case "synergy":
       return { label: "MECHANICS", known: true };
     case "engine":
@@ -101,6 +103,9 @@ export function reasonSentence(r: Reason, commanderName: string | null, context:
     case "similar_decks":
       // "7 of the 10 decks most like yours play it", said as the back end counts it.
       return detail ? `${detail[0].toUpperCase()}${detail.slice(1)}.` : "Decks most like yours play it.";
+    case "commander_decks":
+      // "3 of the 4 public decks we have for this commander play it", likewise.
+      return detail ? `${detail[0].toUpperCase()}${detail.slice(1)}.` : `Public decks of ${cmd} play it.`;
     case "synergy": {
       const n = countOfYours(detail);
       return n ? `Its mechanics fit ${n} of your cards.` : "Its mechanics fit cards you already run.";

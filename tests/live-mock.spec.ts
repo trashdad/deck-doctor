@@ -1915,6 +1915,40 @@ test.describe("Suggestions: Core, Fits your deck, Lands", () => {
     }
   });
 
+  test("SG12 an empty deck without an EDHREC page: the commander's own decks, not called generic staples", async ({ page, isMobile }) => {
+    const none = sectionsRecommendResponse({ noPage: true });
+    const own = (detail: string, value: number) => ({ signal: "commander_decks", value, detail });
+    const body = {
+      ...none,
+      tier: "color_staple",                                            // of the old single list
+      core_source: "commander_decks",
+      core: none.core.map((r, i) => ({ ...r, reasons: [i ? own("1 of the 4 public decks we have for this commander plays it", 0.25) : own("3 of the 4 public decks we have for this commander play it", 0.75)] })),
+      fits: none.fits.map((r) => ({ ...r, reasons: [own("both public decks we have for this commander play it", 1)] })),
+    };
+    for (const h of isMobile ? homes.slice(0, 1) : homes) {
+      await openLists(page, h.workbench, body);
+      if (isMobile) await page.locator('[data-testid="rail-tabbar"] [data-tab="suggest"]').tap();
+      const core = page.locator(`[data-testid="${h.section}-core"]`);
+      await expect(core).toContainText("No EDHREC page for this commander — what its own public decks play.");
+      await expect(core.locator("[data-reason-sentence]").first()).toHaveText("3 of the 4 public decks we have for this commander play it.");
+      await expect(core.locator("[data-reason-chip]").first()).toHaveText(/^COMMANDER DECKS\s*0\.75$/);
+      await expect(page.locator(`[data-testid="${h.section}-fits"] [data-reason-sentence]`).first()).toHaveText("Both public decks we have for this commander play it.");
+      if (h.workbench) {
+        const panel = page.locator('[data-testid="suggest-panel"]');
+        await expect(panel).toContainText("Source: real decks");
+        await expect(panel).not.toContainText("these are generic staples");
+      } else {
+        await expect(page.locator('[data-testid="suggestion-tier"]')).toHaveText("REAL DECKS");
+      }
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(wide).toBeLessThanOrEqual(0);
+    }
+    if (isMobile) return;
+    // Really nothing but staples: that is still said.
+    await openLists(page, true, { ...none, tier: "color_staple" });
+    await expect(page.locator('[data-testid="suggest-panel"]')).toContainText("these are generic staples");
+  });
+
   test("SG8 How We Calc describes the lists on screen and claims nothing the code does not do", async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), "desktop composition");
     await gotoDeck(page);
@@ -1932,6 +1966,7 @@ test.describe("Suggestions: Core, Fits your deck, Lands", () => {
       "the 10 real decks most like yours", "rare cards count more",      // similar decks (F8)
       "fewer than 100 decks", "is a small popularity count",
       "the 20 real decks most like yours", "which count double",         // Core without a page
+      "Before you choose a card", "all public decks we have for your commander",      // an empty deck
     ]) await expect(how, said).toContainText(said);
     for (const gone of [/sanity check/i, /eight versions/i, /covers a job/i, /four-way/i, /break ties/i, /isn.t calculating/i, /does not count here/i])
       await expect(how).not.toContainText(gone);

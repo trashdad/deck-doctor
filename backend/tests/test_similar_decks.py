@@ -446,15 +446,131 @@ def test_a_short_core_is_filled_with_staples_that_say_so():
 
 
 def test_no_similar_deck_leaves_the_six_staples():
-    """No index, nothing chosen yet, or no deck that shares a card: not twelve staples."""
+    """No index, no deck that shares a card, or nothing chosen for a commander nobody
+    published a deck of: not twelve staples."""
     decks = [(CMD, [*DECK, *CORE_CARDS])]
     bare = no_page(decks)
     bare.similar_decks = lambda: None
     stranger = no_page([(CMD, c((0, 9)))])
-    for store, deck in ((bare, DECK), (stranger, DECK), (no_page(decks), [])):
+    unpublished = no_page([("cmdB", [*DECK, *CORE_CARDS])])
+    for store, deck in ((bare, DECK), (bare, []), (stranger, DECK), (unpublished, [])):
         res = recommend(store, CMD, deck, limit=24, explain=True)
         assert res["core_source"] == "color_staple"
         assert ids(res["core"]) == [f"Staple {i:02d}" for i in range(6)]
+
+
+# ---- nothing chosen yet, no EDHREC page: the commander's own decks (2026-12-23) -----------
+# Four decks of CMD: Core 00 to Core 11 are in 4, 3, 2 or 1 of them, Core 12 to 15 in one.
+OWN = [(CMD, [*CORE_CARDS[:3], *CORE_CARDS[3:6], *CORE_CARDS[6:9], *CORE_CARDS[9:16]]),
+       (CMD, [*CORE_CARDS[:3], *CORE_CARDS[3:6], *CORE_CARDS[6:9]]),
+       (CMD, [*CORE_CARDS[:3], *CORE_CARDS[3:6], "Pad 1"]),
+       (CMD, [*CORE_CARDS[:3], "Pad 2"])]
+OTHER = [("cmdB", [*DECK, *(f"Other {i:02d}" for i in range(12))])] * 5
+
+
+def own_of(ix, commanders) -> list[set[str]]:
+    return [ix.cards_of(n) for _one, n in ix.own_decks(commanders)]
+
+
+def test_own_decks_are_all_decks_of_the_commander_and_count_the_same():
+    decks = [("cmdA", c((i, i + 5))) for i in range(25)]
+    ix = index([*decks, ("cmdB", c((0, 5)))])
+    assert own_of(ix, ["cmdA"]) == [set(d) for _cmd, d in decks]         # no K, no THRESHOLD
+    assert {one for one, _n in ix.own_decks(["cmdA"])} == {1.0}
+    assert own_of(ix, ["brand new"]) == []
+
+
+def test_own_decks_of_two_commanders_are_those_that_play_both():
+    decks = [("cmdA", ["cmdP", *c((0, 5))]), ("cmdA", c((5, 10))),
+             ("cmdP", ["cmdA", *c((10, 15))]), ("cmdP", c((15, 20)))]
+    ix = index(decks)
+    assert own_of(ix, ["cmdA", "cmdP"]) == [set(decks[0][1]), set(decks[2][1])]
+    assert own_of(ix, ["cmdA", "cmdA"]) == [set(decks[0][1]), set(decks[1][1])]
+    assert own_of(ix, ["cmdA", "brand new"]) == []
+
+
+def test_an_empty_deck_shows_what_the_commanders_own_decks_play():
+    """Twelve in Core, those most of its decks play first; the next ones in Fits."""
+    res = recommend(no_page([*OWN, *OTHER]), CMD, [], limit=24, explain=True)
+    assert res["core_source"] == "commander_decks"
+    assert ids(res["core"]) == CORE_CARDS[:12]
+    assert [e["score"] for e in res["core"]] == [1.0] * 3 + [0.75] * 3 + [0.5] * 3 + [0.25] * 3
+    assert [e["reasons"] for e in res["core"][:10:3]] == [
+        [{"signal": "commander_decks", "value": v, "detail": d}] for v, d in (
+            (1.0, "all 4 public decks we have for this commander play it"),
+            (0.75, "3 of the 4 public decks we have for this commander play it"),
+            (0.5, "2 of the 4 public decks we have for this commander play it"),
+            (0.25, "1 of the 4 public decks we have for this commander plays it"))]
+    # Fits: the six cards of its decks that Core has no room for, nobody else's.
+    assert sorted(ids(res["fits"])) == [*CORE_CARDS[12:16], "Pad 1", "Pad 2"]
+    assert all(e["reasons"][0]["signal"] == "commander_decks" for e in res["fits"])
+    assert all(e["reasons"] == [] for key in ("core", "fits") for e in recommend(
+        no_page([*OWN, *OTHER]), CMD, [], limit=24)[key])
+
+
+@pytest.mark.parametrize("n,playing,said", [
+    (1, 1, "the one public deck we have for this commander plays it"),
+    (2, 2, "both public decks we have for this commander play it"),
+    (2, 1, "1 of the 2 public decks we have for this commander plays it"),
+    (7, 7, "all 7 public decks we have for this commander play it"),
+    (7, 3, "3 of the 7 public decks we have for this commander play it"),
+])
+def test_own_decks_in_plain_words(n, playing, said):
+    decks = [(CMD, [f"Pad {i}", *(["Hidden"] if i < playing else [])]) for i in range(n)]
+    core = {e["card"]["id"]: e["reasons"] for e in recommend(
+        no_page(decks), CMD, [], limit=24, explain=True)["core"]}
+    assert core["Hidden"] == [
+        {"signal": "commander_decks", "value": round(playing / n, 4), "detail": said}]
+
+
+def test_two_commanders_are_named_as_two():
+    store = no_page([(CMD, ["Second", *CORE_CARDS]), (CMD, OTHER[0][1])])
+    store._cards["Second"]["type_line"] = "Legendary Creature"
+    res = recommend(store, CMD, [], partner_ids=["Second"], limit=24, explain=True)
+    assert res["core_source"] == "commander_decks" and set(ids(res["core"])) <= set(CORE_CARDS)
+    assert res["core"][0]["reasons"][0]["detail"] == (
+        "the one public deck we have for these commanders plays it")
+
+
+def test_from_the_first_card_on_similar_decks_decide():
+    """Lands say nothing about likeness, so a deck of lands alone still counts as empty."""
+    lands = {"Tower": "Land", "Forest": "Basic Land — Forest"}
+    def store():
+        return no_page([*OWN, *OTHER], types=lands)
+    empty, some_lands, begun = (recommend(store(), CMD, deck, limit=24, explain=True)
+                                for deck in ([], ["Tower", "Forest"], ["Core 00"]))
+    assert some_lands["core"] == empty["core"] and some_lands["fits"] == empty["fits"]
+    assert begun["core_source"] == "similar_decks"
+    assert "commander_decks" not in json.dumps(begun)
+
+
+def test_an_empty_deck_shows_only_what_may_be_suggested():
+    bad = ["Tower", "Offcolor", "Unknown", "Basic"]
+    store = no_page([(CMD, [*bad, *deck]) for _cmd, deck in OWN], types={
+        "Tower": "Land", "Offcolor": "Instant", "Basic": "Basic Land — Island"})
+    store._cards["Offcolor"]["color_identity"] = ["G"]
+    res = recommend(store, CMD, [], limit=24)
+    assert ids(res["core"]) == CORE_CARDS[:12] and not set(bad) & set(ids(res["fits"]))
+
+
+def test_own_decks_with_few_cards_are_filled_up_with_staples():
+    res = recommend(no_page([(CMD, CORE_CARDS[:3])]), CMD, [], limit=24, explain=True)
+    assert res["core_source"] == "commander_decks"
+    assert ids(res["core"]) == [*CORE_CARDS[:3], *(f"Staple {i:02d}" for i in range(9))]
+
+
+def test_an_empty_deck_changes_nothing_but_core_and_fits(monkeypatch):
+    """Not the old single list, not Lands; and with a page, or switched off, nothing."""
+    plain = no_page([*OWN, *OTHER])
+    plain.similar_decks = lambda: None
+    old, new = (recommend(s, CMD, [], limit=24, explain=True)
+                for s in (plain, no_page([*OWN, *OTHER])))
+    for key in ("tier", "suggestions", "lands"):
+        assert json.dumps(old[key]) == json.dumps(new[key]), key
+    paged, asked = similar_store(), similar_store()
+    asked.similar_decks().own_decks = None                 # calling it would fail
+    assert json.dumps(recommend(paged, CMD, [], limit=24, explain=True)) == json.dumps(
+        recommend(asked, CMD, [], limit=24, explain=True))
 
 
 def test_a_caller_that_says_how_many_core_cards_gets_as_many():

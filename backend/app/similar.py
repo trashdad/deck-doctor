@@ -25,6 +25,9 @@ this one play, popular cards included? 20 decks, always of the commander and of 
 the commander's own counting double, and a plain share that no popularity divides. Measured
 on 217 decks of commanders without a page: 12 such cards beat the 6 staples shown before
 (0.310 of the hidden cards found, against 0.284).
+
+With no card chosen there is nothing to compare. For a commander without an EDHREC page
+both lists then ask all of the commander's own decks (own_decks), each counting the same.
 """
 
 from __future__ import annotations
@@ -133,6 +136,20 @@ class SimilarDecks:
         alike, the likeness of the commanders' own times CORE_OWN_BOOST."""
         return self._nearest(given, commanders, colors, CORE_K, None, CORE_OWN_BOOST)
 
+    def own_decks(self, commanders) -> list[tuple[float, int]]:
+        """Every deck of the commander in the form of neighbors(), each counting 1: what
+        `core` and `fits` ask while there is no card to compare. Of two commanders the decks
+        that play both: the corpus names one as the commander, the other is a card there."""
+        ids = list(dict.fromkeys(commanders))
+        out = []
+        for cid in ids:
+            others = {self._at.get(c, -1) for c in ids if c != cid}
+            for deck in range(*self._of_commander.get(cid, (0, 0))):
+                if not others or others <= set(
+                        self.flat[self.off[deck]:self.off[deck + 1]].tolist()):
+                    out.append((1.0, deck))
+        return out
+
     def _nearest(self, given, commanders, colors: int, k: int, threshold: int | None,
                  own_boost: float) -> list[tuple[float, int]]:
         """At most `k` decks. threshold None: the colors' decks always join."""
@@ -190,11 +207,15 @@ class SimilarDecks:
         return {self.cards[i]: pick for i, pick in self._shares(neighbors).items()}
 
     def _shares(self, neighbors) -> dict[int, tuple[float, int]]:
-        total = sum(likeness for likeness, _deck in neighbors)
-        score: dict[int, float] = {}
-        count: dict[int, int] = {}
-        for likeness, deck in neighbors:
-            for i in self.flat[self.off[deck]:self.off[deck + 1]].tolist():
-                score[i] = score.get(i, 0.0) + likeness
-                count[i] = count.get(i, 0) + 1
-        return {i: (s / total, count[i]) for i, s in score.items()}
+        # Counted by numpy: a commander's own decks can be hundreds.
+        likeness = np.array([one for one, _deck in neighbors], dtype=np.float64)
+        cards = [self.flat[self.off[deck]:self.off[deck + 1]] for _one, deck in neighbors]
+        if not cards:
+            return {}
+        flat = np.concatenate(cards)
+        score = np.bincount(flat, np.repeat(likeness, [len(x) for x in cards]))
+        count = np.bincount(flat)
+        total = float(sum(likeness.tolist()))
+        played = np.flatnonzero(count)
+        return {i: (s / total, n) for i, s, n in zip(
+            played.tolist(), score[played].tolist(), count[played].tolist())}

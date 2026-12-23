@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { analyzeDeck, analyzeQueryKey, commandZoneKey, postDeckCombos, recommendCards, upgradeSweep } from "@/lib/api";
-import { suggestionSections } from "@/lib/suggestSections";
+import { suggestionSections, suggestionSource } from "@/lib/suggestSections";
 import { bracketView } from "@/lib/bracket";
 import { zoneIdentity } from "@/lib/commander";
 import { clampCutTarget, postCutsTo100 } from "@/lib/cuts";
@@ -272,7 +272,7 @@ export function WorkbenchLive({ children }: { children?: ReactNode }) {
     <DoctorRail
       commander={commander}
       count={count}
-      suggest={{ tier: suggest.data?.tier ?? null, suggestions, sections: suggestSections, loading: suggest.isFetching, error: suggest.error }}
+      suggest={{ tier: suggestionSource(suggest.data), suggestions, sections: suggestSections, loading: suggest.isFetching, error: suggest.error }}
       cuts={{
         target: cutTarget,
         candidates,

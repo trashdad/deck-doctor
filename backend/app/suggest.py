@@ -19,14 +19,16 @@ Two lists, each scored for its own job (plan F7), returned beside `suggestions` 
 unchanged for old clients):
   core  - what most decks of this commander play that this deck lacks: EDHREC inclusion
           alone. For a commander with no EDHREC page: what the 20 decks most like this
-          one play (core_source "similar_decks", app/similar.py). Without an index of real
-          decks, or a deck in it like this one: the color staples, labelled
-          "color_staple" (a generic fallback), and half as many of them.
+          one play (core_source "similar_decks", app/similar.py), or, while no card but
+          lands is chosen, what the commander's own decks play ("commander_decks").
+          Without an index of real decks, or such a deck in it: the color staples,
+          labelled "color_staple" (a generic fallback), and half as many of them.
   fits  - what goes with THIS deck: co-occurrence with its cards, commander-specific
           EDHREC synergy, the text pairs and the combo bonus (same rules and cap); no
           inclusion term (FITS_WEIGHTS, fitted, not chosen by hand). Nothing core shows.
           With an index of real decks (app/similar.py, optional) that score is 0.4 of the
-          total, and what the 10 decks most like this one play is 0.6 (_with_similar).
+          total, and what the 10 decks most like this one play is 0.6 (_with_similar);
+          the commander's own decks take their place where `core` asks those.
   lands - non-basic lands by the front face, out of the other two, ranked as
           `suggestions` ranks them.
 
@@ -88,6 +90,7 @@ STAPLE_SCORE = 0.05      # below any signal-driven score; staples are a last res
 FITS_WEIGHTS = {"edh": 0.27, "cooc": 0.45, "struct": 0.18, "engine": 0.10}
 FITS_POP_POWER = 0.0
 SIMILAR_SIGNAL = "similar_decks"        # the reason of a card the similar decks play
+OWN_SIGNAL = "commander_decks"          # and of one the commander's own decks play
 # Interaction-record signal (app/interactions.py). OFF by default: weight 0 and no
 # records unless INTERACTIONS_JSONL is set, so existing scores are unchanged.
 INTERACTION_WEIGHT = 0.0
@@ -322,13 +325,25 @@ def fits_terms(a: dict, n: int, weights: dict, discount: float = 1.0) -> dict[st
             "synergy": weights["struct"] * a["struct"] / n}
 
 
-def _similar_picks(store: Store, command: list[str], ci: set[str], deck_set: set[str],
-                   record, core: bool = False) -> tuple[dict[str, tuple[float, int]], int]:
+def _own_decks(index, command: list[str], deck_set: set[str], record) -> list:
+    """The commander's own decks (SimilarDecks.own_decks) for a deck in which nothing is
+    chosen yet: no card but lands, which the index leaves out and which so say nothing about
+    likeness. [] from the first other card on: then similar decks decide."""
+    if index is None:
+        return []
+    cards = map(record, deck_set.difference(command))
+    if any(card is None or not _front_is_land(card) for card in cards):
+        return []
+    return index.own_decks(command)
+
+
+def _similar_picks(index, command: list[str], ci: set[str], deck_set: set[str], record,
+                   own: list, core: bool = False
+                   ) -> tuple[dict[str, tuple[float, int]], int]:
     """({card id: (score, how many of the similar decks play it)}, how many decks were
     found) for the cards `fits` may show, or with `core` those `core` may, which asks other
-    decks and scores by the plain share; ({}, 0) without an index (Store.similar_decks)."""
-    get_index = getattr(store, "similar_decks", None)
-    index = get_index() if get_index is not None else None
+    decks and scores by the plain share; ({}, 0) without an index (Store.similar_decks).
+    `own` (_own_decks), unless empty, are the decks asked instead."""
     if index is None:
         return {}, 0
     # An indexed deck does not list its own commander. Of two commanders the corpus names
@@ -336,7 +351,7 @@ def _similar_picks(store: Store, command: list[str], ci: set[str], deck_set: set
     given = deck_set if len(command) > 1 else deck_set - set(command)
     search, count = ((index.core_neighbors, index.shares) if core
                      else (index.neighbors, index.played_by))
-    near = search(given, command, sum(similar.COLOR_BIT.get(x, 0) for x in ci))
+    near = own or search(given, command, sum(similar.COLOR_BIT.get(x, 0) for x in ci))
     if not near:
         return {}, 0
     picks = {}
@@ -376,6 +391,20 @@ def _similar_reason(playing: int, found: int) -> dict:
         detail = (f"{playing} of the {found} decks most like yours "
                   f"{'plays' if playing == 1 else 'play'} it")
     return {"signal": SIMILAR_SIGNAL, "value": round(playing / found, 4), "detail": detail}
+
+
+def _own_reason(playing: int, found: int, commanders: int = 1) -> dict:
+    """In words: how many of the commander's own `found` decks play the card. "We have":
+    the index holds the complete public lists our corpus found, not all there are."""
+    decks = f"we have for {'this commander' if commanders == 1 else 'these commanders'}"
+    if found == 1:
+        detail = f"the one public deck {decks} plays it"
+    elif playing == found:
+        detail = f"{'both' if found == 2 else f'all {found}'} public decks {decks} play it"
+    else:
+        detail = (f"{playing} of the {found} public decks {decks} "
+                  f"{'plays' if playing == 1 else 'play'} it")
+    return {"signal": OWN_SIGNAL, "value": round(playing / found, 4), "detail": detail}
 
 
 def recommend(store: Store, commander_id: str, deck_ids: list[str],
@@ -418,9 +447,17 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
     # and enriches every card (about 15 us each: 311 -> 194 ms median a request in the eval).
     records = getattr(store, "_cards", None)
     record = records.get if records is not None else store.get
-    picks, similar_found = _similar_picks(store, command, ci, deck_set, record)
-    core_picks, core_found = ({}, 0) if edh else _similar_picks(store, command, ci, deck_set,
-                                                                record, core=True)
+    get_index = getattr(store, "similar_decks", None)
+    index = get_index() if get_index is not None else None
+    own_decks = [] if edh else _own_decks(index, command, deck_set, record)
+    picks, similar_found = _similar_picks(index, command, ci, deck_set, record, own_decks)
+    core_picks, core_found = ({}, 0) if edh else _similar_picks(
+        index, command, ci, deck_set, record, own_decks, core=True)
+    decks_signal = OWN_SIGNAL if own_decks else SIMILAR_SIGNAL
+
+    def decks_reason(playing: int, found: int) -> dict:
+        return (_own_reason(playing, found, len(command)) if own_decks
+                else _similar_reason(playing, found))
     scored: list[tuple[float, str, dict, float]] = []   # (score, id, signals, no-bonus score)
     fits: list[tuple[float, str, dict, float]] = []     # the same, scored for `fits`
     lands: list[tuple[float, str, dict, float]] = []    # `scored`'s lands
@@ -509,9 +546,10 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
     suggestions += [entry(score, cid, _staple_reasons(score) if explain else [])
                     for score, cid, _a in staple_fill]
 
-    # ---- core: inclusion alone (plan F7); no page -> what similar decks play, filled up
-    # with color staples; no similar decks either -> fewer cards, all staples, labelled ----
-    core_source = "edhrec" if edh else "similar_decks" if core_picks else "color_staple"
+    # ---- core: inclusion alone (plan F7); no page -> what similar decks play, or, nothing
+    # chosen yet, the commander's own, filled up with color staples; no such decks either ->
+    # fewer cards, all staples, labelled ----
+    core_source = "edhrec" if edh else decks_signal if core_picks else "color_staple"
     k_core = max(0, min(core_length(limit, core_source == "color_staple")
                         if core_limit is None else core_limit, limit))
     core_ids += [(share, cid, acc[cid]) for cid, (share, _n) in core_picks.items()
@@ -521,9 +559,9 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
     for score, cid, a in core_ids[:k_core]:
         reasons = _reasons(store, a, n, cmd_name) if explain else []
         if explain and not edh:
-            reasons.append(_similar_reason(core_picks[cid][1], core_found))
+            reasons.append(decks_reason(core_picks[cid][1], core_found))
         core.append(entry(score, cid, _lead(
-            reasons, {"edhrec_inclusion" if edh else SIMILAR_SIGNAL: score})))
+            reasons, {"edhrec_inclusion" if edh else decks_signal: score})))
     if not edh and len(core) < k_core:
         # As in `suggestions`, a staple stays below every card something speaks for.
         ceiling = min(STAPLE_SCORE, core[-1]["score"] / 2) if core else STAPLE_SCORE
@@ -548,8 +586,8 @@ def recommend(store: Store, commander_id: str, deck_ids: list[str],
             if cid in picks:
                 # In the units of `parts`, which leave out the division by fits_total.
                 parts = {signal: (1.0 - similar.WEIGHT) * v for signal, v in parts.items()}
-                parts[SIMILAR_SIGNAL] = similar_unit * picks[cid][0] * fits_total
-                reasons.append(_similar_reason(picks[cid][1], similar_found))
+                parts[decks_signal] = similar_unit * picks[cid][0] * fits_total
+                reasons.append(decks_reason(picks[cid][1], similar_found))
             reasons = _lead(reasons, parts)
         fits_out.append(entry(score, cid, reasons))
 
