@@ -332,3 +332,17 @@ def test_split_is_what_recommend_gives_a_page_that_asks_for_that_many(tiny):
         res = recommend(store, d["commander"], deck, limit=suggest_eval.TOP)
         seen = [e["card"]["id"] for e in res["core"] + res["fits"]]
         assert suggest_eval.split_list(store, d["commander"], deck, 200)[:len(seen)] == seen
+
+
+def test_a_run_names_the_commit_it_started_on(monkeypatch):
+    """A run takes minutes, and a commit made meanwhile is not what it measured."""
+    order = []
+    monkeypatch.setattr(suggest_eval, "git_rev", lambda: order.append("commit") or "abc")
+    def stop(*_a, **_kw):
+        order.append("work")
+        raise RuntimeError("far enough")
+    monkeypatch.setattr(evaldb, "prepare", stop)
+    monkeypatch.setattr(suggest_eval.os, "nice", lambda _n: 0)   # not for the test process
+    with pytest.raises(RuntimeError, match="far enough"):
+        suggest_eval.main(["--no-save", "--decks", __file__, "--edhrec", __file__])
+    assert order == ["commit", "work"]

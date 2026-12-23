@@ -443,6 +443,7 @@ def make_store(backend: evaldb.SqliteBackend, cards_path: Path):
 
 def run(args) -> dict:
     t0 = time.time()
+    git = git_rev()                                        # now: the code this run loaded
     with contextlib.suppress(OSError):
         os.nice(10)                                        # leave the machine responsive
     scores = Path(args.scores) if args.scores and Path(args.scores).exists() else None
@@ -488,7 +489,7 @@ def run(args) -> dict:
         records = [eval_deck(d) for d in decks]
     summary = aggregate(records, testset)
     return {
-        "meta": {"label": args.label, "git": git_rev(), "split": args.split,
+        "meta": {"label": args.label, "git": git, "split": args.split,
                  "testset": f"{testset['id']}:{args.fold or 'all'}:{len(decks)}",
                  "parts": testset["parts"], "test_decks": len(decks),
                  "train_decks_mined": testset["train_decks_mined"], "pairs": testset["pairs"],
