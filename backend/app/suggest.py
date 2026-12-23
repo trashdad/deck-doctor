@@ -336,7 +336,7 @@ def _similar_picks(store: Store, command: list[str], ci: set[str], deck_set: set
     given = deck_set if len(command) > 1 else deck_set - set(command)
     search, count = ((index.core_neighbors, index.shares) if core
                      else (index.neighbors, index.played_by))
-    near = search(given, command, sum(similar.COLOR_BIT[x] for x in ci))
+    near = search(given, command, sum(similar.COLOR_BIT.get(x, 0) for x in ci))
     if not near:
         return {}, 0
     picks = {}

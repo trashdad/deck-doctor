@@ -2,9 +2,9 @@
 
 An example: a Krenko deck with 60 cards. The 10 public Krenko decks that share the most
 telling cards with it are looked up; 7 of them play Impact Tremors and this deck does not,
-so "Fits your deck" moves Impact Tremors up and says why. Telling: a card counts by
-ln(decks / decks that play it) squared, so sharing Sol Ring says little and sharing Goblin
-Lackey a lot. Likeness is the cosine of the two decks under those weights.
+so "Fits your deck" moves Impact Tremors up and says why. Telling: a card weighs
+ln(decks / decks that play it), so sharing Sol Ring says little and sharing Goblin Lackey a
+lot. Likeness is the cosine of the two decks under those weights.
 
 The decks come from the table similar_deck_index (scoring/build_similar_decks.py has its
 layout), which is OPTIONAL: without it, without numpy, or with DECKDOCTOR_SIMILAR_DECKS=off
@@ -71,36 +71,45 @@ class SimilarDecks:
         missing = sorted({"cards", *_DTYPES} - set(raw))
         if missing:
             raise ValueError(f"no {', '.join(missing)}")
-        if any(data is None for _dtype, data in raw.values()):
-            raise ValueError("an array is NULL")
-        wrong = [n for n, dtype in _DTYPES.items() if raw[n][0] != dtype]
+        if not all(isinstance(data, (bytes, bytearray, memoryview))
+                   for _dtype, data in raw.values()):
+            raise ValueError("an array that is not bytes")
+        wrong = [n for n, dtype in {"cards": "text", **_DTYPES}.items() if raw[n][0] != dtype]
         if wrong:
             raise ValueError(f"unexpected type of {', '.join(wrong)}")
         self.cards = bytes(raw["cards"][1]).decode().split("\n")
         self.flat, self.off, self.cmd, self.ci, self.idf2, self.norm, rate = (
             np.frombuffer(raw[n][1], dtype=dtype) for n, dtype in _DTYPES.items())
-        self._check(len(rate))
+        self._check(rate)
         self.off = self.off.astype(np.int64)
         self.size = np.diff(self.off)
         self._discount = np.maximum(rate, RATE_FLOOR).astype(np.float64) ** -Q
         self._at = {cid: i for i, cid in enumerate(self.cards)}
-        # Decks are sorted by colors, then commander: each commander's are one slice.
+        # Decks are sorted by colors, then commander: each commander's are one slice (_check).
         starts = np.flatnonzero(np.diff(self.cmd.astype(np.int64), prepend=-1))
         ends = np.append(starts[1:], len(self.cmd))
         self._of_commander = {self.cards[self.cmd[a]]: (int(a), int(b))
                               for a, b in zip(starts, ends)}
 
-    def _check(self, n_rate: int) -> None:
+    def _check(self, rate) -> None:
         n, n_cards, off = len(self.cmd), len(self.cards), self.off.astype(np.int64)
         if not n or not (len(self.ci) == len(self.norm) == len(off) - 1 == n
-                         and len(self.idf2) == n_rate == n_cards):
+                         and len(self.idf2) == len(rate) == n_cards == len(set(self.cards))):
             raise ValueError("arrays of different lengths")
         if off[0] != 0 or off[-1] != len(self.flat) or (np.diff(off) <= 0).any():
             raise ValueError("deck limits that do not follow each other")
         if max(self.flat.max(), self.cmd.max()) >= n_cards:
             raise ValueError("a card number without a card")
-        if (np.diff(self.ci.astype(np.int64)) < 0).any():
-            raise ValueError("decks not sorted by colors")
+        if not all(np.isfinite(x).all() and (x >= 0).all() for x in (self.idf2, rate)) or not (
+                np.isfinite(self.norm).all() and (self.norm > 0).all()):
+            raise ValueError("a number that is no weight")
+        place = self.ci.astype(np.int64) * 65536 + self.cmd
+        if (np.diff(place) < 0).any() or len(np.unique(place)) != len(np.unique(self.cmd)):
+            raise ValueError("decks not sorted by colors and commander")
+        rising = self.flat[1:] > self.flat[:-1]
+        rising[off[1:-1] - 1] = True                    # from one deck to the next it may fall
+        if not rising.all():
+            raise ValueError("a deck's cards not sorted, or one twice")
 
     def __len__(self) -> int:
         return len(self.cmd)

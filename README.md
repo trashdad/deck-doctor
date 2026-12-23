@@ -107,8 +107,10 @@ Everything is a one-way river from raw public data on the left to your screen on
   └──────────────────────────── deploy/refresh_corpus.sh runs this whole river daily, then POSTs /admin/reload ────────────────────────────────┘
 ```
 
-One step is not drawn: `tools/load_to_postgres.py` copies the `data/*.sqlite` files into Postgres, and
-that is what the FastAPI server reads.
+Two steps are not drawn. `scoring/build_similar_decks.py` packs the real decks into one more table of the
+query store, `similar_deck_index`, which "Fits your deck" compares yours with (§4; optional). And
+`tools/load_to_postgres.py` copies the `data/*.sqlite` files into Postgres, and that is what the FastAPI
+server reads.
 
 The key databases (all gitignored, rebuilt from the pipelines; sizes on the dev box, 2026-12-22):
 
@@ -118,7 +120,7 @@ The key databases (all gitignored, rebuilt from the pipelines; sizes on the dev 
 | `data/decks.sqlite` | 5,288 real human decklists (which cards appear together) | `scrape_decklists` |
 | `data/edhrec.sqlite` | EDHREC's per-commander card stats (354 commanders and one pair, Frodo with Sam; 94,673 rows) — **historical; no longer collected** (see the compliance note at the top) | `scrape_decklists` (disabled) |
 | `data/spellbook.sqlite` | 88,144 curated two-to-six-card combos | `import_spellbook` |
-| `data/scores.sqlite` | the **query store**: per-card power, card↔card relationships, co-occurrence, engines | `scoring/build_*.py` |
+| `data/scores.sqlite` | the **query store**: per-card power, card↔card relationships, co-occurrence, engines, the packed real decks | `scoring/build_*.py` |
 
 ---
 

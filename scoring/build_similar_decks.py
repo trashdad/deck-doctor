@@ -6,8 +6,8 @@ decks as a few packed arrays into one small table, which tools/load_to_postgres.
 like every other table. The table is optional: without it "Fits your deck" does without.
 
 Kept: decks with a known commander, at least MIN_DISTINCT different cards that are no basic
-lands, at most MAX_OFF_COLOR cards outside the commander's colors, no exact copy of a deck
-already kept. These are the rules of the benchmark (tools/eval/evaldb.py quality_problem),
+lands, at most MAX_OFF_COLOR cards outside the commander's colors, any card that is no land,
+no exact copy of a deck already kept. These are the rules of the benchmark (tools/eval/evaldb.py quality_problem),
 and test_similar_decks.py holds the two together. The commander is not one of the cards.
 Lands are left out; as in "Fits your deck", a card is a land when its FRONT face is one, so
 a spell with a land on its back stays in. (The benchmark left those 82 cards out.)

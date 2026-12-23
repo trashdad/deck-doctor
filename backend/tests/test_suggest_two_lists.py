@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pytest  # noqa: E402
 
-from app import suggest  # noqa: E402
+from app import similar, suggest  # noqa: E402
 from app.suggest import FITS_WEIGHTS, SPELLBOOK_BONUS, recommend  # noqa: E402
 from tests.test_suggest_combo_bonus import CMD, FAST_MANA, FakeStore, combo  # noqa: E402
 
@@ -460,11 +460,13 @@ def test_a_deck_already_at_the_floor_is_told_nothing():
 # ---- what How We Calc and the README say about the weights ---------------------------------
 def test_the_weights_are_what_how_we_calc_says():
     """HowWeCalcModal.tsx and README section 4 say: EDHREC counts for the most in the one
-    blended list (and so in Lands); in Fits your deck, being played with your cards does."""
+    blended list (and so in Lands); in Fits your deck, what similar decks play does, and
+    after that being played with your cards."""
     w, inc = suggest.WEIGHTS, suggest.INCLUSION_WEIGHT
     blended = {"EDHREC": inc + (1 - inc) * w["edh"], "played with": (1 - inc) * w["cooc"],
                "texts": (1 - inc) * w["struct"], "combo": w["engine"]}
     assert {k: round(v, 3) for k, v in blended.items()} == {
         "EDHREC": 0.615, "played with": 0.21, "texts": 0.105, "combo": 0.1}
+    assert similar.WEIGHT == 0.6
     assert FITS_WEIGHTS == {"cooc": 0.45, "edh": 0.27, "struct": 0.18, "engine": 0.10}
     assert suggest.SPELLBOOK_BONUS_ONLY_CAP == 3

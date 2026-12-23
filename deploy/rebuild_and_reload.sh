@@ -64,7 +64,8 @@ if ! "$PY" scoring/build_cooccurrence.py --scores data/scores.sqlite \
 fi
 
 # Optional for the back end (/health: similar_decks), so it never holds up the tables that
-# are not: on failure the step leaves the index it found, and that one is pushed again.
+# are not. On failure the step leaves the index it found: the one in the scores file is pushed
+# again, and after a card update, whose new scores file has none yet, Postgres keeps its own.
 log "build_similar_decks"
 if ! "$PY" scoring/build_similar_decks.py --scores data/scores.sqlite --decks data/decks.sqlite; then
   log "WARNING: build_similar_decks FAILED — going on with the last similar_deck_index, if any"

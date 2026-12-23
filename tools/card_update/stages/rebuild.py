@@ -14,7 +14,7 @@ class RebuildStage(Stage):
 
     def describe(self, ctx: RunContext) -> str:
         return (f"{ctx.config.rebuild.bash} {ctx.config.rebuild.script} (build_relationships, build_cooccurrence, "
-                f"load_to_postgres, POST {ctx.config.health.api_base}/admin/reload)")
+                f"build_similar_decks, load_to_postgres, POST {ctx.config.health.api_base}/admin/reload)")
 
     def run(self, ctx: RunContext) -> StageResult:
         if ctx.state.transaction and ctx.state.transaction.get("run_id") == ctx.run_id:

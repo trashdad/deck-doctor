@@ -134,7 +134,36 @@ def test_the_numbers_are_the_ones_the_benchmark_chose():
                                     bench.NEAR_COPY, bench.RATE_FLOOR)
 
 
+def changed(rows, name, change):
+    """The rows with one array passed through `change`, still the same type and length."""
+    def new(dtype, data):
+        array = similar.np.frombuffer(data, dtype=dtype).copy()
+        change(array)
+        return array.tobytes()
+    return [(n, t, new(t, d) if n == name else d) for n, t, d in rows]
+
+
+def put(at, value):
+    return lambda array: array.__setitem__(at, value)
+
+
 @pytest.mark.parametrize("spoil", [
+    # Review by Neon: these loaded, and then failed or counted wrong in a request.
+    lambda rows: [(n, t, "a\nb" if n == "cards" else d) for n, t, d in rows],
+    lambda rows: [(n, t, "text" if n == "flat" else d) for n, t, d in rows],
+    lambda rows: [(n, t, 12345 if n == "flat" else d) for n, t, d in rows],
+    lambda rows: [(n, "<u2" if n == "cards" else t, d) for n, t, d in rows],
+    lambda rows: changed(rows, "norm", put(0, float("inf"))),
+    lambda rows: changed(rows, "norm", put(0, -1.0)),
+    lambda rows: changed(rows, "norm", put(0, 0.0)),
+    lambda rows: changed(rows, "rate", put(0, float("inf"))),
+    lambda rows: changed(rows, "rate", put(0, float("nan"))),
+    lambda rows: changed(rows, "idf2", put(0, float("nan"))),
+    lambda rows: changed(rows, "idf2", put(0, -1.0)),
+    lambda rows: changed(rows, "flat", lambda a: put(1, a[0])(a)),     # a card twice in a deck
+    lambda rows: changed(rows, "cmd", lambda a: put(slice(None), a[::-1].copy())(a)),
+    lambda rows: [(n, t, bytes(d).replace(b"c001", b"c000") if n == "cards" else d)
+                  for n, t, d in rows],                                # one card, two numbers
     lambda rows: rows[1:],                                             # an array is missing
     lambda rows: [(n, t, b"" if n == "norm" else d) for n, t, d in rows],
     lambda rows: [(n, t, d[:-1] if n == "flat" else d) for n, t, d in rows],
@@ -145,8 +174,20 @@ def test_the_numbers_are_the_ones_the_benchmark_chose():
     lambda rows: [],
 ])
 def test_arrays_that_do_not_belong_together_are_refused(spoil):
+    rows = sorted(table([("cmdA", c((0, 20))), ("cmdB", c((5, 25)))]))
+    assert len(SimilarDecks(rows)) == 6
     with pytest.raises(ValueError):
-        SimilarDecks(spoil(sorted(table([("cmdA", c((0, 20)))]))))
+        SimilarDecks(spoil(rows))
+
+
+def test_a_commander_in_two_places_is_refused():
+    """Its decks would be looked up in the second place alone."""
+    rows = table([("cmdA", c((0, 20))), ("cmdB", c((5, 25))), ("cmdC", c((9, 29)))])
+    at = {x: i for i, x in enumerate(bytes(dict((n, d) for n, _t, d in rows)["cards"])
+                                     .decode().split("\n"))}
+    blue = [at["cmdA"], at["cmdB"], at["cmdA"]]
+    with pytest.raises(ValueError, match="sorted"):
+        SimilarDecks(changed(rows, "cmd", put(slice(0, 3), blue)))
 
 
 # ---- "Fits your deck" -------------------------------------------------------------------

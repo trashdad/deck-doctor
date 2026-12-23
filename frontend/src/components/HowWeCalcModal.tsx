@@ -85,8 +85,9 @@ export function HowWeCalcModal({
           <section className="rounded-lg border border-accent/30 bg-accent/5 p-4">
             <p>
               <span className="font-semibold text-accent">Short version:</span> suggestions are read from
-              four places: what decks of your commander play on EDHREC, which cards real decklists play
-              together, what the card texts do for each other, and known combos. EDHREC counts for the
+              four places: what decks of your commander play on EDHREC, real decklists (which cards they
+              play together, and what the ones most like yours play), what the card texts do for each
+              other, and known combos. EDHREC counts for the
               most: it alone decides Core when it has a page for your commander, and it weighs the most in Lands, so expect popular cards there.
               Only Fits your deck goes by your own cards first. Nothing here plays your deck or knows your
               table.
@@ -102,7 +103,7 @@ export function HowWeCalcModal({
                 },
                 {
                   name: "Fits your deck",
-                  text: "Cards ranked against the ones you already have. What counts for the most is what the 10 real decks most like yours play and yours does not. Decks are alike when they share cards, and rare cards count more than ones everybody plays. We look among decks of your commander and, when there are fewer than 100 decks of it to compare, also among other commanders' decks in the same colors. That is a small popularity count with your commander; how many of all its decks on EDHREC play the card is left to Core and Lands. Next come how often real decks play the card together with yours, beyond what chance would give, how much more this commander's decks play it than other decks do, whether the card texts work together (one makes what the other uses), and combos. If we have no deck like yours, only these count. A card shown in Core is not repeated.",
+                  text: "Cards ranked against the ones you already have. What counts for the most is what the 10 real decks most like yours play and yours does not. Decks are alike when they share cards other than lands, and rare cards count more than ones everybody plays. We look among decks of your commander and, when there are fewer than 100 decks of it to compare, also among other commanders' decks in the same colors. That is a small popularity count with your commander; how many of all its decks on EDHREC play the card is left to Core and Lands. Next come how often real decks play the card together with yours, beyond what chance would give, how much more this commander's decks play it than other decks do, whether the card texts work together (one makes what the other uses), and combos. If we have no deck like yours, only these count. A card shown in Core is not repeated.",
                 },
                 {
                   name: "Lands",
@@ -177,7 +178,7 @@ export function HowWeCalcModal({
             <Points
               items={[
                 { text: "Card texts, colors and what is legal in Commander: Scryfall." },
-                { text: "Which cards are played together: decklists real people built." },
+                { text: "Which cards are played together, and what decks like yours play: decklists real people built." },
                 { text: "How often a commander's decks play a card: EDHREC." },
                 { text: "Combos: Commander Spellbook, and a short list of our own." },
               ]}
