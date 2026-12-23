@@ -12,7 +12,7 @@
  *           live-real-tabs-mobile (iPhone 13 geometry, Chromium) runs the bottom-sheet tests.
  */
 import { test, expect, type Page, type Response } from "@playwright/test";
-import { TIMING } from "../frontend/src/ui/tokens";
+import { keepToasts } from "./fixtures/keepToasts";
 
 const API = "http://localhost:8001";
 const SLOW = 60_000;
@@ -58,12 +58,7 @@ async function open(page: Page) {
     window.localStorage.setItem("simmander.deck", payload);
     window.localStorage.setItem("dd-workbench", "1");
   }, JSON.stringify(deckState));
-  // "Undo" is offered for four seconds of real time. On a machine at load 40 the steps before
-  // the click took longer, and two tests failed on that; here the offer stays ten times as long.
-  await page.addInitScript((ms) => {
-    const real = window.setTimeout.bind(window);
-    window.setTimeout = ((f: TimerHandler, t?: number, ...rest: unknown[]) => real(f, t === ms ? 10 * ms : t, ...rest)) as typeof window.setTimeout;
-  }, TIMING.toast);
+  await keepToasts(page);
   const errors: string[] = [];
   page.on("console", (m) => { if (m.type() === "error" || /same key|unique "key"/.test(m.text())) errors.push(m.text()); });
   page.on("pageerror", (e) => errors.push("pageerror: " + e.message));

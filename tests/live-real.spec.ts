@@ -5,6 +5,7 @@
  * so a data or contract change on the backend breaks these tests, which the mocked suite cannot.
  */
 import { test, expect, type Page } from "@playwright/test";
+import { keepToasts } from "./fixtures/keepToasts";
 
 const API = "http://localhost:8001";
 // Cold `next dev` + /api proxy can take a while when the whole suite runs in parallel.
@@ -57,6 +58,7 @@ async function open(page: Page) {
   page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
   const bad: string[] = [];
   page.on("response", (r) => { if (r.url().includes("/api/") && r.status() >= 400) bad.push(`${r.status()} ${r.url()}`); });
+  await keepToasts(page);
   await page.goto("/deck-doctor?workbench=1");
   return { errors, bad };
 }
