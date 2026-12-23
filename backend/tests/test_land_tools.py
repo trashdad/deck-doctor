@@ -86,9 +86,13 @@ def test_a_fetch_land_fits_only_if_it_finds_a_type_the_deck_uses(card):
     ("Reflecting Pool", [{"W", "U", "B", "G"}], [{"R"}, {"U", "G"}, {"B", "R", "G"}]),
     # any color an opponent's lands make, at no price: worth it when it makes two
     ("Exotic Orchard", [{"U", "G"}, {"B", "R", "G"}], [set(), {"W"}]),
-    # one color's mana in quantity: one-color decks play these, others hardly
+    # one color's mana in quantity: one-color decks play Nykthos, others hardly
     ("Nykthos, Shrine to Nyx", [{"R"}], [set(), {"U", "G"}, {"W", "U", "B", "R", "G"}]),
-    ("Three Tree City", [{"R"}], [set(), {"W", "U"}, {"W", "U", "B", "G"}]),
+    # ... but by the creatures of one type: for a deck built on that type
+    ("Three Tree City", [], [set(), {"R"}, {"W", "U"}, {"W", "U", "B", "G"}]),
+    # becomes one basic land type: nothing for Wastes, and in one color a basic does it
+    ("Multiversal Passage", [{"U", "G"}, {"W", "U", "B"}], [set(), {"R"}]),
+    ("Thran Portal", [{"U", "G"}], [set(), {"R"}]),
     # colored mana for certain spells only: for a deck built on them, which no land tool sees
     ("Secluded Courtyard", [], [set(), {"R"}, {"W", "U"}, {"W", "U", "B", "R", "G"}]),
     ("Cavern of Souls", [], [set(), {"R"}, {"W", "U", "R"}, {"W", "U", "B", "G"}]),
@@ -300,10 +304,11 @@ def test_no_land_for_one_creature_type_in_a_deck_without_one(path, commander):
 
 
 def test_a_one_color_deck_is_offered_nykthos():
-    """24% of real one-color decks play it, second only to War Room."""
+    """24% of real one-color decks play it, second only to War Room. Three Tree City counts
+    creatures of one type, which the tool cannot see: 12%, fewer than play what comes next."""
     res = client.post("/deck/lands", json={"commander_id": _id("Krenko, Mob Boss"),
                                            "cards": []}).json()
-    assert {"Nykthos, Shrine to Nyx", "Three Tree City"} <= _names(res)
+    assert "Nykthos, Shrine to Nyx" in _names(res) and "Three Tree City" not in _names(res)
 
 
 # ---- odd templates (Neon's review of 4f88c98) --------------------------------

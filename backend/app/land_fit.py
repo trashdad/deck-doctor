@@ -14,9 +14,12 @@ in my lands" (manabase.fill_lands) and the lands of "Complete my deck" (doctor._
   no land type.
 * A land whose every colored mana may be spent on certain spells only (Secluded Courtyard,
   Sliver Hive) is for a deck built on those spells, which these tools cannot see. Never.
-* A land that adds an "amount of mana of that color" (Nykthos, Three Tree City) is played
-  for the amount: it fits a one-color deck alone (24% and 12% of them play these; 3% and 7%
-  at two colors, less or no more beyond).
+* A land that adds an "amount of mana of that color" is played for the amount. By devotion
+  (Nykthos) it fits a one-color deck alone: 24% of them play it, 3% at two colors, 1%
+  beyond. By the creatures of one type (Three Tree City) it is for a deck built on that
+  type, like the lands above. Never.
+* A land that becomes one basic land type (Multiversal Passage, Thran Portal) fits from two
+  colors on: Wastes has no type to choose, and in a one-color deck a basic does the same job.
 * Any other land that makes a color outside the deck's (its `produced_mana` in
   Store.land_meta: City of Brass makes all five, Urborg, Tomb of Yawgmoth black) fits only
   when it makes four or more of the deck's own: with fewer, lands without its drawback do the
@@ -80,7 +83,9 @@ def land_fits(card: dict | None, ci: set[str], meta: dict | None = None) -> bool
         return False
     makes = {c for c in (meta or {}).get("produced_mana") or [] if c in WUBRG}
     if "amount of mana of that color" in text:
-        return len(ci) == 1
+        return len(ci) == 1 and "devotion to that color" in text
+    if "choose a basic land type" in text.lower():
+        return len(ci) >= 2                     # its list of colors is empty
     if makes <= ci:
         return True
     opponents = "an opponent controls could produce" in text
